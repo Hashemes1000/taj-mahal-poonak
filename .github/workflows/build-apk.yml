@@ -29,6 +29,23 @@ jobs:
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
           rm -rf test
+      - name: Enable core library desugaring
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          if p.exists():
+              s = p.read_text()
+              s = s.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
+              s += "\\ndependencies {\\n    coreLibraryDesugaring(\\"com.android.tools:desugar_jdk_libs:2.1.4\\")\\n}\\n"
+              p.write_text(s)
+          else:
+              p = Path("android/app/build.gradle")
+              s = p.read_text()
+              s = s.replace("compileOptions {", "compileOptions {\\n        coreLibraryDesugaringEnabled true", 1)
+              s += "\\ndependencies {\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n}\\n"
+              p.write_text(s)
+          PY
       - name: Configure app label and permissions
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
