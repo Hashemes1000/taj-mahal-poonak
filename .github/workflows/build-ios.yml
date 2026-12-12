@@ -45,7 +45,7 @@ jobs:
           """
           marker = "</dict>"
           if "NSMicrophoneUsageDescription" not in s:
-              s = s.replace(marker, additions + "\\n" + marker)
+              s = s.replace(marker, additions + "\n" + marker)
           p.write_text(s)
           PY
       - name: Install packages
