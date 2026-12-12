@@ -338,11 +338,9 @@ class _RecordFormState extends State<RecordForm> {
       match('floor', r'طبقه\s*([0-9۰-۹]+)');
       match('buildingAge', r'([0-9۰-۹]+)\s*سال');
       match('ownerPhone', r'(09[0-9۰-۹]{9})');
-      if (c.containsKey('features')) c['features']!.text = s;
     } else if (widget.kind == 'مشتری') {
       match('phone', r'(09[0-9۰-۹]{9})');
-      if (c.containsKey('request')) c['request']!.text = s;
-    } else { c['description']!.text = s; }
+    }
   }
 
   Future<String> copyToApp(String path) async {
@@ -396,37 +394,65 @@ class _RecordFormState extends State<RecordForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kin  @override
+  Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
         onPressed: voiceInput,
         icon: Icon(listening ? Icons.stop_circle : Icons.mic),
-        label: Text(listening ? 'پایان ویس (با زدن این دکمه)' : 'شروع ویس و ورود اطلاعات ملک'),
+        label: Text(listening ? 'پایان ویس (با زدن این دکمه)' : 'شروع ویس و ورود اطلاعات'),
       ),
-      if (listening) const Padding(padding: EdgeInsets.only(top: 8), child: Text('دریافت صدا فعال است؛ برای پایان، خودت دکمه قرمز را بزن.', textAlign: TextAlign.center)),
-      if (recognized.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('متن تشخیص داده‌شده: ' + recognized)),
+      if (listening)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text('دریافت صدا فعال است؛ برای پایان، دکمه قرمز را بزن.', textAlign: TextAlign.center),
+        ),
+      if (recognized.isNotEmpty)
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('متن در حال تشخیص: ' + recognized)),
       const SizedBox(height: 12),
-      ...keys.map((k) => Padding(padding: const EdgeInsets.only(bottom: 11), child: TextField(
-        controller: c[k],
-        keyboardType: ['area','bedrooms','floor','buildingAge','price','deposit','phone','ownerPhone','budget'].contains(k) ? TextInputType.text : TextInputType.text,
-        maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
-        decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true),
-      ))),
+      ...keys.map((k) => Padding(
+        padding: const EdgeInsets.only(bottom: 11),
+        child: TextField(
+          controller: c[k],
+          maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
+          decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true),
+        ),
+      )),
       if (widget.kind == 'فایل') ...[
         const Divider(height: 28),
         const Text('تصاویر و رسانه‌های فایل', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
           OutlinedButton.icon(onPressed: () => addPhoto(ImageSource.camera), icon: const Icon(Icons.camera_alt), label: const Text('عکس با دوربین')),
-          OutlinedButton.icon(onPressed: () => addPhoto(ImageSource.gallery), icon: const Icon(Icons.photo_library), label: const Text('انتخاب عکس')),
+          OutlinedButton.icon(onPressed: () => addPhoto(ImageSource.gallery), icon: const Icon(Icons.photo_library), label: const Text('انتخاب چند عکس')),
           OutlinedButton.icon(onPressed: addVideo, icon: const Icon(Icons.video_library), label: const Text('انتخاب ویدئو')),
           FilledButton.tonalIcon(onPressed: recordVoice, icon: Icon(recording ? Icons.stop : Icons.mic), label: Text(recording ? 'پایان ضبط ویس' : 'ضبط ویس')),
         ]),
         if (media.isNotEmpty) ...[
-          const SizedBox(height: 8), Text('فایل‌های پیوست‌شده: ' + media.length.toString()),
-          Wrap(spacing: 8, runSpacing: 8, children: media.asMap().entries.map((e) => SizedBox(width: 145, child: Column(children: [
-            if (RegExp(r'\.(jpg|jpeg|png|webp|heic)
+          const SizedBox(height: 8),
+          Text('فایل‌های پیوست‌شده: ' + media.length.toString()),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: media.asMap().entries.map((e) {
+              final isImage = RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(e.value);
+              return SizedBox(
+                width: 145,
+                child: Column(children: [
+                  if (isImage)
+                    Image.file(File(e.value), width: 140, height: 100, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image))
+                  else
+                    Container(width: 140, height: 100, color: Colors.black12,
+                      child: const Icon(Icons.play_circle, size: 42)),
+                  Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => media.removeAt(e.key))),
+                ]),
+              );
+            }).toList(),
+          ),
         ],
       ],
       const SizedBox(height: 12),
@@ -434,22 +460,7 @@ class _RecordFormState extends State<RecordForm> {
     ]),
   );
 }
-, caseSensitive: false).hasMatch(e.value)) Image.file(File(e.value), width: 140, height: 100, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)) else Container(width: 140, height: 100, color: Colors.black12, child: const Icon(Icons.play_circle, size: 42)),
-            Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis), IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => media.removeAt(e.key))),
-          ]))).toList()),
-        ],
-      ],
-      const SizedBox(height: 12),
-      FilledButton.icon(onPressed: save, icon: const Icon(Icons.save), label: const Text('ذخیره پرونده')),
-    ]),
-  );
-}
-
-class MediaVideoTile extends StatefulWidget {
-  final String path;
-  const MediaVideoTile({super.key, required this.path});
-  @override
-  State<MediaVideoTile> createState() => _MediaVideoTileState();
+> createState() => _MediaVideoTileState();
 }
 class _MediaVideoTileState extends State<MediaVideoTile> {
   late final VideoPlayerController controller;
