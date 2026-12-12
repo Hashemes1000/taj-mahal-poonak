@@ -304,12 +304,18 @@ class _MainPageState extends State<MainPage> {
             'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'} | انباری: ${r['storage'] ?? '-'}',
             'امکانات: ${r['features'] ?? '-'}',
             'توضیحات: ${r['description'] ?? r['notes'] ?? '-'}',
-            'مالک: ${r['owner'] ?? ''} ${r['ownerSurname'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
+            'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
           ].join('\n')
         : kind == 'مشتری'
           ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\n')
           : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
+      final clientGrade = (r['grade'] ?? 'خاکستری').toString();
+      final address = (r['address'] ?? '').toString();
+      final cardTint = kind == 'مشتری'
+        ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
+        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(address.contains) ? const Color(0xFFFFF1CF) : address.contains('جنت') ? const Color(0xFFE0F0E4) : (address.contains('نفت') || address.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
       return Card(
+        color: cardTint,
         margin: const EdgeInsets.only(bottom: 9),
         child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (kind == 'پیگیری') Checkbox(
@@ -416,7 +422,7 @@ class _RecordFormState extends State<RecordForm> {
   String voiceTarget = 'features';
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerSurname','ownerPhone','notes']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerPhone','notes']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','person','phone','date','time','description'];
@@ -643,8 +649,7 @@ class _RecordFormState extends State<RecordForm> {
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
       if (owner != null) {
         final names = owner.group(1)!.trim().split(RegExp(r'\s+'));
-        if (names.isNotEmpty) c['owner']?.text = names.first;
-        if (names.length > 1) c['ownerSurname']?.text = names.skip(1).join(' ');
+        c['owner']?.text = owner.group(1)!.trim();
       }
       if (s.contains('فول امکانات') || s.contains('تمام امکانات')) {
         for (final k in ['parking','elevator','storage','balcony']) { c[k]?.text = 'دارد'; }
