@@ -274,6 +274,19 @@ class _MainPageState extends State<MainPage> {
       return Card(
         margin: const EdgeInsets.only(bottom: 9),
         child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (kind == 'پیگیری') Checkbox(
+            value: r['completed'] == true,
+            onChanged: (v) async {
+              setState(() => r['completed'] = v == true);
+              if (v == true) {
+                final seed = (r['createdAt'] ?? r['subject'] ?? '').toString().codeUnits.fold<int>(0, (a, b) => a + b);
+                await notifications.cancel(seed);
+              } else {
+                await scheduleTaskAlarm(r);
+              }
+              await persist();
+            },
+          ),
           if (photo != null)
             ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(photo), width: 68, height: 68, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 68, height: 68, color: Colors.black12, child: const Icon(Icons.broken_image))))
           else if (kind == 'فایل')
