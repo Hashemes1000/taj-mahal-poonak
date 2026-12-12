@@ -388,6 +388,7 @@ class _RecordFormState extends State<RecordForm> {
   final recorder = AudioRecorder();
   bool listening = false;
   bool recording = false;
+  bool draftFinalized = false;
   Timer? draftTimer;
   String recognized = '';
   String voiceBase = '';
@@ -434,12 +435,15 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   void scheduleDraftSave() {
+    if (draftFinalized) return;
     draftTimer?.cancel();
     draftTimer = Timer(const Duration(milliseconds: 450), _saveDraft);
   }
 
   Future<void> _saveDraft() async {
+    if (draftFinalized) return;
     final p = await SharedPreferences.getInstance();
+    if (draftFinalized) return;
     final d = <String, dynamic>{for (final k in keys) k: c[k]?.text ?? '', 'media': media};
     await p.setString(draftKey, jsonEncode(d));
   }
@@ -722,6 +726,8 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> save() async {
+    draftFinalized = true;
+    draftTimer?.cancel();
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
     for (final key in ['price','pricePerMeter']) {
