@@ -28,6 +28,7 @@ jobs:
         run: |
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
+          rm -rf test
       - name: Configure app label and permissions
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
