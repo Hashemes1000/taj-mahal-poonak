@@ -119,7 +119,32 @@ class _MainPageState extends State<MainPage> {
     if (result == null) return;
     final list = listFor(kind);
     setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+    if (kind == 'پیگیری') await scheduleTaskAlarm(result);
     await persist();
+  }
+
+  Future<void> scheduleTaskAlarm(Map<String, dynamic> task) async {
+    try {
+      final date = (task['date'] ?? '').toString().split('-').map(int.parse).toList();
+      final time = (task['time'] ?? '').toString().split(':').map(int.parse).toList();
+      if (date.length != 3 || time.length != 2 || task['completed'] == true) return;
+      final when = DateTime(date[0], date[1], date[2], time[0], time[1]);
+      if (!when.isAfter(DateTime.now()) || when.isAfter(DateTime.now().add(const Duration(days: 366)))) return;
+      final seed = (task['createdAt'] ?? task['subject'] ?? '').toString().codeUnits.fold<int>(0, (a, b) => a + b);
+      await notifications.zonedSchedule(
+        seed,
+        (task['subject'] ?? 'یادآوری پیگیری').toString(),
+        (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
+        tz.TZDateTime.from(when, tz.local),
+        const NotificationDetails(android: AndroidNotificationDetails(
+          'taj_mahal_followups', 'یادآورهای تاج محل',
+          channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
+          importance: Importance.max, priority: Priority.high, playSound: true,
+        )),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        payload: 'followup',
+      );
+    } catch (_) {}
   }
 
   Future<void> remove(String kind, int index) async {
