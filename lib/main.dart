@@ -196,11 +196,11 @@ class _MainPageState extends State<MainPage> {
         : kind == 'مشتری' ? ['بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\\n') : sub;
       final paths = List<String>.from(r['media'] ?? []);
       return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (kind == 'فایل' && paths.any((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)))
-          SizedBox(height: 125, child: ListView(scrollDirection: Axis.horizontal, children: paths.where((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => Padding(padding: const EdgeInsets.only(left: 8), child: Image.file(File(p), width: 150, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)))).toList())),
+        if (kind == 'فایل' && paths.any((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)))
+          SizedBox(height: 125, child: ListView(scrollDirection: Axis.horizontal, children: paths.where((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => Padding(padding: const EdgeInsets.only(left: 8), child: Image.file(File(p), width: 150, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)))).toList())),
         Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
         const SizedBox(height: 6), Text(details),
-        if (kind == 'فایل') ...paths.where((p) => !RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => MediaVideoTile(path: p)),
+        if (kind == 'فایل') ...paths.where((p) => !RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => MediaVideoTile(path: p)),
         Row(children: [
           if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتری‌های متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
           const Spacer(),
@@ -421,7 +421,7 @@ class _RecordFormState extends State<RecordForm> {
         if (media.isNotEmpty) ...[
           const SizedBox(height: 8), Text('فایل‌های پیوست‌شده: ' + media.length.toString()),
           Wrap(spacing: 8, runSpacing: 8, children: media.asMap().entries.map((e) => SizedBox(width: 145, child: Column(children: [
-            if (RegExp(r'\\.(jpg|jpeg|png|webp|heic)
+            if (RegExp(r'\.(jpg|jpeg|png|webp|heic)
         ],
       ],
       const SizedBox(height: 12),
