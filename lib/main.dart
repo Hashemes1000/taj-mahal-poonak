@@ -9,13 +9,25 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
 
-void main() {
+final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  tzdata.initializeTimeZones();
+  tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
+  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+  await notifications.initialize(settings);
+  final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await android?.requestNotificationsPermission();
+  await android?.requestExactAlarmsPermission();
   runApp(const TajMahalApp());
 }
 
