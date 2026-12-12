@@ -307,7 +307,7 @@ class _MainPageState extends State<MainPage> {
             'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
           ].join('\n')
         : kind == 'مشتری'
-          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\n')
+          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}'].join('\n')
           : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
