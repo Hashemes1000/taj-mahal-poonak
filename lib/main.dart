@@ -252,17 +252,60 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   @override
-  void dispose() { for (final x in c.values) { x.dispose(); } recorder.dispose(); super.dispose(); }
+  void dispose() { for (final x in c.values) { x.dispose(); } speech.stop(); recorder.dispose(); super.dispose(); }
 
   Future<void> voiceInput() async {
-    final ok = await speech.initialize();
-    if (!ok) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار فارسی در دستگاه فعال نیست.'))); return; }
-    setState(() => listening = true);
-    await speech.listen(localeId: 'fa_IR', onResult: (r) {
-      recognized = r.recognizedWords;
-      parseVoice(recognized);
-      if (mounted) setState(() {});
-    });
+    if (listening) {
+      await speech.stop();
+      if (mounted) setState(() => listening = false);
+      return;
+    }
+    try {
+      final ok = await speech.initialize(
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') && mounted) {
+            setState(() => listening = false);
+          }
+        },
+        onError: (error) {
+          if (mounted) {
+            setState(() => listening = false);
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطای تشخیص صدا: ${error.errorMsg}')));
+          }
+        },
+      );
+      if (!ok) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار در گوشی فعال نیست یا مجوز میکروفون داده نشده است.')));
+        return;
+      }
+      final availableLocales = await speech.locales();
+      var localeId = 'fa_IR';
+      for (final locale in availableLocales) {
+        final normalized = locale.localeId.toLowerCase().replaceAll('-', '_');
+        if (normalized == 'fa_ir' || normalized == 'fa') { localeId = locale.localeId; break; }
+      }
+      setState(() => listening = true);
+      await speech.listen(
+        localeId: localeId,
+        listenFor: const Duration(minutes: 30),
+        pauseFor: const Duration(minutes: 5),
+        partialResults: true,
+        cancelOnError: false,
+        onResult: (result) {
+          recognized = result.recognizedWords;
+          if (widget.kind == 'فایل' && c.containsKey('features')) {
+            c['features']!.value = TextEditingValue(text: recognized, selection: TextSelection.collapsed(offset: recognized.length));
+          }
+          parseVoice(recognized);
+          if (mounted) setState(() {});
+        },
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => listening = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('شروع ضبط گفتار ممکن نشد: $error')));
+      }
+    }
   }
 
   void parseVoice(String s) {
@@ -332,10 +375,11 @@ class _RecordFormState extends State<RecordForm> {
     body: ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
-        onPressed: listening ? () async { await speech.stop(); setState(() => listening = false); } : voiceInput,
-        icon: Icon(listening ? Icons.stop : Icons.mic),
-        label: Text(listening ? 'توقف دریافت صدا' : 'ورود صوتی و تکمیل خودکار فیلدها'),
+        onPressed: voiceInput,
+        icon: Icon(listening ? Icons.stop_circle : Icons.mic),
+        label: Text(listening ? 'پایان ویس (با زدن این دکمه)' : 'شروع ویس و ورود اطلاعات ملک'),
       ),
+      if (listening) const Padding(padding: EdgeInsets.only(top: 8), child: Text('دریافت صدا فعال است؛ برای پایان، خودت دکمه قرمز را بزن.', textAlign: TextAlign.center)),
       if (recognized.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('متن تشخیص داده‌شده: ' + recognized)),
       const SizedBox(height: 12),
       ...keys.map((k) => Padding(padding: const EdgeInsets.only(bottom: 11), child: TextField(
