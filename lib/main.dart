@@ -248,8 +248,10 @@ class _MainPageState extends State<MainPage> {
 
   Widget records(String kind, List<Map<String, dynamic>> list) {
     if (list.isEmpty) return Center(child: Text('هنوز موردی ثبت نشده است.'));
-    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: list.length, itemBuilder: (context, i) {
-      final r = list[i];
+    final ordered = kind == 'پیگیری' ? [...list]..sort((a,b) { final ac = a['completed'] == true ? 1 : 0; final bc = b['completed'] == true ? 1 : 0; if (ac != bc) return ac.compareTo(bc); return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'); }) : list;
+    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length, itemBuilder: (context, i) {
+      final r = ordered[i];
+      final originalIndex = list.indexOf(r);
       final title = kind == 'فایل'
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? (r['name'] ?? 'مشتری').toString() : (r['subject'] ?? 'پیگیری').toString();
@@ -299,7 +301,7 @@ class _MainPageState extends State<MainPage> {
             Row(children: [
               if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتریان متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
               const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: i); if (v == 'delete') remove(kind, i); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
+              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
             ])
           ]))
         ])),
@@ -732,7 +734,9 @@ class _RecordFormState extends State<RecordForm> {
       const SizedBox(height: 12),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: widget.kind == 'مشتری' && k == 'grade'
+        child: widget.kind == 'پیگیری' && k == 'person'
+          ? DropdownButtonFormField<String>(value: ['مشتری','مالک'].contains(c[k]?.text) ? c[k]!.text : 'مشتری', decoration: InputDecoration(labelText: labels[k]), items: const [DropdownMenuItem(value: 'مشتری', child: Text('پیگیری مشتری')), DropdownMenuItem(value: 'مالک', child: Text('پیگیری مالک'))], onChanged: (v) { if (v != null) { c[k]!.text = v; scheduleDraftSave(); } })
+          : widget.kind == 'مشتری' && k == 'grade'
           ? DropdownButtonFormField<String>(
               value: ['طلایی','قرمز','زرد','خاکستری'].contains(c[k]?.text) ? c[k]!.text : 'خاکستری',
               decoration: InputDecoration(labelText: labels[k]),
