@@ -43,8 +43,22 @@ class TajMahalApp extends StatelessWidget {
 int money(dynamic v) {
   var s = (v ?? '').toString();
   const fa = '۰۱۲۳۴۵۶۷۸۹';
-  for (var i = 0; i < 10; i++) { s = s.replaceAll(fa[i], '$i'); }
-  s = s.replaceAll('٬', '').replaceAll(',', '').replaceAll('،', '').replaceAll(' ', '');
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    s = s.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  s = s.replaceAll('٬', '').replaceAll(',', '').replaceAll('،', ' ');
+  final unitPattern = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)');
+  var total = 0.0;
+  var foundUnit = false;
+  for (final m in unitPattern.allMatches(s)) {
+    foundUnit = true;
+    final n = double.tryParse(m.group(1) ?? '') ?? 0;
+    final unit = m.group(2);
+    final multiplier = unit == 'میلیارد' ? 1000000000 : unit == 'میلیون' ? 1000000 : 1000;
+    total += n * multiplier;
+  }
+  if (foundUnit) return total.round();
   final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
   return int.tryParse(digits) ?? 0;
 }
