@@ -137,7 +137,7 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold))),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
         dashboard(),
         records('فایل', files),
@@ -158,6 +158,34 @@ class _MainPageState extends State<MainPage> {
         NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق بودجه'),
       ]),
     );
+  }
+
+  void openGlobalSearch() {
+    showDialog(context: context, builder: (dialogContext) {
+      String query = '';
+      return StatefulBuilder(builder: (context, refresh) {
+        final q = query.trim().toLowerCase();
+        final results = <Map<String, dynamic>>[];
+        void addAll(String kind, List<Map<String, dynamic>> source) {
+          for (final item in source) {
+            final haystack = item.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
+            if (q.isNotEmpty && haystack.contains(q)) results.add({'kind': kind, 'item': item});
+          }
+        }
+        addAll('فایل', files); addAll('مشتری', clients); addAll('پیگیری', tasks);
+        return AlertDialog(title: const Text('جست‌وجوی مرکزی'),
+          content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(autofocus: true, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'نام، شماره، آدرس، متراژ یا قیمت...'), onChanged: (v) => refresh(() => query = v)),
+            const SizedBox(height: 8),
+            SizedBox(height: 300, child: q.isEmpty ? const Center(child: Text('برای جست‌وجو نام یا شماره را وارد کن.')) : results.isEmpty ? const Center(child: Text('نتیجه‌ای پیدا نشد.')) : ListView.builder(itemCount: results.length, itemBuilder: (_, i) {
+              final item = results[i]['item'] as Map<String, dynamic>;
+              final kind = results[i]['kind'] as String;
+              final title = kind == 'فایل' ? '${item['area'] ?? '-'} متر | ${item['address'] ?? ''}' : kind == 'مشتری' ? '${item['name'] ?? 'مشتری'} | ${item['phone'] ?? ''}' : '${item['subject'] ?? 'پیگیری'} | ${item['phone'] ?? ''}';
+              return ListTile(dense: true, leading: Icon(kind == 'فایل' ? Icons.apartment : kind == 'مشتری' ? Icons.person : Icons.event_note), title: Text(title), subtitle: Text(kind), onTap: () { Navigator.pop(dialogContext); setState(() => tab = kind == 'فایل' ? 1 : kind == 'مشتری' ? 2 : 3); });
+            })),
+          ])), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('بستن'))]);
+      });
+    });
   }
 
   Widget dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
@@ -299,7 +327,7 @@ class _RecordFormState extends State<RecordForm> {
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','price','pricePerMeter','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerSurname','ownerPhone','notes']
     : widget.kind == 'مشتری'
-      ? ['name','phone','budget','preferredArea','request','notes']
+      ? ['name','phone','budget','preferredArea','request','grade','notes']
       : ['subject','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
@@ -307,7 +335,7 @@ class _RecordFormState extends State<RecordForm> {
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
-    'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
+    'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
   };
 
@@ -597,6 +625,7 @@ class _RecordFormState extends State<RecordForm> {
       final n = money(data[key]);
       if (n > 0) data[key] = _toman(n);
     }
+    if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
     data['media'] = media;
     data['createdAt'] = widget.old?['createdAt'] ?? DateTime.now().toIso8601String();
     data['updatedAt'] = DateTime.now().toIso8601String();
@@ -629,7 +658,19 @@ class _RecordFormState extends State<RecordForm> {
       const SizedBox(height: 12),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: TextField(
+        child: widget.kind == 'مشتری' && k == 'grade'
+          ? DropdownButtonFormField<String>(
+              value: ['طلایی','قرمز','زرد','خاکستری'].contains(c[k]?.text) ? c[k]!.text : 'خاکستری',
+              decoration: InputDecoration(labelText: labels[k]),
+              items: const [
+                DropdownMenuItem(value: 'طلایی', child: Text('طلایی - نزدیک به معامله')),
+                DropdownMenuItem(value: 'قرمز', child: Text('قرمز - مشتری داغ')),
+                DropdownMenuItem(value: 'زرد', child: Text('زرد - مشتری گرم')),
+                DropdownMenuItem(value: 'خاکستری', child: Text('خاکستری - مشتری سرد')),
+              ],
+              onChanged: (v) { if (v != null) { c[k]!.text = v; scheduleDraftSave(); setState(() {}); } },
+            )
+          : TextField(
           controller: c[k],
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true),
