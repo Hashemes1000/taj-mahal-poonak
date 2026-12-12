@@ -120,6 +120,22 @@ class _MainPageState extends State<MainPage> {
     final list = listFor(kind);
     setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
     if (kind == 'پیگیری') await scheduleTaskAlarm(result);
+    if (kind == 'مشتری' && old != null) {
+      const rank = {'خاکستری': 0, 'زرد': 1, 'قرمز': 2, 'طلایی': 3};
+      final before = rank[(old['grade'] ?? 'خاکستری').toString()] ?? 0;
+      final after = rank[(result['grade'] ?? 'خاکستری').toString()] ?? 0;
+      if (after > before) {
+        final now = DateTime.now();
+        final date = '${now.year.toString().padLeft(4,'0')}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}';
+        tasks.insert(0, {
+          'subject': 'پیگیری مشتری ارتقایافته: ${result['name'] ?? ''}',
+          'person': 'مشتری', 'phone': result['phone'] ?? '',
+          'date': date, 'time': '', 'completed': false,
+          'description': 'درجه مشتری از ${old['grade'] ?? 'خاکستری'} به ${result['grade']} تغییر کرد؛ تماس و پیگیری انجام شود.',
+          'createdAt': now.toIso8601String(),
+        });
+      }
+    }
     await persist();
   }
 
@@ -219,7 +235,7 @@ class _MainPageState extends State<MainPage> {
               final item = results[i]['item'] as Map<String, dynamic>;
               final kind = results[i]['kind'] as String;
               final title = kind == 'فایل' ? '${item['area'] ?? '-'} متر | ${item['address'] ?? ''}' : kind == 'مشتری' ? '${item['name'] ?? 'مشتری'} | ${item['phone'] ?? ''}' : '${item['subject'] ?? 'پیگیری'} | ${item['phone'] ?? ''}';
-              return ListTile(dense: true, leading: Icon(kind == 'فایل' ? Icons.apartment : kind == 'مشتری' ? Icons.person : Icons.event_note), title: Text(title), subtitle: Text(kind), onTap: () { Navigator.pop(dialogContext); setState(() => tab = kind == 'فایل' ? 1 : kind == 'مشتری' ? 2 : 3); });
+              return ListTile(dense: true, leading: Icon(kind == 'فایل' ? Icons.apartment : kind == 'مشتری' ? Icons.person : Icons.event_note), title: Text(title), subtitle: Text(kind), onTap: () { Navigator.pop(dialogContext); setState(() => tab = kind == 'فایل' ? 1 : kind == 'مشتری' ? 2 : 3); edit(kind, old: item, index: listFor(kind).indexOf(item)); });
             })),
           ])), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('بستن'))]);
       });
