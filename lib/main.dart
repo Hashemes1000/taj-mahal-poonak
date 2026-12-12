@@ -248,11 +248,11 @@ class _RecordFormState extends State<RecordForm> {
       : ['subject','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه','buildingAge':'سن بنا','price':'قیمت کل','deposit':'قیمت هر متر / توضیحات قیمت',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه','buildingAge':'سن بنا','price':'قیمت کل','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و مشخصات تکمیلی',
     'owner':'نام مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
-    'preferredArea':'محدوده درخواستی (صرفاً جهت ثبت اطلاعات)','request':'درخواست مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
+    'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
   };
 
@@ -264,7 +264,12 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   @override
-  void dispose() { for (final x in c.values) { x.dispose(); } speech.stop(); recorder.dispose(); super.dispose(); }
+  void dispose() {
+    for (final x in c.values) { x.dispose(); }
+    speech.stop();
+    recorder.dispose();
+    super.dispose();
+  }
 
   Future<void> voiceInput() async {
     if (listening) {
@@ -278,26 +283,24 @@ class _RecordFormState extends State<RecordForm> {
     try {
       final ok = await speech.initialize(
         onStatus: (status) {
-          if ((status == 'done' || status == 'notListening') && mounted) {
-            setState(() => listening = false);
-          }
+          if ((status == 'done' || status == 'notListening') && mounted) setState(() => listening = false);
         },
         onError: (error) {
           if (mounted) {
             setState(() => listening = false);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطای تشخیص صدا: ${error.errorMsg}')));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطای تشخیص صدا: ' + error.errorMsg)));
           }
         },
       );
       if (!ok) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار در گوشی فعال نیست یا مجوز میکروفون داده نشده است.')));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار فعال نیست یا مجوز میکروفون داده نشده است.')));
         return;
       }
-      final availableLocales = await speech.locales();
+      final locales = await speech.locales();
       var localeId = 'fa_IR';
-      for (final locale in availableLocales) {
-        final normalized = locale.localeId.toLowerCase().replaceAll('-', '_');
-        if (normalized == 'fa_ir' || normalized == 'fa') { localeId = locale.localeId; break; }
+      for (final locale in locales) {
+        final id = locale.localeId.toLowerCase().replaceAll('-', '_');
+        if (id == 'fa_ir' || id == 'fa') { localeId = locale.localeId; break; }
       }
       setState(() => listening = true);
       await speech.listen(
@@ -314,7 +317,10 @@ class _RecordFormState extends State<RecordForm> {
             recognized = result.recognizedWords;
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
-          if (c.containsKey(voiceTarget)) c[voiceTarget]!.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
+          final target = c[voiceTarget];
+          if (target != null) {
+            target.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
+          }
           parseVoice(result.recognizedWords);
           if (mounted) setState(() {});
         },
@@ -322,7 +328,7 @@ class _RecordFormState extends State<RecordForm> {
     } catch (error) {
       if (mounted) {
         setState(() => listening = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('شروع ضبط گفتار ممکن نشد: $error')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('شروع تشخیص گفتار ممکن نشد: ' + error.toString())));
       }
     }
   }
@@ -355,8 +361,8 @@ class _RecordFormState extends State<RecordForm> {
 
   Future<void> addPhoto(ImageSource source) async {
     if (source == ImageSource.gallery) {
-      final xs = await picker.pickMultiImage(imageQuality: 85, limit: 50);
-      for (final x in xs) { media.add(await copyToApp(x.path)); }
+      final selected = await picker.pickMultiImage(imageQuality: 85, limit: 50);
+      for (final x in selected) { media.add(await copyToApp(x.path)); }
     } else {
       final x = await picker.pickImage(source: source, imageQuality: 85);
       if (x != null) media.add(await copyToApp(x.path));
@@ -366,20 +372,26 @@ class _RecordFormState extends State<RecordForm> {
 
   Future<void> addVideo() async {
     final x = await picker.pickVideo(source: ImageSource.gallery);
-    if (x != null) { media.add(await copyToApp(x.path)); setState(() {}); }
+    if (x != null) {
+      media.add(await copyToApp(x.path));
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> recordVoice() async {
     if (recording) {
-      final p = await recorder.stop();
-      if (p != null) media.add(await copyToApp(p));
-      setState(() => recording = false);
+      final path = await recorder.stop();
+      if (path != null) media.add(await copyToApp(path));
+      if (mounted) setState(() => recording = false);
     } else {
-      if (!await recorder.hasPermission()) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('مجوز ضبط صدا داده نشد.'))); return; }
+      if (!await recorder.hasPermission()) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('مجوز ضبط صدا داده نشد.')));
+        return;
+      }
       final root = await getApplicationDocumentsDirectory();
-      final p = root.path + '/voice_' + DateTime.now().microsecondsSinceEpoch.toString() + '.m4a';
-      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: p);
-      setState(() => recording = true);
+      final path = root.path + '/voice_' + DateTime.now().microsecondsSinceEpoch.toString() + '.m4a';
+      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      if (mounted) setState(() => recording = true);
     }
   }
 
@@ -394,23 +406,22 @@ class _RecordFormState extends State<RecordForm> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kin  @override
-  Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
         onPressed: voiceInput,
         icon: Icon(listening ? Icons.stop_circle : Icons.mic),
-        label: Text(listening ? 'پایان ویس (با زدن این دکمه)' : 'شروع ویس و ورود اطلاعات'),
+        label: Text(listening ? 'پایان ویس' : 'شروع ویس و ورود اطلاعات'),
       ),
-      if (listening)
-        const Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: Text('دریافت صدا فعال است؛ برای پایان، دکمه قرمز را بزن.', textAlign: TextAlign.center),
-        ),
-      if (recognized.isNotEmpty)
-        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('متن در حال تشخیص: ' + recognized)),
+      if (listening) const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: Text('برای پایان، دکمه قرمز را بزن.', textAlign: TextAlign.center),
+      ),
+      if (recognized.isNotEmpty) Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text('متن در حال تشخیص: ' + recognized),
+      ),
       const SizedBox(height: 12),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
@@ -433,26 +444,19 @@ class _RecordFormState extends State<RecordForm> {
         if (media.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text('فایل‌های پیوست‌شده: ' + media.length.toString()),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: media.asMap().entries.map((e) {
-              final isImage = RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(e.value);
-              return SizedBox(
-                width: 145,
-                child: Column(children: [
-                  if (isImage)
-                    Image.file(File(e.value), width: 140, height: 100, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(Icons.broken_image))
-                  else
-                    Container(width: 140, height: 100, color: Colors.black12,
-                      child: const Icon(Icons.play_circle, size: 42)),
-                  Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => media.removeAt(e.key))),
-                ]),
-              );
-            }).toList(),
-          ),
+          Wrap(spacing: 8, runSpacing: 8, children: media.asMap().entries.map((e) {
+            final isImage = RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(e.value);
+            return SizedBox(width: 145, child: Column(children: [
+              if (isImage)
+                Image.file(File(e.value), width: 140, height: 100, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image))
+              else
+                Container(width: 140, height: 100, color: Colors.black12,
+                  child: const Icon(Icons.play_circle, size: 42)),
+              Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
+              IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => media.removeAt(e.key))),
+            ]));
+          }).toList()),
         ],
       ],
       const SizedBox(height: 12),
@@ -460,23 +464,39 @@ class _RecordFormState extends State<RecordForm> {
     ]),
   );
 }
-> createState() => _MediaVideoTileState();
+
+class MediaVideoTile extends StatefulWidget {
+  final String path;
+  const MediaVideoTile({super.key, required this.path});
+  @override
+  State<MediaVideoTile> createState() => _MediaVideoTileState();
 }
+
 class _MediaVideoTileState extends State<MediaVideoTile> {
   late final VideoPlayerController controller;
   @override
   void initState() {
     super.initState();
-    controller = VideoPlayerController.file(File(widget.path))..initialize().then((_) { if (mounted) setState(() {}); });
+    controller = VideoPlayerController.file(File(widget.path))
+      ..initialize().then((_) { if (mounted) setState(() {}); });
   }
   @override
   void dispose() { controller.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
-    if (!controller.value.isInitialized) return const ListTile(leading: Icon(Icons.video_file), title: Text('در حال آماده‌سازی ویدئو'));
+    if (!controller.value.isInitialized) {
+      return const ListTile(leading: Icon(Icons.video_file), title: Text('در حال آماده‌سازی ویدئو'));
+    }
     return Column(children: [
       AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)),
-      IconButton(onPressed: () { setState(() { controller.value.isPlaying ? controller.pause() : controller.play(); }); }, icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow))
+      IconButton(
+        onPressed: () {
+          setState(() {
+            if (controller.value.isPlaying) { controller.pause(); } else { controller.play(); }
+          });
+        },
+        icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
+      ),
     ]);
   }
 }
