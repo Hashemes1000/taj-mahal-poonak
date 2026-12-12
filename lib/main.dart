@@ -249,7 +249,7 @@ class _MainPageState extends State<MainPage> {
 
   Widget records(String kind, List<Map<String, dynamic>> list) {
     if (list.isEmpty) return Center(child: Text('هنوز موردی ثبت نشده است.'));
-    final ordered = kind == 'پیگیری' ? [...list]..sort((a,b) { final ac = a['completed'] == true ? 1 : 0; final bc = b['completed'] == true ? 1 : 0; if (ac != bc) return ac.compareTo(bc); return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'); }) : list;
+    final ordered = kind == 'پیگیری' ? (List<Map<String, dynamic>>.from(list)..sort((a,b) { final ac = a['completed'] == true ? 1 : 0; final bc = b['completed'] == true ? 1 : 0; if (ac != bc) return ac.compareTo(bc); return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'); })) : list;
     return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length, itemBuilder: (context, i) {
       final r = ordered[i];
       final originalIndex = list.indexOf(r);
