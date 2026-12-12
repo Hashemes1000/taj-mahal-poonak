@@ -1,0 +1,66 @@
+name: Build Taj Mahal Poonak iOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate iOS project
+        run: |
+          flutter create --platforms=ios --org com.tajmahal.poonak --project-name taj_mahal_poonak .
+          rm -rf test
+      - name: Configure iOS permissions and app display name
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("ios/Runner/Info.plist")
+          s = p.read_text()
+          additions = """
+          <key>CFBundleDisplayName</key>
+          <string>تاج محل پونک</string>
+          <key>NSMicrophoneUsageDescription</key>
+          <string>برای ثبت توضیحات ملک و پیگیری‌ها با صدا، به میکروفون نیاز داریم.</string>
+          <key>NSSpeechRecognitionUsageDescription</key>
+          <string>برای تبدیل گفتار فارسی به متن و تکمیل فرم‌ها، به تشخیص گفتار نیاز داریم.</string>
+          <key>NSCameraUsageDescription</key>
+          <string>برای عکس‌برداری از ملک، به دوربین نیاز داریم.</string>
+          <key>NSPhotoLibraryUsageDescription</key>
+          <string>برای انتخاب عکس و ویدئوی ملک از گالری، به دسترسی عکس‌ها نیاز داریم.</string>
+          <key>NSPhotoLibraryAddUsageDescription</key>
+          <string>برای ذخیره رسانه‌های ثبت‌شده در برنامه، به دسترسی ذخیره عکس نیاز داریم.</string>
+          """
+          marker = "</dict>"
+          if "NSMicrophoneUsageDescription" not in s:
+              s = s.replace(marker, additions + "\\n" + marker)
+          p.write_text(s)
+          PY
+      - name: Install packages
+        run: flutter pub get
+      - name: Analyze
+        run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
+      - name: Build iOS release (unsigned)
+        run: flutter build ios --release --no-codesign
+      - name: Package iOS app
+        run: |
+          cd build/ios/iphoneos
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Runner.app taj-mahal-poonak-ios-unsigned.zip
+      - name: Upload iOS app
+        uses: actions/upload-artifact@v4
+        with:
+          name: taj-mahal-poonak-ios-unsigned
+          path: build/ios/iphoneos/taj-mahal-poonak-ios-unsigned.zip
+          if-no-files-found: error
