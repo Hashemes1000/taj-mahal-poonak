@@ -175,7 +175,7 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
         dashboard(),
         records('فایل', files),
@@ -265,14 +265,14 @@ class _MainPageState extends State<MainPage> {
             'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد',
             'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
             'آدرس: ${r['address'] ?? '-'}',
-            'سن بنا: ${r['buildingAge'] ?? '-'} | جهت: ${r['direction'] ?? '-'}',
+            'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'} | جهت: ${r['direction'] ?? '-'}',
             'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'} | انباری: ${r['storage'] ?? '-'}',
             'امکانات: ${r['features'] ?? '-'}',
             'توضیحات: ${r['description'] ?? r['notes'] ?? '-'}',
             'مالک: ${r['owner'] ?? ''} ${r['ownerSurname'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
           ].join('\n')
         : kind == 'مشتری'
-          ? ['بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\n')
+          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\n')
           : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
       return Card(
         margin: const EdgeInsets.only(bottom: 9),
