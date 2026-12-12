@@ -142,6 +142,7 @@ class _MainPageState extends State<MainPage> {
           importance: Importance.max, priority: Priority.high, playSound: true,
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
         payload: 'followup',
       );
     } catch (_) {}
