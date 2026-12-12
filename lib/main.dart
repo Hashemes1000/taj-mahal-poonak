@@ -16,6 +16,7 @@ import 'package:timezone/timezone.dart' as tz;
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
+final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
 final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
 
@@ -28,29 +29,41 @@ Future<void> main() async {
   final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   await android?.requestNotificationsPermission();
   await android?.requestExactAlarmsPermission();
+  final prefs = await SharedPreferences.getInstance();
+  darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
   runApp(const TajMahalApp());
 }
 
 class TajMahalApp extends StatelessWidget {
   const TajMahalApp({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'تاج محل پونک',
-    debugShowCheckedModeBanner: false,
-    locale: const Locale('fa'),
-    supportedLocales: const [Locale('fa'), Locale('en')],
-    localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: brand),
-      scaffoldBackgroundColor: const Color(0xFFF4F7F6),
-      appBarTheme: const AppBarTheme(backgroundColor: tiffany, foregroundColor: Color(0xFF163B36), centerTitle: true),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true, fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: darkMode,
+    builder: (context, isDark, _) => MaterialApp(
+      title: 'تاج محل پونک',
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('fa'),
+      supportedLocales: const [Locale('fa'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: brand),
+        scaffoldBackgroundColor: const Color(0xFFD2E0D7),
+        appBarTheme: const AppBarTheme(backgroundColor: tiffany, foregroundColor: Color(0xFF163B36), centerTitle: true),
+        cardTheme: CardThemeData(color: Colors.white, elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFB7C9BE)))),
+        inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
       ),
+      darkTheme: ThemeData(
+        useMaterial3: true, brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF75B9A6), brightness: Brightness.dark),
+        scaffoldBackgroundColor: const Color(0xFF344640),
+        appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF40574E), foregroundColor: Colors.white, centerTitle: true),
+        cardTheme: CardThemeData(color: const Color(0xFF43564F), elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFF60776C)))),
+        inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+      ),
+      home: const MainPage(),
     ),
-    home: const MainPage(),
   );
 }
 
@@ -89,6 +102,12 @@ class _MainPageState extends State<MainPage> {
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> clients = [];
   List<Map<String, dynamic>> tasks = [];
+
+  Future<void> toggleTheme() async {
+    darkMode.value = !darkMode.value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('taj_dark_mode', darkMode.value);
+  }
 
   @override
   void initState() { super.initState(); load(); }
@@ -191,7 +210,7 @@ class _MainPageState extends State<MainPage> {
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
         dashboard(),
         records('فایل', files),
@@ -306,6 +325,8 @@ class _MainPageState extends State<MainPage> {
               await persist();
             },
           ),
+          if (kind == 'مشتری')
+            CircleAvatar(radius: 34, backgroundColor: r['gender'] == 'خانم' ? const Color(0xFFF6DCE8) : const Color(0xFFD9EAF8), child: Icon(r['gender'] == 'خانم' ? Icons.face_3_rounded : Icons.face_6_rounded, size: 38, color: r['gender'] == 'خانم' ? const Color(0xFFB84F83) : const Color(0xFF3976A8))),
           if (photo != null)
             ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(photo), width: 68, height: 68, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 68, height: 68, color: Colors.black12, child: const Icon(Icons.broken_image))))
           else if (kind == 'فایل')
@@ -397,14 +418,14 @@ class _RecordFormState extends State<RecordForm> {
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerSurname','ownerPhone','notes']
     : widget.kind == 'مشتری'
-      ? ['name','phone','budget','preferredArea','request','grade','notes']
+      ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحدهای ساختمان','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
-    'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
+    'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
   };
@@ -654,7 +675,10 @@ class _RecordFormState extends State<RecordForm> {
       match('phone', r'(09[0-9]{9})');
       final budget = _amountFromSpeech(text);
       if (budget.isNotEmpty) c['budget']?.text = _toman(int.tryParse(budget) ?? 0);
-      final name = RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
+      if (s.contains('خانم')) c['gender']?.text = 'خانم';
+      if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) c['gender']?.text = 'آقا';
+      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20})').firstMatch(s);
+      final name = titledName ?? RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
       if (name != null) c['name']?.text = name.group(1)!.trim();
     }
   }
@@ -769,6 +793,8 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.only(bottom: 11),
         child: widget.kind == 'پیگیری' && k == 'person'
           ? DropdownButtonFormField<String>(value: ['مشتری','مالک'].contains(c[k]?.text) ? c[k]!.text : 'مشتری', decoration: InputDecoration(labelText: labels[k]), items: const [DropdownMenuItem(value: 'مشتری', child: Text('پیگیری مشتری')), DropdownMenuItem(value: 'مالک', child: Text('پیگیری مالک'))], onChanged: (v) { if (v != null) { c[k]!.text = v; scheduleDraftSave(); } })
+          : widget.kind == 'مشتری' && k == 'gender'
+          ? DropdownButtonFormField<String>(value: ['خانم','آقا'].contains(c[k]?.text) ? c[k]!.text : null, decoration: InputDecoration(labelText: labels[k]), hint: const Text('تشخیص خودکار با ویس یا انتخاب دستی'), items: const [DropdownMenuItem(value: 'خانم', child: Text('خانم')), DropdownMenuItem(value: 'آقا', child: Text('آقا'))], onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); })
           : widget.kind == 'مشتری' && k == 'grade'
           ? DropdownButtonFormField<String>(
               value: ['طلایی','قرمز','زرد','خاکستری'].contains(c[k]?.text) ? c[k]!.text : 'خاکستری',
