@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -120,6 +121,12 @@ class _MainPageState extends State<MainPage> {
     return files.where((f) { final p = money(f['price']); return p > 0 && p <= b; }).toList();
   }
 
+  List<Map<String, dynamic>> nearClientFiles(Map<String, dynamic> c) {
+    final b = money(c['budget']);
+    if (b <= 0) return [];
+    return files.where((f) { final p = money(f['price']); return p > b && p <= (b * 1.10).round(); }).toList();
+  }
+
   List<Map<String, dynamic>> fileClients(Map<String, dynamic> f) {
     final p = money(f['price']);
     if (p <= 0) return [];
@@ -128,7 +135,7 @@ class _MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'ثبت فایل', 'مشتری‌ها', 'پیگیری‌ها'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold))),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
@@ -136,6 +143,7 @@ class _MainPageState extends State<MainPage> {
         records('فایل', files),
         records('مشتری', clients),
         records('پیگیری', tasks),
+        matchingPage(),
       ]),
       floatingActionButton: tab == 0 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
@@ -147,6 +155,7 @@ class _MainPageState extends State<MainPage> {
         NavigationDestination(icon: Icon(Icons.apartment), label: 'فایل‌ها'),
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
+        NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق بودجه'),
       ]),
     );
   }
@@ -165,15 +174,7 @@ class _MainPageState extends State<MainPage> {
       Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
     ]),
     const SizedBox(height: 18),
-    const Text('تطبیق بر اساس بودجه و قیمت', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-    const Text('فقط قیمت فایل با بودجه مشتری مقایسه می‌شود. منطقه، متراژ، خواب و امکانات در تطبیق دخالت ندارند.'),
-    const SizedBox(height: 8),
-    ...clients.take(8).map((c) => Card(child: ListTile(
-      leading: const Icon(Icons.person_search, color: brand),
-      title: Text((c['name'] ?? 'مشتری').toString()),
-      subtitle: Text('بودجه: ' + (c['budget'] ?? 'ثبت نشده').toString() + ' | فایل متناسب: ' + clientFiles(c).length.toString()),
-      onTap: () => showMatches('فایل‌های متناسب با ' + (c['name'] ?? 'مشتری').toString(), clientFiles(c), true),
-    ))),
+    Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 4))),
   ]);
 
   Widget metric(String title, int n, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
@@ -182,32 +183,84 @@ class _MainPageState extends State<MainPage> {
 
   Widget records(String kind, List<Map<String, dynamic>> list) {
     if (list.isEmpty) return Center(child: Text('هنوز موردی ثبت نشده است.'));
-    return ListView.builder(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), itemCount: list.length, itemBuilder: (context, i) {
+    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: list.length, itemBuilder: (context, i) {
       final r = list[i];
       final title = kind == 'فایل'
-        ? ((r['area'] ?? '-') .toString() + ' متر | ' + (r['bedrooms'] ?? '-') .toString() + ' خواب')
+        ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? (r['name'] ?? 'مشتری').toString() : (r['subject'] ?? 'پیگیری').toString();
-      final sub = kind == 'فایل'
-        ? 'قیمت: ' + (r['price'] ?? '-').toString() + ' | مالک: ' + (r['owner'] ?? '-').toString() + ' | تماس: ' + (r['ownerPhone'] ?? '-').toString()
-        : kind == 'مشتری' ? 'بودجه: ' + (r['budget'] ?? '-').toString() + ' | تماس: ' + (r['phone'] ?? '-').toString()
-        : (r['date'] ?? '').toString() + ' ' + (r['time'] ?? '').toString() + ' | ' + (r['description'] ?? '').toString();
-      final details = kind == 'فایل'
-        ? ['قیمت: ${r['price'] ?? '-'}', 'آدرس: ${r['address'] ?? '-'}', 'طبقه: ${r['floor'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'}', 'جهت و نور: ${r['direction'] ?? '-'}', 'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'} | انباری: ${r['storage'] ?? '-'}', 'امکانات: ${r['features'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}', 'مالک: ${r['owner'] ?? '-'} | تماس: ${r['ownerPhone'] ?? '-'}'].join('\\n')
-        : kind == 'مشتری' ? ['بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\\n') : sub;
       final paths = List<String>.from(r['media'] ?? []);
-      return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (kind == 'فایل' && paths.any((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)))
-          SizedBox(height: 125, child: ListView(scrollDirection: Axis.horizontal, children: paths.where((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => Padding(padding: const EdgeInsets.only(left: 8), child: Image.file(File(p), width: 150, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)))).toList())),
-        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
-        const SizedBox(height: 6), Text(details),
-        if (kind == 'فایل') ...paths.where((p) => !RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => MediaVideoTile(path: p)),
-        Row(children: [
-          if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتری‌های متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
-          const Spacer(),
-          PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: i); if (v == 'delete') remove(kind, i); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
-        ])
-      ])));
+      final photo = kind == 'فایل' ? paths.where((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).firstOrNull : null;
+      final details = kind == 'فایل'
+        ? [
+            'قیمت: ${r['price'] ?? '-'}',
+            'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد',
+            'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
+            'آدرس: ${r['address'] ?? '-'}',
+            'سن بنا: ${r['buildingAge'] ?? '-'} | جهت: ${r['direction'] ?? '-'}',
+            'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'} | انباری: ${r['storage'] ?? '-'}',
+            'امکانات: ${r['features'] ?? '-'}',
+            'توضیحات: ${r['description'] ?? r['notes'] ?? '-'}',
+            'مالک: ${r['owner'] ?? ''} ${r['ownerSurname'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
+          ].join('\\n')
+        : kind == 'مشتری'
+          ? ['بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\\n')
+          : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\\n');
+      return Card(
+        margin: const EdgeInsets.only(bottom: 9),
+        child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (photo != null)
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(photo), width: 68, height: 68, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 68, height: 68, color: Colors.black12, child: const Icon(Icons.broken_image))))
+          else if (kind == 'فایل')
+            Container(width: 68, height: 68, decoration: BoxDecoration(color: tiffany.withOpacity(.35), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.apartment, color: brand)),
+          if (kind == 'فایل') const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 5),
+            Text(details, style: const TextStyle(fontSize: 12.5, height: 1.5)),
+            Row(children: [
+              if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتریان متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
+              const Spacer(),
+              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: i); if (v == 'delete') remove(kind, i); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
+            ])
+          ]))
+        ])),
+      );
     });
+  }
+
+  Widget matchingPage() {
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      const Text('تطبیق بودجه مشتری و قیمت فایل', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 5),
+      const Text('معیار تطبیق فقط بودجه و قیمت است. فایل‌های تا سقف بودجه در «مناسب» و فایل‌های حداکثر ۱۰٪ بالاتر در «نزدیک به بودجه» نمایش داده می‌شوند.'),
+      const SizedBox(height: 12),
+      const Text('فایل‌های مناسب هر مشتری', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+      ...clients.map((c) {
+        final exact = clientFiles(c);
+        final near = nearClientFiles(c);
+        return Card(child: ExpansionTile(
+          leading: const Icon(Icons.person_search, color: brand),
+          title: Text((c['name'] ?? 'مشتری').toString()),
+          subtitle: Text('بودجه: ${c['budget'] ?? '-'} | مناسب: ${exact.length} | نزدیک: ${near.length}'),
+          children: [
+            if (exact.isEmpty && near.isEmpty) const ListTile(title: Text('فایل متناسبی پیدا نشد.')),
+            ...exact.map((f) => ListTile(dense: true, title: Text('${f['area'] ?? '-'} متر | ${f['bedrooms'] ?? '-'} خواب'), subtitle: Text('قیمت: ${f['price'] ?? '-'} | مالک: ${f['owner'] ?? '-'} | ${f['ownerPhone'] ?? '-'}'))),
+            ...near.map((f) => ListTile(dense: true, leading: const Icon(Icons.trending_up), title: Text('نزدیک به بودجه: ${f['area'] ?? '-'} متر'), subtitle: Text('قیمت: ${f['price'] ?? '-'} | مالک: ${f['owner'] ?? '-'} | ${f['ownerPhone'] ?? '-'}'))),
+          ],
+        ));
+      }),
+      const Divider(height: 28),
+      const Text('مشتریان مناسب هر فایل', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+      ...files.map((f) {
+        final exact = fileClients(f);
+        return Card(child: ExpansionTile(
+          leading: const Icon(Icons.apartment, color: brand),
+          title: Text('${f['area'] ?? '-'} متر | ${f['bedrooms'] ?? '-'} خواب'),
+          subtitle: Text('قیمت: ${f['price'] ?? '-'} | مشتری مناسب: ${exact.length}'),
+          children: exact.isEmpty ? [const ListTile(title: Text('مشتری با بودجه مناسب پیدا نشد.'))] : exact.map((c) => ListTile(dense: true, title: Text((c['name'] ?? 'مشتری').toString()), subtitle: Text('بودجه: ${c['budget'] ?? '-'} | تماس: ${c['phone'] ?? '-'}'))).toList(),
+        ));
+      }),
+    ]);
   }
 
   void showMatches(String title, List<Map<String, dynamic>> matches, bool showFile) {
@@ -237,21 +290,22 @@ class _RecordFormState extends State<RecordForm> {
   final recorder = AudioRecorder();
   bool listening = false;
   bool recording = false;
+  Timer? draftTimer;
   String recognized = '';
   String voiceBase = '';
   String voiceTarget = 'features';
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingAge','price','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone','notes']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','price','pricePerMeter','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerSurname','ownerPhone','notes']
     : widget.kind == 'مشتری'
       ? ['name','phone','budget','preferredArea','request','notes']
       : ['subject','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه','buildingAge':'سن بنا','price':'قیمت کل','deposit':'توضیحات قیمت',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحدهای ساختمان','buildingAge':'سن بنا','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
-    'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و مشخصات تکمیلی',
-    'owner':'نام مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
+    'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
+    'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
   };
@@ -261,6 +315,35 @@ class _RecordFormState extends State<RecordForm> {
     super.initState();
     for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
     media.addAll(List<String>.from(widget.old?['media'] ?? []));
+    if (widget.old == null) restoreDraft();
+  }
+
+  String get draftKey => 'taj_draft_${widget.kind}_${widget.old?['createdAt'] ?? 'new'}';
+
+  Future<void> restoreDraft() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(draftKey);
+    if (raw == null || !mounted) return;
+    try {
+      final d = jsonDecode(raw) as Map<String, dynamic>;
+      for (final k in keys) {
+        final value = d[k]?.toString() ?? '';
+        if ((c[k]?.text.isEmpty ?? false) && value.isNotEmpty) c[k]!.text = value;
+      }
+      if (media.isEmpty) media.addAll(List<String>.from(d['media'] ?? []));
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  void scheduleDraftSave() {
+    draftTimer?.cancel();
+    draftTimer = Timer(const Duration(milliseconds: 450), _saveDraft);
+  }
+
+  Future<void> _saveDraft() async {
+    final p = await SharedPreferences.getInstance();
+    final d = <String, dynamic>{for (final k in keys) k: c[k]?.text ?? '', 'media': media};
+    await p.setString(draftKey, jsonEncode(d));
   }
 
   @override
@@ -333,19 +416,100 @@ class _RecordFormState extends State<RecordForm> {
     }
   }
 
+  String _digits(String value) {
+    const fa = '۰۱۲۳۴۵۶۷۸۹';
+    const ar = '٠١٢٣٤٥٦٧٨٩';
+    var out = value;
+    for (var i = 0; i < 10; i++) {
+      out = out.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+    }
+    return out;
+  }
+
+  String _amountFromSpeech(String text, {bool perMeter = false}) {
+    final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
+    final unit = RegExp(r'(\\d+(?:\\.\\d+)?)\\s*(میلیارد|میلیون|هزار)').allMatches(t).toList();
+    if (unit.isNotEmpty) {
+      final m = unit.first;
+      final n = double.tryParse(m.group(1) ?? '') ?? 0;
+      final u = m.group(2);
+      final mult = u == 'میلیارد' ? 1000000000 : u == 'میلیون' ? 1000000 : 1000;
+      return (n * mult).round().toString();
+    }
+    final m = RegExp(r'(?:قیمت|متری|هر متر)?\\s*([0-9]{5,})').firstMatch(t);
+    return m?.group(1) ?? '';
+  }
+
+  String _toman(int value) {
+    final raw = value.toString();
+    final b = StringBuffer();
+    for (var i = 0; i < raw.length; i++) {
+      if (i > 0 && (raw.length - i) % 3 == 0) b.write(',');
+      b.write(raw[i]);
+    }
+    return '${b.toString()} تومان';
+  }
+
+  String _voiceHighlights(String text) {
+    final parts = text.split(RegExp(r'[،؛.!؟\\n]+')).map((x) => x.trim()).where((x) => x.length > 2).toList();
+    const keys = ['پرده خور','پرده‌خور','نور','ویو','ویوی','بازسازی','متریال','کابینت','نقشه','بدون پرتی','پارکینگ','آسانسور','انباری','بالکن','سند','لابی','نگهبان','سرمایش','گرمایش','جنوب','شمال'];
+    final chosen = parts.where((p) => keys.any((k) => p.contains(k))).toList();
+    return chosen.toSet().join('، ');
+  }
+
   void parseVoice(String s) {
+    final text = _digits(s);
     void match(String key, String pattern) {
-      final m = RegExp(pattern).firstMatch(s);
+      final m = RegExp(pattern).firstMatch(text);
       if (m != null && c.containsKey(key)) c[key]!.text = m.group(1) ?? '';
     }
     if (widget.kind == 'فایل') {
-      match('area', r'([0-9۰-۹]+)\s*متر');
-      match('bedrooms', r'([0-9۰-۹]+)\s*خواب');
-      match('floor', r'طبقه\s*([0-9۰-۹]+)');
-      match('buildingAge', r'([0-9۰-۹]+)\s*سال');
-      match('ownerPhone', r'(09[0-9۰-۹]{9})');
+      match('area', r'([0-9]+)\\s*متر');
+      match('bedrooms', r'([0-9]+)\\s*خواب');
+      match('floor', r'طبقه\\s*([0-9]+)');
+      match('buildingFloors', r'([0-9]+)\\s*طبقه(?:\\s*ساختمان|\\s*کل)?');
+      match('unitCount', r'([0-9]+)\\s*واحد');
+      match('buildingAge', r'([0-9]+)\\s*سال');
+      match('ownerPhone', r'(09[0-9]{9})');
+      final price = _amountFromSpeech(text);
+      final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
+      if (price.isNotEmpty) {
+        final n = int.tryParse(price) ?? 0;
+        if (n > 0) {
+          if (perMeter) {
+            c['pricePerMeter']?.text = _toman(n);
+            final area = int.tryParse(c['area']?.text ?? '') ?? 0;
+            if (area > 0) c['price']?.text = _toman(n * area);
+          } else {
+            c['price']?.text = _toman(n);
+          }
+        }
+      }
+      final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
+      if (owner != null) {
+        final names = owner.group(1)!.trim().split(RegExp(r'\\s+'));
+        if (names.isNotEmpty) c['owner']?.text = names.first;
+        if (names.length > 1) c['ownerSurname']?.text = names.skip(1).join(' ');
+      }
+      for (final entry in {
+        'parking': ['پارکینگ دارد','دارای پارکینگ','پارکینگ'],
+        'elevator': ['آسانسور دارد','دارای آسانسور','آسانسور'],
+        'storage': ['انباری دارد','دارای انباری','انباری'],
+        'balcony': ['بالکن دارد','دارای بالکن','بالکن'],
+        'renovation': ['بازسازی کامل','فول بازسازی','بازسازی شده','بازسازی'],
+        'direction': ['جنوبی','شمالی','شرقی','غربی'],
+      }.entries) {
+        final found = entry.value.where((v) => s.contains(v)).toList();
+        if (found.isNotEmpty && c[entry.key] != null) c[entry.key]!.text = found.first;
+      }
+      final highlights = _voiceHighlights(s);
+      if (highlights.isNotEmpty) c['description']?.text = highlights;
     } else if (widget.kind == 'مشتری') {
-      match('phone', r'(09[0-9۰-۹]{9})');
+      match('phone', r'(09[0-9]{9})');
+      final budget = _amountFromSpeech(text);
+      if (budget.isNotEmpty) c['budget']?.text = _toman(int.tryParse(budget) ?? 0);
+      final name = RegExp(r'(?:مشتری|اسمش|نامش)\\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
+      if (name != null) c['name']?.text = name.group(1)!.trim();
     }
   }
 
@@ -395,17 +559,26 @@ class _RecordFormState extends State<RecordForm> {
     }
   }
 
-  void save() {
+  Future<void> save() async {
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
+    for (final key in ['price','pricePerMeter']) {
+      final n = money(data[key]);
+      if (n > 0) data[key] = _toman(n);
+    }
     data['media'] = media;
     data['createdAt'] = widget.old?['createdAt'] ?? DateTime.now().toIso8601String();
     data['updatedAt'] = DateTime.now().toIso8601String();
-    Navigator.pop(context, data);
+    final p = await SharedPreferences.getInstance();
+    await p.remove(draftKey);
+    if (mounted) Navigator.pop(context, data);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: true,
+    onPopInvokedWithResult: (didPop, result) { if (didPop) _saveDraft(); },
+    child: Scaffold(
     appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton.icon(
@@ -429,6 +602,13 @@ class _RecordFormState extends State<RecordForm> {
           controller: c[k],
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true),
+          onChanged: (_) => scheduleDraftSave(),
+          onSubmitted: (value) {
+            if (['price','pricePerMeter','budget'].contains(k)) {
+              final n = money(value);
+              if (n > 0) { c[k]!.text = _toman(n); scheduleDraftSave(); }
+            }
+          },
         ),
       )),
       if (widget.kind == 'فایل') ...[
@@ -462,41 +642,6 @@ class _RecordFormState extends State<RecordForm> {
       const SizedBox(height: 12),
       FilledButton.icon(onPressed: save, icon: const Icon(Icons.save), label: const Text('ذخیره پرونده')),
     ]),
-  );
+  ));
 }
 
-class MediaVideoTile extends StatefulWidget {
-  final String path;
-  const MediaVideoTile({super.key, required this.path});
-  @override
-  State<MediaVideoTile> createState() => _MediaVideoTileState();
-}
-
-class _MediaVideoTileState extends State<MediaVideoTile> {
-  late final VideoPlayerController controller;
-  @override
-  void initState() {
-    super.initState();
-    controller = VideoPlayerController.file(File(widget.path))
-      ..initialize().then((_) { if (mounted) setState(() {}); });
-  }
-  @override
-  void dispose() { controller.dispose(); super.dispose(); }
-  @override
-  Widget build(BuildContext context) {
-    if (!controller.value.isInitialized) {
-      return const ListTile(leading: Icon(Icons.video_file), title: Text('در حال آماده‌سازی ویدئو'));
-    }
-    return Column(children: [
-      AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)),
-      IconButton(
-        onPressed: () {
-          setState(() {
-            if (controller.value.isPlaying) { controller.pause(); } else { controller.play(); }
-          });
-        },
-        icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
-      ),
-    ]);
-  }
-}
