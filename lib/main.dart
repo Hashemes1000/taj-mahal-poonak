@@ -375,13 +375,13 @@ class _RecordFormState extends State<RecordForm> {
   String voiceTarget = 'features';
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','price','pricePerMeter','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerSurname','ownerPhone','notes']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerSurname','ownerPhone','notes']
     : widget.kind == 'مشتری'
       ? ['name','phone','budget','preferredArea','request','grade','notes']
       : ['subject','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحدهای ساختمان','buildingAge':'سن بنا','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحدهای ساختمان','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
@@ -576,6 +576,11 @@ class _RecordFormState extends State<RecordForm> {
       match('buildingFloors', r'([0-9]+)\s*طبقه(?:\s*ساختمان|\s*کل)?');
       match('unitCount', r'([0-9]+)\s*واحد');
       match('buildingAge', r'([0-9]+)\s*سال');
+      final ageWord = RegExp(r'(هجده|هیجده|ده|بیست|سی|پانزده|دوازده|هشت|نه|یازده)\s*ساله?').firstMatch(s);
+      const ages = {'هجده':'18','هیجده':'18','ده':'10','بیست':'20','سی':'30','پانزده':'15','دوازده':'12','هشت':'8','نه':'9','یازده':'11'};
+      if ((c['buildingAge']?.text ?? '').isEmpty && ageWord != null) c['buildingAge']?.text = ages[ageWord.group(1)] ?? '';
+      final facade = RegExp(r'(گرانیت|تراورتن|مرمر|آجر)').firstMatch(s);
+      if (facade != null) c['facade']?.text = facade.group(1)!;
       match('ownerPhone', r'(09[0-9]{9})');
       final price = _amountFromSpeech(text);
       final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
@@ -597,17 +602,19 @@ class _RecordFormState extends State<RecordForm> {
         if (names.isNotEmpty) c['owner']?.text = names.first;
         if (names.length > 1) c['ownerSurname']?.text = names.skip(1).join(' ');
       }
-      for (final entry in {
-        'parking': ['پارکینگ دارد','دارای پارکینگ','پارکینگ'],
-        'elevator': ['آسانسور دارد','دارای آسانسور','آسانسور'],
-        'storage': ['انباری دارد','دارای انباری','انباری'],
-        'balcony': ['بالکن دارد','دارای بالکن','بالکن'],
-        'renovation': ['بازسازی کامل','فول بازسازی','بازسازی شده','بازسازی'],
-        'direction': ['جنوبی','شمالی','شرقی','غربی'],
-      }.entries) {
+      if (s.contains('فول امکانات') || s.contains('تمام امکانات')) {
+        for (final k in ['parking','elevator','storage','balcony']) { c[k]?.text = 'دارد'; }
+      }
+      for (final entry in {'parking':'پارکینگ','elevator':'آسانسور','storage':'انباری','balcony':'بالکن'}.entries) {
+        if (s.contains(entry.value + ' ندارد') || s.contains('بدون ' + entry.value)) { c[entry.key]?.text = 'ندارد'; }
+        else if (s.contains(entry.value + ' دارد') || s.contains('دارای ' + entry.value)) { c[entry.key]?.text = 'دارد'; }
+      }
+      for (final entry in {'renovation':['بازسازی کامل','فول بازسازی','بازسازی شده','بازسازی'],'direction':['جنوبی','شمالی','شرقی','غربی']}.entries) {
         final found = entry.value.where((v) => s.contains(v)).toList();
         if (found.isNotEmpty && c[entry.key] != null) c[entry.key]!.text = found.first;
       }
+      final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^،؛.!؟\n]{3,65})').firstMatch(s);
+      if (addressMatch != null) c['address']?.text = addressMatch.group(1)!.trim();
       final highlights = _voiceHighlights(s);
       if (highlights.isNotEmpty) c['description']?.text = highlights;
     } else if (widget.kind == 'مشتری') {
