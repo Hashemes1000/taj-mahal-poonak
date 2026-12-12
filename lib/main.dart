@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 const brand = Color(0xFF167C68);
@@ -187,16 +188,25 @@ class _MainPageState extends State<MainPage> {
         ? ((r['area'] ?? '-') .toString() + ' متر | ' + (r['bedrooms'] ?? '-') .toString() + ' خواب')
         : kind == 'مشتری' ? (r['name'] ?? 'مشتری').toString() : (r['subject'] ?? 'پیگیری').toString();
       final sub = kind == 'فایل'
-        ? 'قیمت: ' + (r['price'] ?? '-') .toString() + ' | مالک: ' + (r['owner'] ?? '-') .toString() + ' | تماس: ' + (r['ownerPhone'] ?? '-') .toString()
-        : kind == 'مشتری' ? 'بودجه: ' + (r['budget'] ?? '-') .toString() + ' | تماس: ' + (r['phone'] ?? '-') .toString()
+        ? 'قیمت: ' + (r['price'] ?? '-').toString() + ' | مالک: ' + (r['owner'] ?? '-').toString() + ' | تماس: ' + (r['ownerPhone'] ?? '-').toString()
+        : kind == 'مشتری' ? 'بودجه: ' + (r['budget'] ?? '-').toString() + ' | تماس: ' + (r['phone'] ?? '-').toString()
         : (r['date'] ?? '').toString() + ' ' + (r['time'] ?? '').toString() + ' | ' + (r['description'] ?? '').toString();
-      return Card(child: ListTile(
-        title: Text(title), subtitle: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis),
-        onTap: kind == 'فایل' ? () => showMatches('مشتری‌های متناسب با این فایل', fileClients(r), false) : null,
-        trailing: PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: i); if (v == 'delete') remove(kind, i); }, itemBuilder: (_) => const [
-          PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف')),
-        ]),
-      ));
+      final details = kind == 'فایل'
+        ? ['قیمت: ${r['price'] ?? '-'}', 'آدرس: ${r['address'] ?? '-'}', 'طبقه: ${r['floor'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'}', 'جهت و نور: ${r['direction'] ?? '-'}', 'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'} | انباری: ${r['storage'] ?? '-'}', 'امکانات: ${r['features'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}', 'مالک: ${r['owner'] ?? '-'} | تماس: ${r['ownerPhone'] ?? '-'}'].join('\\n')
+        : kind == 'مشتری' ? ['بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'درخواست: ${r['request'] ?? '-'}', 'توضیحات: ${r['notes'] ?? '-'}'].join('\\n') : sub;
+      final paths = List<String>.from(r['media'] ?? []);
+      return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (kind == 'فایل' && paths.any((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)))
+          SizedBox(height: 125, child: ListView(scrollDirection: Axis.horizontal, children: paths.where((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => Padding(padding: const EdgeInsets.only(left: 8), child: Image.file(File(p), width: 150, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)))).toList())),
+        Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+        const SizedBox(height: 6), Text(details),
+        if (kind == 'فایل') ...paths.where((p) => !RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).map((p) => MediaVideoTile(path: p)),
+        Row(children: [
+          if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتری‌های متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
+          const Spacer(),
+          PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: i); if (v == 'delete') remove(kind, i); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
+        ])
+      ])));
     });
   }
 
@@ -228,6 +238,8 @@ class _RecordFormState extends State<RecordForm> {
   bool listening = false;
   bool recording = false;
   String recognized = '';
+  String voiceBase = '';
+  String voiceTarget = 'features';
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingAge','price','deposit','address','propertyType','document','direction','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone','notes']
@@ -260,6 +272,9 @@ class _RecordFormState extends State<RecordForm> {
       if (mounted) setState(() => listening = false);
       return;
     }
+    voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
+    voiceBase = c[voiceTarget]?.text.trim() ?? '';
+    recognized = '';
     try {
       final ok = await speech.initialize(
         onStatus: (status) {
@@ -293,9 +308,8 @@ class _RecordFormState extends State<RecordForm> {
         cancelOnError: false,
         onResult: (result) {
           recognized = result.recognizedWords;
-          if (widget.kind == 'فایل' && c.containsKey('features')) {
-            c['features']!.value = TextEditingValue(text: recognized, selection: TextSelection.collapsed(offset: recognized.length));
-          }
+          final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+          if (c.containsKey(voiceTarget)) c[voiceTarget]!.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
           parseVoice(recognized);
           if (mounted) setState(() {});
         },
@@ -337,8 +351,14 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> addPhoto(ImageSource source) async {
-    final x = await picker.pickImage(source: source, imageQuality: 85);
-    if (x != null) { media.add(await copyToApp(x.path)); setState(() {}); }
+    if (source == ImageSource.gallery) {
+      final xs = await picker.pickMultiImage(imageQuality: 85, limit: 50);
+      for (final x in xs) { media.add(await copyToApp(x.path)); }
+    } else {
+      final x = await picker.pickImage(source: source, imageQuality: 85);
+      if (x != null) media.add(await copyToApp(x.path));
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> addVideo() async {
@@ -400,15 +420,47 @@ class _RecordFormState extends State<RecordForm> {
         ]),
         if (media.isNotEmpty) ...[
           const SizedBox(height: 8), Text('فایل‌های پیوست‌شده: ' + media.length.toString()),
-          ...media.asMap().entries.map((e) => ListTile(
-            dense: true, leading: const Icon(Icons.attach_file),
-            title: Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => media.removeAt(e.key))),
-          )),
+          Wrap(spacing: 8, runSpacing: 8, children: media.asMap().entries.map((e) => SizedBox(width: 145, child: Column(children: [
+            if (RegExp(r'\\.(jpg|jpeg|png|webp|heic)
         ],
       ],
       const SizedBox(height: 12),
       FilledButton.icon(onPressed: save, icon: const Icon(Icons.save), label: const Text('ذخیره پرونده')),
     ]),
   );
+}
+, caseSensitive: false).hasMatch(e.value)) Image.file(File(e.value), width: 140, height: 100, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)) else Container(width: 140, height: 100, color: Colors.black12, child: const Icon(Icons.play_circle, size: 42)),
+            Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis), IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => media.removeAt(e.key))),
+          ]))).toList()),
+        ],
+      ],
+      const SizedBox(height: 12),
+      FilledButton.icon(onPressed: save, icon: const Icon(Icons.save), label: const Text('ذخیره پرونده')),
+    ]),
+  );
+}
+
+class MediaVideoTile extends StatefulWidget {
+  final String path;
+  const MediaVideoTile({super.key, required this.path});
+  @override
+  State<MediaVideoTile> createState() => _MediaVideoTileState();
+}
+class _MediaVideoTileState extends State<MediaVideoTile> {
+  late final VideoPlayerController controller;
+  @override
+  void initState() {
+    super.initState();
+    controller = VideoPlayerController.file(File(widget.path))..initialize().then((_) { if (mounted) setState(() {}); });
+  }
+  @override
+  void dispose() { controller.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    if (!controller.value.isInitialized) return const ListTile(leading: Icon(Icons.video_file), title: Text('در حال آماده‌سازی ویدئو'));
+    return Column(children: [
+      AspectRatio(aspectRatio: controller.value.aspectRatio, child: VideoPlayer(controller)),
+      IconButton(onPressed: () { setState(() { controller.value.isPlaying ? controller.pause() : controller.play(); }); }, icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow))
+    ]);
+  }
 }
