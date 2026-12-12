@@ -307,10 +307,15 @@ class _RecordFormState extends State<RecordForm> {
         partialResults: true,
         cancelOnError: false,
         onResult: (result) {
-          recognized = result.recognizedWords;
+          if (result.finalResult) {
+            voiceBase = [voiceBase, result.recognizedWords].where((x) => x.trim().isNotEmpty).join(' ');
+            recognized = '';
+          } else {
+            recognized = result.recognizedWords;
+          }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
           if (c.containsKey(voiceTarget)) c[voiceTarget]!.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
-          parseVoice(recognized);
+          parseVoice(result.recognizedWords);
           if (mounted) setState(() {});
         },
       );
