@@ -655,6 +655,23 @@ class _RecordFormState extends State<RecordForm> {
     }
   }
 
+  Future<void> chooseTaskDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: now.add(const Duration(days: 366)));
+    if (picked != null) {
+      c['date']?.text = '${picked.year.toString().padLeft(4,'0')}-${picked.month.toString().padLeft(2,'0')}-${picked.day.toString().padLeft(2,'0')}';
+      scheduleDraftSave(); setState(() {});
+    }
+  }
+
+  Future<void> chooseTaskTime() async {
+    final picked = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    if (picked != null) {
+      c['time']?.text = '${picked.hour.toString().padLeft(2,'0')}:${picked.minute.toString().padLeft(2,'0')}';
+      scheduleDraftSave(); setState(() {});
+    }
+  }
+
   Future<void> save() async {
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
@@ -709,8 +726,10 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
+          readOnly: widget.kind == 'پیگیری' && (k == 'date' || k == 'time'),
+          onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
-          decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true),
+          decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
           onChanged: (_) => scheduleDraftSave(),
           onSubmitted: (value) {
             if (['price','pricePerMeter','budget'].contains(k)) {
