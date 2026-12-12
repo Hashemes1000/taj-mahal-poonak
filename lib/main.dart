@@ -618,6 +618,16 @@ class _RecordFormState extends State<RecordForm> {
       }
       final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^،؛.!؟\n]{3,65})').firstMatch(s);
       if (addressMatch != null) c['address']?.text = addressMatch.group(1)!.trim();
+      else {
+        const places = ['پونک','جنت آباد','سردار جنگل','همیلا','شهرک نفت','شهرک هما','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی'];
+        for (final place in places) {
+          final at = s.indexOf(place);
+          if (at >= 0) {
+            c['address']?.text = s.substring(at, (at + 65).clamp(0, s.length)).split(RegExp(r'[.!؟\\n]')).first.trim();
+            break;
+          }
+        }
+      }
       final highlights = _voiceHighlights(s);
       if (highlights.isNotEmpty) c['description']?.text = highlights;
     } else if (widget.kind == 'مشتری') {
