@@ -1244,6 +1244,7 @@ class _RecordFormState extends State<RecordForm> {
   String recognized = '';
   String voiceBase = '';
   String voiceTarget = 'features';
+  final TextEditingController voiceTranscriptController = TextEditingController();
   final Set<String> voiceLockedFields = <String>{};
   final Set<String> voiceTransferredFields = <String>{};
 
@@ -1298,6 +1299,7 @@ class _RecordFormState extends State<RecordForm> {
     try {
       final draft = jsonDecode(raw) as Map<String, dynamic>;
       hasContent = keys.any((key) => (draft[key] ?? '').toString().trim().isNotEmpty) ||
+          (draft['voiceTranscript'] ?? '').toString().trim().isNotEmpty ||
           (draft['media'] is List && (draft['media'] as List).isNotEmpty);
     } catch (error) {
       debugPrint('Taj Mahal draft validation failed: $error');
@@ -1339,6 +1341,8 @@ class _RecordFormState extends State<RecordForm> {
         if ((c[k]?.text.isEmpty ?? false) && value.isNotEmpty) c[k]!.text = value;
       }
       if (media.isEmpty) media.addAll(List<String>.from(d['media'] ?? []));
+      voiceTranscriptController.text = (d['voiceTranscript'] ?? '').toString();
+      voiceBase = voiceTranscriptController.text;
       if (mounted) setState(() {});
     } catch (_) {}
   }
@@ -1353,13 +1357,14 @@ class _RecordFormState extends State<RecordForm> {
     if (draftFinalized) return;
     final p = await SharedPreferences.getInstance();
     if (draftFinalized) return;
-    final d = <String, dynamic>{for (final k in keys) k: c[k]?.text ?? '', 'media': media};
+    final d = <String, dynamic>{for (final k in keys) k: c[k]?.text ?? '', 'voiceTranscript': voiceTranscriptController.text, 'media': media};
     await p.setString(draftKey, jsonEncode(d));
   }
 
   @override
   void dispose() {
     for (final x in c.values) { x.dispose(); }
+    voiceTranscriptController.dispose();
     speech.stop();
     super.dispose();
   }
@@ -1371,7 +1376,7 @@ class _RecordFormState extends State<RecordForm> {
       return;
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
-    voiceBase = c[voiceTarget]?.text.trim() ?? '';
+    voiceBase = voiceTranscriptController.text.trim();
     recognized = '';
     try {
       final ok = await speech.initialize(
@@ -1413,10 +1418,11 @@ class _RecordFormState extends State<RecordForm> {
             recognized = result.recognizedWords;
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
-          final target = c[voiceTarget];
-          if (target != null) {
-            target.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
-          }
+          voiceTranscriptController.value = TextEditingValue(
+            text: combined,
+            selection: TextSelection.collapsed(offset: combined.length),
+          );
+          scheduleDraftSave();
           // Voice-filled fields stay protected from subsequent speech but remain
           // editable manually in their respective text fields.
           if (mounted) setState(() {});
@@ -1435,11 +1441,11 @@ class _RecordFormState extends State<RecordForm> {
   void _setVoiceField(String key, String value, {bool append = false}) {
     final controller = c[key];
     final clean = value.trim();
-    if (controller == null || clean.isEmpty || voiceLockedFields.contains(key)) return;
+    if (controller == null || clean.isEmpty || (voiceLockedFields.contains(key) && !append)) return;
     final current = controller.text.trim();
     if (current.isNotEmpty && !append) return;
     final next = append && current.isNotEmpty
-        ? <String>{...current.split('،').map((x) => x.trim()), ...clean.split('،').map((x) => x.trim())}.where((x) => x.isNotEmpty).join('، ')
+        ? <String>{...current.split(RegExp(r'[،,؛]+')).map((x) => x.trim()), ...clean.split(RegExp(r'[،,؛]+')).map((x) => x.trim())}.where((x) => x.isNotEmpty).join('، ')
         : clean;
     controller.text = next;
     voiceLockedFields.add(key);
@@ -1600,8 +1606,7 @@ class _RecordFormState extends State<RecordForm> {
       _recalculatePricePerMeter();
       final highlights = _voiceHighlights(s);
       if (highlights.isNotEmpty) {
-        final current = c['features']?.text.trim() ?? '';
-        if (current.isEmpty) _setVoiceField('features', highlights);
+        _setVoiceField('features', highlights, append: true);
       }
     } else if (widget.kind == 'مشتری') {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
@@ -1615,7 +1620,7 @@ class _RecordFormState extends State<RecordForm> {
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       const areas = ['پونک','همیلا','جنت‌آباد','جنت آباد','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران'];
       final selectedAreas = areas.where((area) => s.contains(area)).toSet().toList();
-      if (selectedAreas.isNotEmpty) _setVoiceField('preferredArea', selectedAreas.join('، '));
+      if (selectedAreas.isNotEmpty) _setVoiceField('preferredArea', selectedAreas.join('، '), append: true);
       if (s.contains('طلایی') || s.contains('نزدیک معامله')) _setVoiceField('grade', 'طلایی');
       else if (s.contains('قرمز') || s.contains('مشتری داغ') || s.contains('داغ')) _setVoiceField('grade', 'قرمز');
       else if (s.contains('زرد') || s.contains('مشتری گرم') || s.contains('گرم')) _setVoiceField('grade', 'زرد');
@@ -1675,6 +1680,11 @@ class _RecordFormState extends State<RecordForm> {
       }
       if (voiceTransferredFields.contains('renovation')) remove(RegExp(r'بازسازی کامل|فول بازسازی|بازسازی شده|بازسازی'));
       if (voiceTransferredFields.contains('direction')) remove(RegExp(r'جنوبی|شمالی|شرقی|غربی'));
+      if (voiceTransferredFields.contains('features')) {
+        for (final phrase in _voiceHighlights(source).split('،').map((x) => x.trim()).where((x) => x.isNotEmpty)) {
+          remove(RegExp(RegExp.escape(phrase)));
+        }
+      }
       if (voiceTransferredFields.contains('address')) {
         remove(RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*[^،؛.!؟\n]{3,65}'));
         remove(RegExp(r'پونک|جنت‌آباد|جنت آباد|سردار جنگل|همیلا|شهرک نفت|شهرک هما|میرزابابایی|گیشا|اشرفی اصفهانی|بلوار فردوس|بنفشه|کمالی'));
@@ -1805,6 +1815,12 @@ class _RecordFormState extends State<RecordForm> {
     draftTimer?.cancel();
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
+    final remainingVoice = voiceTranscriptController.text.trim();
+    if (remainingVoice.isNotEmpty) {
+      final target = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
+      final existing = (data[target] ?? '').toString().trim();
+      data[target] = existing.isEmpty ? remainingVoice : '$existing، $remainingVoice';
+    }
     if (widget.kind == 'فایل') {
       final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
       final totalPrice = money(data['price']);
@@ -1854,7 +1870,7 @@ class _RecordFormState extends State<RecordForm> {
       Padding(
         padding: const EdgeInsets.only(top: 10, bottom: 14),
         child: TextField(
-          controller: c[voiceTarget],
+          controller: voiceTranscriptController,
           minLines: 3,
           maxLines: 5,
           decoration: const InputDecoration(
