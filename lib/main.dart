@@ -550,7 +550,7 @@ class _MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
@@ -559,8 +559,9 @@ class _MainPageState extends State<MainPage> {
         records('مشتری', clients),
         records('پیگیری', tasks),
         matchingPage(),
+        settingsPage(),
       ]),
-      floatingActionButton: tab == 0 || tab == 4 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 4 || tab == 5 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
@@ -571,6 +572,7 @@ class _MainPageState extends State<MainPage> {
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
         NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق بودجه'),
+        NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'تنظیمات'),
       ]),
     );
   }
@@ -722,6 +724,42 @@ class _MainPageState extends State<MainPage> {
     ]))),
     const SizedBox(height: 18),
     Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 4))),
+  ]);
+
+  Widget settingsPage() => ListView(padding: const EdgeInsets.all(16), children: [
+    Card(child: ValueListenableBuilder<bool>(
+      valueListenable: darkMode,
+      builder: (_, isDark, __) => SwitchListTile(
+        secondary: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: brand),
+        title: const Text('حالت تاریک و روشن'),
+        subtitle: Text(isDark ? 'حالت تاریک فعال است' : 'حالت روشن فعال است'),
+        value: isDark,
+        onChanged: (_) => toggleTheme(),
+      ),
+    )),
+    const SizedBox(height: 10),
+    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Row(children: [Icon(Icons.alarm, color: brand), SizedBox(width: 8), Text('تنظیمات ضروری آلارم گوشی', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))]),
+      const SizedBox(height: 10),
+      const Text('برای اینکه یادآورها روی گوشی Realme به‌موقع اجرا شوند:'),
+      const SizedBox(height: 8),
+      const Text('۱. اعلان‌های تاج محل پونک را مجاز کن.'),
+      const Text('۲. اجازه «آلارم و یادآور دقیق» و نمایش تمام‌صفحه را فعال کن.'),
+      const Text('۳. در بخش باتری، محدودیت مصرف برنامه را بردار و اجرای خودکار را مجاز کن.'),
+      const Text('۴. صدای هشدار گوشی را بالا نگه دار؛ صدای آلارم از تنظیم صدای هشدار گوشی پیروی می‌کند.'),
+    ]))),
+    const SizedBox(height: 10),
+    Card(child: ListTile(
+      leading: const Icon(Icons.business, color: brand),
+      title: const Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
+      subtitle: const Text('مشاور تخصصی خرید و فروش منطقه ۲ و ۵'),
+    )),
+    const SizedBox(height: 10),
+    const Card(child: ListTile(
+      leading: Icon(Icons.info_outline, color: brand),
+      title: Text('دستیار هوشمند تاج محل'),
+      subtitle: Text('نسخه خصوصی اندروید | برنامه‌نویس: هاشم اسماعیلی'),
+    )),
   ]);
 
   Widget _reportMetric(String title, int value) => Container(
