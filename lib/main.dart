@@ -413,38 +413,78 @@ class _MainPageState extends State<MainPage> {
   }
 
   Widget matchingPage() {
-    return ListView(padding: const EdgeInsets.all(14), children: [
-      const Text('تطبیق بودجه مشتری و قیمت فایل', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 5),
-      const Text('معیار تطبیق فقط بودجه و قیمت است. فایل‌های تا سقف بودجه در «مناسب» و فایل‌های حداکثر ۱۰٪ بالاتر در «نزدیک به بودجه» نمایش داده می‌شوند.'),
-      const SizedBox(height: 12),
-      const Text('فایل‌های مناسب هر مشتری', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      ...clients.map((c) {
-        final exact = clientFiles(c);
-        final near = nearClientFiles(c);
-        return Card(child: ExpansionTile(
-          leading: const Icon(Icons.person_search, color: brand),
-          title: Text((c['name'] ?? 'مشتری').toString()),
-          subtitle: Text('بودجه: ${c['budget'] ?? '-'} | مناسب: ${exact.length} | نزدیک: ${near.length}'),
-          children: [
-            if (exact.isEmpty && near.isEmpty) const ListTile(title: Text('فایل متناسبی پیدا نشد.')),
-            ...exact.map((f) => ListTile(dense: true, title: Text('${f['area'] ?? '-'} متر | ${f['bedrooms'] ?? '-'} خواب'), subtitle: Text('قیمت: ${f['price'] ?? '-'} | مالک: ${f['owner'] ?? '-'} | ${f['ownerPhone'] ?? '-'}'))),
-            ...near.map((f) => ListTile(dense: true, leading: const Icon(Icons.trending_up), title: Text('نزدیک به بودجه: ${f['area'] ?? '-'} متر'), subtitle: Text('قیمت: ${f['price'] ?? '-'} | مالک: ${f['owner'] ?? '-'} | ${f['ownerPhone'] ?? '-'}'))),
-          ],
-        ));
-      }),
-      const Divider(height: 28),
-      const Text('مشتریان مناسب هر فایل', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      ...files.map((f) {
-        final exact = fileClients(f);
-        return Card(child: ExpansionTile(
-          leading: const Icon(Icons.apartment, color: brand),
-          title: Text('${f['area'] ?? '-'} متر | ${f['bedrooms'] ?? '-'} خواب'),
-          subtitle: Text('قیمت: ${f['price'] ?? '-'} | مشتری مناسب: ${exact.length}'),
-          children: exact.isEmpty ? [const ListTile(title: Text('مشتری با بودجه مناسب پیدا نشد.'))] : exact.map((c) => ListTile(dense: true, title: Text((c['name'] ?? 'مشتری').toString()), subtitle: Text('بودجه: ${c['budget'] ?? '-'} | تماس: ${c['phone'] ?? '-'}'))).toList(),
-        ));
-      }),
-    ]);
+    final pairs = <Map<String, dynamic>>[];
+    for (final client in clients) {
+      final budget = money(client['budget']);
+      if (budget <= 0) continue;
+      for (final file in files) {
+        final price = money(file['price']);
+        if (price > 0 && price <= budget) {
+          pairs.add({'client': client, 'file': file});
+        }
+      }
+    }
+    pairs.sort((a, b) {
+      final ca = (a['client'] as Map<String, dynamic>)['name']?.toString() ?? '';
+      final cb = (b['client'] as Map<String, dynamic>)['name']?.toString() ?? '';
+      return ca.compareTo(cb);
+    });
+    if (pairs.isEmpty) {
+      return const Center(child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('هنوز تطبیق واقعی بر اساس بودجه مشتری و قیمت فایل پیدا نشده است.'),
+      ));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+      itemCount: pairs.length,
+      itemBuilder: (context, index) {
+        final client = pairs[index]['client'] as Map<String, dynamic>;
+        final file = pairs[index]['file'] as Map<String, dynamic>;
+        final clientName = (client['name'] ?? 'مشتری').toString();
+        final clientPhone = (client['phone'] ?? '').toString();
+        final ownerPhone = (file['ownerPhone'] ?? '').toString();
+        return Card(
+          margin: const EdgeInsets.only(bottom: 9),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  CircleAvatar(
+                    radius: 17,
+                    backgroundColor: client['grade'] == 'طلایی'
+                        ? const Color(0xFFFFE6A3)
+                        : client['grade'] == 'قرمز'
+                            ? const Color(0xFFF6D2D2)
+                            : client['grade'] == 'زرد'
+                                ? const Color(0xFFFFF2BD)
+                                : const Color(0xFFE5E8EB),
+                    child: const Icon(Icons.person, size: 19),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(clientName,
+                      style: const TextStyle(fontWeight: FontWeight.bold))),
+                  Text((client['grade'] ?? 'خاکستری').toString(),
+                      style: const TextStyle(fontSize: 11)),
+                ]),
+                const SizedBox(height: 7),
+                Text('بودجه: ${client['budget'] ?? '-'} | تماس مشتری: ${clientPhone.isEmpty ? '-' : clientPhone}'),
+                const Divider(height: 15),
+                Text('${file['area'] ?? '-'} متر | ${file['bedrooms'] ?? '-'} خواب | طبقه ${file['floor'] ?? '-'}',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text('قیمت فایل: ${file['price'] ?? '-'} | مالک: ${file['owner'] ?? '-'}'),
+                Text('تماس مالک: ${ownerPhone.isEmpty ? '-' : ownerPhone} | دفتر: ${file['office'] ?? 'املاک تاج محل'}'),
+                const SizedBox(height: 4),
+                const Text('این تطبیق فقط بر اساس قیمت فایل و بودجه مشتری انجام شده است.',
+                    style: TextStyle(fontSize: 11, color: Colors.grey)),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void showMatches(String title, List<Map<String, dynamic>> matches, bool showFile) {
