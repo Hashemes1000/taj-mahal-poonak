@@ -81,7 +81,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
+      if (mounted) unawaited(FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true));
     });
   }
 
