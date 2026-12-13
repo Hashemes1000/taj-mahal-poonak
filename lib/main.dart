@@ -1153,6 +1153,7 @@ class _RecordFormState extends State<RecordForm> {
   String recognized = '';
   String voiceBase = '';
   String voiceTarget = 'features';
+  final Set<String> voiceLockedFields = <String>{};
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
@@ -1321,7 +1322,12 @@ class _RecordFormState extends State<RecordForm> {
           if (target != null) {
             target.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
           }
-          parseVoice(result.recognizedWords);
+          // Customer fields are parsed only from completed speech chunks, not unstable partial words.
+          if (widget.kind == 'مشتری') {
+            if (result.finalResult) parseVoice(voiceBase);
+          } else {
+            parseVoice(result.recognizedWords);
+          }
           if (mounted) setState(() {});
         },
       );
@@ -1331,6 +1337,21 @@ class _RecordFormState extends State<RecordForm> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('شروع تشخیص گفتار ممکن نشد: ' + error.toString())));
       }
     }
+  }
+
+  // A field filled by voice is protected from later voice chunks, but stays
+  // editable in its TextField. Manually entered values are never overwritten.
+  void _setVoiceField(String key, String value, {bool append = false}) {
+    final controller = c[key];
+    final clean = value.trim();
+    if (controller == null || clean.isEmpty || voiceLockedFields.contains(key)) return;
+    final current = controller.text.trim();
+    if (current.isNotEmpty && !append) return;
+    final next = append && current.isNotEmpty
+        ? <String>{...current.split('،').map((x) => x.trim()), ...clean.split('،').map((x) => x.trim())}.where((x) => x.isNotEmpty).join('، ')
+        : clean;
+    controller.text = next;
+    voiceLockedFields.add(key);
   }
 
   String _digits(String value) {
@@ -1490,21 +1511,25 @@ class _RecordFormState extends State<RecordForm> {
         if (current.isEmpty) c['features']?.text = highlights;
       }
     } else if (widget.kind == 'مشتری') {
-      match('phone', r'(09[0-9]{9})');
+      final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
+      if (phone != null) _setVoiceField('phone', phone.group(1)!);
       final budget = _amountFromSpeech(text);
-      if (budget.isNotEmpty) c['budget']?.text = _toman(int.tryParse(budget) ?? 0);
-      if (s.contains('خانم')) c['gender']?.text = 'خانم';
-      if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) c['gender']?.text = 'آقا';
+      if (budget.isNotEmpty) {
+        final parsedBudget = int.tryParse(budget) ?? 0;
+        if (parsedBudget > 0) _setVoiceField('budget', _toman(parsedBudget));
+      }
+      if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
+      if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       const areas = ['پونک','همیلا','جنت‌آباد','جنت آباد','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران'];
-      final selectedAreas = areas.where((area) => s.contains(area)).toList();
-      if (selectedAreas.isNotEmpty) c['preferredArea']?.text = selectedAreas.toSet().join('، ');
-      if (s.contains('طلایی') || s.contains('نزدیک معامله')) c['grade']?.text = 'طلایی';
-      else if (s.contains('قرمز') || s.contains('مشتری داغ') || s.contains('داغ')) c['grade']?.text = 'قرمز';
-      else if (s.contains('زرد') || s.contains('مشتری گرم') || s.contains('گرم')) c['grade']?.text = 'زرد';
-      else if (s.contains('خاکستری') || s.contains('مشتری سرد') || s.contains('سرد')) c['grade']?.text = 'خاکستری';
+      final selectedAreas = areas.where((area) => s.contains(area)).toSet().toList();
+      if (selectedAreas.isNotEmpty) _setVoiceField('preferredArea', selectedAreas.join('، '));
+      if (s.contains('طلایی') || s.contains('نزدیک معامله')) _setVoiceField('grade', 'طلایی');
+      else if (s.contains('قرمز') || s.contains('مشتری داغ') || s.contains('داغ')) _setVoiceField('grade', 'قرمز');
+      else if (s.contains('زرد') || s.contains('مشتری گرم') || s.contains('گرم')) _setVoiceField('grade', 'زرد');
+      else if (s.contains('خاکستری') || s.contains('مشتری سرد') || s.contains('سرد')) _setVoiceField('grade', 'خاکستری');
       final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final name = titledName ?? RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
-      if (name != null) c['name']?.text = name.group(1)!.trim();
+      if (name != null) _setVoiceField('name', name.group(1)!);
     } else if (widget.kind == 'پیگیری') {
       match('phone', r'(09[0-9]{9})');
       if (s.contains('مالک')) c['person']?.text = 'مالک';
