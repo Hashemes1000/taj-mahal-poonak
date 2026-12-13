@@ -787,7 +787,7 @@ class _MainPageState extends State<MainPage> {
           ].join('\n')
         : kind == 'مشتری'
           ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}'].join('\n')
-          : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
+          : ['نوع: ${r['type'] ?? '-'} | ${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
       final cardTint = kind == 'مشتری'
@@ -952,7 +952,7 @@ class _RecordFormState extends State<RecordForm> {
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerPhone','notes']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
-      : ['subject','person','phone','date','time','description'];
+      : ['subject','type','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
@@ -960,7 +960,7 @@ class _RecordFormState extends State<RecordForm> {
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
-    'date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
+    'type':'نوع پیگیری','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
   };
 
   @override
@@ -1407,7 +1407,15 @@ class _RecordFormState extends State<RecordForm> {
       const SizedBox(height: 12),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: widget.kind == 'پیگیری' && k == 'person'
+        child: widget.kind == 'پیگیری' && k == 'type'
+          ? DropdownButtonFormField<String>(
+              value: ['کارشناسی','بازدید','تماس','مذاکره','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
+              decoration: InputDecoration(labelText: labels[k]),
+              hint: const Text('نوع کار پیگیری را انتخاب کن'),
+              items: const ['کارشناسی','بازدید','تماس','مذاکره','سایر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+              onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); },
+            )
+          : widget.kind == 'پیگیری' && k == 'person'
           ? DropdownButtonFormField<String>(value: ['مشتری','مالک'].contains(c[k]?.text) ? c[k]!.text : 'مشتری', decoration: InputDecoration(labelText: labels[k]), items: const [DropdownMenuItem(value: 'مشتری', child: Text('پیگیری مشتری')), DropdownMenuItem(value: 'مالک', child: Text('پیگیری مالک'))], onChanged: (v) { if (v != null) { c[k]!.text = v; scheduleDraftSave(); } })
           : widget.kind == 'مشتری' && k == 'gender'
           ? DropdownButtonFormField<String>(value: ['خانم','آقا'].contains(c[k]?.text) ? c[k]!.text : null, decoration: InputDecoration(labelText: labels[k]), hint: const Text('تشخیص خودکار با ویس یا انتخاب دستی'), items: const [DropdownMenuItem(value: 'خانم', child: Text('خانم')), DropdownMenuItem(value: 'آقا', child: Text('آقا'))], onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); })
@@ -1517,6 +1525,7 @@ class RecordPreviewPage extends StatelessWidget {
     ];
     return [
       'عنوان: ${record['subject'] ?? '-'}',
+      'نوع پیگیری: ${record['type'] ?? '-'}',
       'مربوط به: ${record['person'] ?? '-'}',
       'شماره تماس: ${record['phone'] ?? '-'}',
       'تاریخ: ${record['date'] ?? '-'}',
