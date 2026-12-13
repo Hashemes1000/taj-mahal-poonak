@@ -22,17 +22,19 @@ final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsP
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> notificationResponseHandler(NotificationResponse response) async {
+  final responseId = response.id ?? 0;
+  if (responseId <= 0) return;
   final payload = response.payload ?? '';
   Map<String, dynamic> data = {};
   try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
   if (response.actionId == 'stop_alarm') {
-    await notifications.cancel(response.id);
+    await notifications.cancel(responseId);
     return;
   }
   if (response.actionId == 'snooze_10') {
     final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
     await notifications.zonedSchedule(
-      response.id,
+      responseId,
       (data['subject'] ?? 'یادآوری پیگیری').toString(),
       (data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
       when,
@@ -56,7 +58,7 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
   if (payload.isNotEmpty) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       appNavigatorKey.currentState?.push(MaterialPageRoute(
-        builder: (_) => AlarmLandingPage(notificationId: response.id, data: data),
+        builder: (_) => AlarmLandingPage(notificationId: responseId, data: data),
       ));
     });
   }
@@ -132,6 +134,7 @@ Future<void> main() async {
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
   await notifications.initialize(settings, onDidReceiveNotificationResponse: notificationResponseHandler);
+  final launchDetails = await notifications.getNotificationAppLaunchDetails();
   final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   const channel = AndroidNotificationChannel(
     'taj_mahal_followups',
@@ -146,6 +149,12 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
   runApp(const TajMahalApp());
+  if (launchDetails?.didNotificationLaunchApp ?? false) {
+    final response = launchDetails?.notificationResponse;
+    if (response != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => notificationResponseHandler(response));
+    }
+  }
 }
 
 class TajMahalApp extends StatelessWidget {
