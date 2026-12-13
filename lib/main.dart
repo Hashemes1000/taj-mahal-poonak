@@ -853,13 +853,13 @@ class _RecordFormState extends State<RecordForm> {
   final Set<String> voiceTransferredFields = <String>{};
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
@@ -1491,7 +1491,15 @@ class _RecordFormState extends State<RecordForm> {
       const SizedBox(height: 8),
       ...keys.where((k) => k != voiceTarget).map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: widget.kind == 'پیگیری' && k == 'type'
+        child: widget.kind == 'فایل' && k == 'source'
+          ? DropdownButtonFormField<String>(
+              value: ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
+              decoration: InputDecoration(labelText: labels[k]),
+              hint: const Text('منبع پیدا کردن این فایل را انتخاب کن'),
+              items: const ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+              onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); },
+            )
+          : widget.kind == 'پیگیری' && k == 'type'
           ? DropdownButtonFormField<String>(
               value: ['کارشناسی','بازدید','تماس','مذاکره','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
               decoration: InputDecoration(labelText: labels[k]),
@@ -1600,6 +1608,7 @@ class RecordPreviewPage extends StatelessWidget {
       'نمای ساختمان: ${record['facade'] ?? '-'}',
       'قیمت کل: ${record['price'] ?? '-'}',
       'قیمت هر متر: ${record['pricePerMeter'] ?? '-'}',
+      'محل فایل‌یابی / منبع استخراج: ${record['source'] ?? '-'}',
       'آدرس و محله: ${record['address'] ?? '-'}',
       'پارکینگ: ${record['parking'] ?? '-'} | آسانسور: ${record['elevator'] ?? '-'}',
       'انباری: ${record['storage'] ?? '-'} | بالکن: ${record['balcony'] ?? '-'}',
