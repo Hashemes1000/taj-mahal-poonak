@@ -1159,7 +1159,7 @@ class _RecordFormState extends State<RecordForm> {
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
-    'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
+    'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'شرح پیگیری',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
@@ -1364,7 +1364,7 @@ class _RecordFormState extends State<RecordForm> {
     return hasScale ? total + current : 0;
   }
 
-  String _amountFromSpeech(String text, {bool perMeter = false}) {
+  String _amountFromSpeech(String text) {
     final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
     final unit = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)').allMatches(t).toList();
     if (unit.isNotEmpty) {
@@ -1405,7 +1405,7 @@ class _RecordFormState extends State<RecordForm> {
     }
     if (widget.kind == 'فایل') {
       const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\s+و\s+$numberWords)?)';
+      final numberToken = '([0-9]+|$numberWords(?:\\s+و\\s+$numberWords)?)';
       const numberValues = <String, int>{
         'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
         'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
@@ -1420,7 +1420,7 @@ class _RecordFormState extends State<RecordForm> {
         return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
       }
       void matchNumber(String key, String suffix, {String? prefix}) {
-        final pattern = prefix == null ? '$numberToken\s*$suffix' : '$prefix\s*$numberToken';
+        final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
         final found = RegExp(pattern).firstMatch(text);
         if (found != null && c[key] != null) {
           c[key]!.text = spokenNumber(found.group(1)! ).toString();
@@ -1454,7 +1454,6 @@ class _RecordFormState extends State<RecordForm> {
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
       if (owner != null) {
-        final names = owner.group(1)!.trim().split(RegExp(r'\s+'));
         c['owner']?.text = owner.group(1)!.trim();
       }
       if (s.contains('فول امکانات') || s.contains('تمام امکانات')) {
