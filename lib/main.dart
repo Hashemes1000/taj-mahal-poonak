@@ -568,18 +568,19 @@ class _MainPageState extends State<MainPage> {
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'پیگیری‌ها', 'تطبیق بودجه', 'تنظیمات'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تطبیق بودجه', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
         dashboard(),
         records('فایل', files),
         records('مشتری', clients),
+        ownersPage(),
         records('پیگیری', tasks),
         matchingPage(),
         settingsPage(),
       ]),
-      floatingActionButton: tab == 0 || tab == 4 || tab == 5 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
@@ -588,6 +589,7 @@ class _MainPageState extends State<MainPage> {
         NavigationDestination(icon: Icon(Icons.home_outlined), label: 'خانه'),
         NavigationDestination(icon: Icon(Icons.apartment), label: 'فایل‌ها'),
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
+        NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
         NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق بودجه'),
         NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'تنظیمات'),
@@ -741,8 +743,48 @@ class _MainPageState extends State<MainPage> {
       ]),
     ]))),
     const SizedBox(height: 18),
-    Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 4))),
+    Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
   ]);
+
+  Widget ownersPage() {
+    final grouped = <String, Map<String, dynamic>>{};
+    for (final file in files) {
+      final name = (file['owner'] ?? '').toString().trim();
+      final phone = (file['ownerPhone'] ?? '').toString().trim();
+      if (name.isEmpty && phone.isEmpty) continue;
+      final key = phone.isNotEmpty ? phone : name;
+      final owner = grouped.putIfAbsent(key, () => {
+        'name': name.isEmpty ? 'مالک بدون نام' : name,
+        'phone': phone,
+        'files': <Map<String, dynamic>>[],
+      });
+      (owner['files'] as List<Map<String, dynamic>>).add(file);
+    }
+    final entries = grouped.values.toList()
+      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
+    if (entries.isEmpty) return const Center(child: Padding(
+      padding: EdgeInsets.all(24),
+      child: Text('هنوز مالکی ثبت نشده است. هنگام ثبت فایل، نام و شماره مالک را وارد کن تا در این دفتر نمایش داده شود.'),
+    ));
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final owner = entries[index];
+        final ownerFiles = List<Map<String, dynamic>>.from(owner['files'] as List);
+        return Card(
+          margin: const EdgeInsets.only(bottom: 9),
+          child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+            title: Text((owner['name'] ?? 'مالک').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('تماس: ${owner['phone'] ?? '-'} | تعداد فایل: ${ownerFiles.length}'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => showMatches('فایل‌های مالک ${owner['name']}', ownerFiles, true),
+          ),
+        );
+      },
+    );
+  }
 
   Widget settingsPage() => ListView(padding: const EdgeInsets.all(16), children: [
     Card(child: ValueListenableBuilder<bool>(
