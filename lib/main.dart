@@ -241,6 +241,7 @@ class _MainPageState extends State<MainPage> {
   String fileElevator = 'همه';
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
+  bool showTaskHistory = false;
   final TextEditingController fileSearchController = TextEditingController();
 
   Future<void> toggleTheme() async {
@@ -696,7 +697,7 @@ class _MainPageState extends State<MainPage> {
   ])));
 
   Widget records(String kind, List<Map<String, dynamic>> list) {
-    if (list.isEmpty) return Center(child: Text('هنوز موردی ثبت نشده است.'));
+    if (list.isEmpty && kind != 'فایل' && kind != 'پیگیری') return Center(child: Text('هنوز موردی ثبت نشده است.'));
     var ordered = List<Map<String, dynamic>>.from(list);
     if (kind == 'فایل') {
       final q = fileSearch.trim().toLowerCase();
@@ -732,10 +733,13 @@ class _MainPageState extends State<MainPage> {
       else if (fileSort == 'بیشترین متراژ') ordered.sort((a,b) => _areaValue(b['area']).compareTo(_areaValue(a['area'])));
       else ordered.sort((a,b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
     } else if (kind == 'پیگیری') {
-      ordered.sort((a,b) { final ac = a['completed'] == true ? 1 : 0; final bc = b['completed'] == true ? 1 : 0; if (ac != bc) return ac.compareTo(bc); return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'); });
+      ordered = ordered.where((task) => (task['completed'] == true) == showTaskHistory).toList();
+      ordered.sort((a,b) => ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'));
     }
     final hasFileHeader = kind == 'فایل';
-    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + (hasFileHeader ? 1 : 0) + (hasFileHeader && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
+    final hasTaskHeader = kind == 'پیگیری';
+    final headerCount = hasFileHeader || hasTaskHeader ? 1 : 0;
+    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + headerCount + (headerCount == 1 && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
       if (hasFileHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
         child: Row(children: [
@@ -744,8 +748,22 @@ class _MainPageState extends State<MainPage> {
           IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
         ]),
       );
-      final recordIndex = i - (hasFileHeader ? 1 : 0);
-      if (hasFileHeader && ordered.isEmpty) return const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('فایلی با این فیلترها پیدا نشد.')));
+      if (hasTaskHeader && i == 0) return Padding(
+        padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
+        child: SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
+            ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
+          ],
+          selected: <bool>{showTaskHistory},
+          onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
+        ),
+      );
+      final recordIndex = i - headerCount;
+      if (headerCount == 1 && ordered.isEmpty) return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
+      );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
       final title = kind == 'فایل'
@@ -806,7 +824,7 @@ class _MainPageState extends State<MainPage> {
             Row(children: [
               if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتریان متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
               const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری') const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
+              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
             ])
           ]))
         ]))),
