@@ -1757,8 +1757,22 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text('متن در حال تشخیص: ' + recognized),
       ),
-      const SizedBox(height: 12),
-      ...keys.map((k) => Padding(
+      Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 14),
+        child: TextField(
+          controller: c[voiceTarget],
+          minLines: 3,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            labelText: 'متن کامل گفتار و توضیحات باقی‌مانده',
+            helperText: 'اطلاعات شناسایی‌شده خودکار به فیلدها منتقل می‌شوند؛ متن آزاد اینجا باقی می‌ماند.',
+            alignLabelWithHint: true,
+          ),
+          onChanged: (_) => scheduleDraftSave(),
+        ),
+      ),
+      const SizedBox(height: 8),
+      ...keys.where((k) => k != voiceTarget).map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
         child: widget.kind == 'پیگیری' && k == 'type'
           ? DropdownButtonFormField<String>(
