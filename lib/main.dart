@@ -237,6 +237,10 @@ class _MainPageState extends State<MainPage> {
   String fileMaxPrice = '';
   String fileFloor = '';
   String fileYear = '';
+  String fileParking = 'همه';
+  String fileElevator = 'همه';
+  String fileStorage = 'همه';
+  String fileBalcony = 'همه';
 
   Future<void> toggleTheme() async {
     darkMode.value = !darkMode.value;
@@ -484,6 +488,10 @@ class _MainPageState extends State<MainPage> {
     var bedrooms = fileBedrooms;
     var dateFilter = fileDateFilter;
     var sort = fileSort;
+    var parking = fileParking;
+    var elevator = fileElevator;
+    var storage = fileStorage;
+    var balcony = fileBalcony;
     await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
       builder: (context, refresh) => AlertDialog(
         title: const Text('فیلتر فایل‌ها'),
@@ -498,14 +506,22 @@ class _MainPageState extends State<MainPage> {
           const SizedBox(height: 8),
           Row(children: [Expanded(child: TextField(controller: floor, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طبقه'))), const SizedBox(width: 8), Expanded(child: TextField(controller: year, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سن بنا')))]),
           const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: parking, decoration: const InputDecoration(labelText: 'پارکینگ'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => parking = v ?? 'همه')),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: elevator, decoration: const InputDecoration(labelText: 'آسانسور'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => elevator = v ?? 'همه')),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: storage, decoration: const InputDecoration(labelText: 'انباری'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => storage = v ?? 'همه')),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: balcony, decoration: const InputDecoration(labelText: 'بالکن'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => balcony = v ?? 'همه')),
+          const SizedBox(height: 8),
           DropdownButtonFormField<String>(value: dateFilter, decoration: const InputDecoration(labelText: 'تاریخ ثبت'), items: const ['همه تاریخ‌ها','امروز','۳ روز اخیر','یک هفته اخیر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => dateFilter = v ?? 'همه تاریخ‌ها')),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(value: sort, decoration: const InputDecoration(labelText: 'مرتب‌سازی'), items: const ['جدیدترین','ارزان‌ترین','گران‌ترین','بیشترین متراژ'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => sort = v ?? 'جدیدترین')),
         ]))),
         actions: [
-          TextButton(onPressed: () { minArea.clear(); maxArea.clear(); minPrice.clear(); maxPrice.clear(); floor.clear(); year.clear(); refresh(() { neighborhood='همه محله‌ها'; bedrooms='همه خواب‌ها'; dateFilter='همه تاریخ‌ها'; sort='جدیدترین'; }); }, child: const Text('پاک‌کردن فیلترها')),
+          TextButton(onPressed: () { minArea.clear(); maxArea.clear(); minPrice.clear(); maxPrice.clear(); floor.clear(); year.clear(); refresh(() { neighborhood='همه محله‌ها'; bedrooms='همه خواب‌ها'; parking='همه'; elevator='همه'; storage='همه'; balcony='همه'; dateFilter='همه تاریخ‌ها'; sort='جدیدترین'; }); }, child: const Text('پاک‌کردن فیلترها')),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
-          FilledButton(onPressed: () { setState(() { fileNeighborhood=neighborhood; fileBedrooms=bedrooms; fileDateFilter=dateFilter; fileSort=sort; fileMinArea=minArea.text; fileMaxArea=maxArea.text; fileMinPrice=minPrice.text; fileMaxPrice=maxPrice.text; fileFloor=floor.text; fileYear=year.text; }); Navigator.pop(dialogContext); }, child: const Text('اعمال فیلتر')),
+          FilledButton(onPressed: () { setState(() { fileNeighborhood=neighborhood; fileBedrooms=bedrooms; fileDateFilter=dateFilter; fileSort=sort; fileMinArea=minArea.text; fileMaxArea=maxArea.text; fileMinPrice=minPrice.text; fileMaxPrice=maxPrice.text; fileFloor=floor.text; fileYear=year.text; fileParking=parking; fileElevator=elevator; fileStorage=storage; fileBalcony=balcony; }); Navigator.pop(dialogContext); }, child: const Text('اعمال فیلتر')),
         ],
       ),
     ));
@@ -569,6 +585,10 @@ class _MainPageState extends State<MainPage> {
         if (fileMaxPrice.isNotEmpty && price > money(fileMaxPrice)) return false;
         if (fileFloor.isNotEmpty && (r['floor'] ?? '').toString() != fileFloor) return false;
         if (fileYear.isNotEmpty && (r['buildingAge'] ?? '').toString() != fileYear) return false;
+        if (fileParking != 'همه' && (r['parking'] ?? '').toString() != fileParking) return false;
+        if (fileElevator != 'همه' && (r['elevator'] ?? '').toString() != fileElevator) return false;
+        if (fileStorage != 'همه' && (r['storage'] ?? '').toString() != fileStorage) return false;
+        if (fileBalcony != 'همه' && (r['balcony'] ?? '').toString() != fileBalcony) return false;
         if (fileDateFilter != 'همه تاریخ‌ها') {
           final created = DateTime.tryParse(r['createdAt']?.toString() ?? '');
           if (created == null) return false;
