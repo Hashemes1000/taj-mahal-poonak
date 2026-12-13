@@ -242,6 +242,7 @@ class _MainPageState extends State<MainPage> {
   String fileElevator = 'همه';
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
+  final TextEditingController fileSearchController = TextEditingController();
 
   Future<void> toggleTheme() async {
     darkMode.value = !darkMode.value;
@@ -252,6 +253,12 @@ class _MainPageState extends State<MainPage> {
   @override
   void initState() { super.initState(); load(); }
 
+  @override
+  void dispose() {
+    fileSearchController.dispose();
+    super.dispose();
+  }
+
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(dataKey);
@@ -260,6 +267,7 @@ class _MainPageState extends State<MainPage> {
       try {
         final saved = jsonDecode(rawFilters) as Map<String, dynamic>;
         fileSearch = (saved['search'] ?? '').toString();
+        fileSearchController.text = fileSearch;
         fileNeighborhood = (saved['neighborhood'] ?? 'همه محله‌ها').toString();
         fileBedrooms = (saved['bedrooms'] ?? 'همه خواب‌ها').toString();
         fileDateFilter = (saved['dateFilter'] ?? 'همه تاریخ‌ها').toString();
@@ -710,7 +718,7 @@ class _MainPageState extends State<MainPage> {
       if (hasFileHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
         child: Row(children: [
-          Expanded(child: TextField(controller: TextEditingController(text: fileSearch)..selection = TextSelection.collapsed(offset: fileSearch.length), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
+          Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
           const SizedBox(width: 8),
           IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
         ]),
