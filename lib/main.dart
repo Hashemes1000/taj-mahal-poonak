@@ -386,7 +386,17 @@ class _MainPageState extends State<MainPage> {
   }
 
   Future<void> remove(String kind, int index) async {
-    setState(() => listFor(kind).removeAt(index));
+    final list = listFor(kind);
+    if (index < 0 || index >= list.length) return;
+    final removed = list[index];
+    if (kind == 'پیگیری') {
+      final alarmId = removed['alarmId'];
+      if (alarmId is int && alarmId > 0) {
+        try { await notifications.cancel(alarmId); }
+        catch (error) { debugPrint('Taj Mahal alarm cancellation failed: $error'); }
+      }
+    }
+    setState(() => list.removeAt(index));
     await persist();
   }
 
