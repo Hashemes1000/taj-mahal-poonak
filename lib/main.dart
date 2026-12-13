@@ -413,7 +413,58 @@ class _MainPageState extends State<MainPage> {
     }
     var alarmScheduled = true;
     final list = listFor(kind);
-    setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+    if (kind == 'فایل') {
+      // Commit file records to the dedicated files collection and verify the
+      // SharedPreferences write before showing the new card in the UI.
+      final previousFiles = files;
+      final nextFiles = List<Map<String, dynamic>>.from(files);
+      if (index == null) {
+        nextFiles.insert(0, Map<String, dynamic>.from(result));
+      } else {
+        final safeIndex = nextFiles.indexWhere((item) => identical(item, old));
+        final targetIndex = safeIndex >= 0 ? safeIndex : index;
+        if (targetIndex < 0 || targetIndex >= nextFiles.length) {
+          throw RangeError('فایل برای ویرایش در دفتر فایل‌ها پیدا نشد.');
+        }
+        nextFiles[targetIndex] = Map<String, dynamic>.from(result);
+      }
+      files = nextFiles;
+      try {
+        await persist();
+        final prefs = await SharedPreferences.getInstance();
+        final saved = prefs.getString(dataKey);
+        final decoded = saved == null ? <String, dynamic>{} : jsonDecode(saved) as Map<String, dynamic>;
+        final savedFiles = (decoded['files'] as List? ?? []);
+        final expectedCreatedAt = (result['createdAt'] ?? '').toString();
+        final confirmed = savedFiles.any((item) {
+          if (item is! Map) return false;
+          return (item['createdAt'] ?? '').toString() == expectedCreatedAt &&
+              (item['area'] ?? '').toString() == (result['area'] ?? '').toString() &&
+              (item['price'] ?? '').toString() == (result['price'] ?? '').toString();
+        });
+        if (!confirmed) throw StateError('تأیید ذخیره فایل در حافظه گوشی انجام نشد.');
+        if (mounted) {
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('فایل با موفقیت در دفتر فایل‌ها ذخیره شد.'),
+            duration: Duration(seconds: 3),
+          ));
+        }
+      } catch (error) {
+        files = previousFiles;
+        debugPrint('Taj Mahal file save failed: $error');
+        if (mounted) {
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('ذخیره فایل انجام نشد: $error'),
+            duration: const Duration(seconds: 6),
+          ));
+        }
+        return;
+      }
+    } else {
+      setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+    }
     String? taskSaveMessage;
     if (kind == 'پیگیری') {
       final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
