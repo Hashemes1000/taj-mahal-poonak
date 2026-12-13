@@ -255,7 +255,7 @@ int money(dynamic v) {
 
 // Customer-first matching: accept files within 5 billion toman below
 // or above the customer's budget. Location, area and features are not filters.
-const int clientBudgetMatchRangeToman = 5000000000;
+const int clientBudgetMatchRangeToman = 3000000000;
 
 int clientBudgetDifference(Map<String, dynamic> client, Map<String, dynamic> file) {
   final budget = money(client['budget']);
@@ -666,7 +666,7 @@ class _MainPageState extends State<MainPage> {
     await persist();
   }
 
-  // تنها معیار تطبیق: اختلاف قیمت کل فایل با بودجه مشتری حداکثر ۵ میلیارد.
+  // تنها معیار تطبیق: اختلاف قیمت کل فایل با بودجه مشتری حداکثر ۳ میلیارد.
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
@@ -720,7 +720,7 @@ class _MainPageState extends State<MainPage> {
     if (grouped.isEmpty) {
       return const Center(child: Padding(
         padding: EdgeInsets.all(24),
-        child: Text('برای مشتری‌ها در محدوده ۵ میلیارد پایین‌تر یا بالاتر از بودجه، فایلی پیدا نشد.'),
+        child: Text('برای مشتری‌ها در محدوده ۳ میلیارد پایین‌تر یا بالاتر از بودجه، فایلی پیدا نشد.'),
       ));
     }
     return ListView.builder(
