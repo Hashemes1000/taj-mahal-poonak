@@ -1103,7 +1103,7 @@ class _MainPageState extends State<MainPage> {
             leading: const CircleAvatar(child: Icon(Icons.person_outline)),
             title: Text((owner['name'] ?? 'مالک').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('تماس: ${owner['phone'] ?? '-'} | تعداد فایل: ${ownerFiles.length}'),
-            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               if ((owner['phone'] ?? '').toString().trim().isNotEmpty)
                 IconButton(tooltip: 'تماس مستقیم با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(owner['phone'].toString())),
               IconButton(
