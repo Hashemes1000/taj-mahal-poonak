@@ -499,7 +499,8 @@ class _MainPageState extends State<MainPage> {
           'subject': (task['subject'] ?? 'یادآوری پیگیری').toString(),
           'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
           'phone': (task['phone'] ?? '').toString(),
-          'person': (task['person'] ?? '').toString(),
+          'person': (task['personName'] ?? task['person'] ?? '').toString(),
+          'personType': (task['person'] ?? '').toString(),
           'type': (task['type'] ?? '').toString(),
         }),
       );
@@ -878,7 +879,7 @@ class _MainPageState extends State<MainPage> {
           ].join('\n')
         : kind == 'مشتری'
           ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}'].join('\n')
-          : ['نوع: ${r['type'] ?? '-'} | ${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
+          : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
       final cardTint = kind == 'مشتری'
@@ -1043,7 +1044,7 @@ class _RecordFormState extends State<RecordForm> {
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerPhone','notes']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
-      : ['subject','type','person','phone','date','time','description'];
+      : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
@@ -1051,7 +1052,7 @@ class _RecordFormState extends State<RecordForm> {
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
-    'type':'نوع پیگیری','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
+    'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
   };
 
   @override
@@ -1348,6 +1349,18 @@ class _RecordFormState extends State<RecordForm> {
       final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final name = titledName ?? RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       if (name != null) c['name']?.text = name.group(1)!.trim();
+    } else if (widget.kind == 'پیگیری') {
+      match('phone', r'(09[0-9]{9})');
+      if (s.contains('مالک')) c['person']?.text = 'مالک';
+      else if (s.contains('مشتری')) c['person']?.text = 'مشتری';
+      if (s.contains('بازدید')) c['type']?.text = 'بازدید';
+      else if (s.contains('کارشناسی')) c['type']?.text = 'کارشناسی';
+      else if (s.contains('مذاکره')) c['type']?.text = 'مذاکره';
+      else if (s.contains('تماس')) c['type']?.text = 'تماس';
+      final titledPerson = RegExp(r'(?:آقای|آقا|خانم)\s*([آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
+      final namedPerson = RegExp(r'(?:برای|با|مالک|مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
+      final personName = titledPerson ?? namedPerson;
+      if (personName != null) c['personName']?.text = personName.group(1)!.trim();
     }
   }
 
@@ -1624,7 +1637,7 @@ class RecordPreviewPage extends StatelessWidget {
     return [
       'عنوان: ${record['subject'] ?? '-'}',
       'نوع پیگیری: ${record['type'] ?? '-'}',
-      'مربوط به: ${record['person'] ?? '-'}',
+      'مربوط به: ${record['person'] ?? '-'} ${record['personName'] ?? ''}',
       'شماره تماس: ${record['phone'] ?? '-'}',
       'تاریخ: ${record['date'] ?? '-'}',
       'ساعت: ${record['time'] ?? '-'}',
