@@ -255,6 +255,29 @@ class _MainPageState extends State<MainPage> {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(dataKey);
+    final rawFilters = p.getString('taj_file_filters_v1');
+    if (rawFilters != null) {
+      try {
+        final saved = jsonDecode(rawFilters) as Map<String, dynamic>;
+        fileSearch = (saved['search'] ?? '').toString();
+        fileNeighborhood = (saved['neighborhood'] ?? 'همه محله‌ها').toString();
+        fileBedrooms = (saved['bedrooms'] ?? 'همه خواب‌ها').toString();
+        fileDateFilter = (saved['dateFilter'] ?? 'همه تاریخ‌ها').toString();
+        fileSort = (saved['sort'] ?? 'جدیدترین').toString();
+        fileMinArea = (saved['minArea'] ?? '').toString();
+        fileMaxArea = (saved['maxArea'] ?? '').toString();
+        fileMinPrice = (saved['minPrice'] ?? '').toString();
+        fileMaxPrice = (saved['maxPrice'] ?? '').toString();
+        fileFloor = (saved['floor'] ?? '').toString();
+        fileYear = (saved['year'] ?? '').toString();
+        fileParking = (saved['parking'] ?? 'همه').toString();
+        fileElevator = (saved['elevator'] ?? 'همه').toString();
+        fileStorage = (saved['storage'] ?? 'همه').toString();
+        fileBalcony = (saved['balcony'] ?? 'همه').toString();
+      } catch (error) {
+        debugPrint('Taj Mahal file filters restore failed: $error');
+      }
+    }
     if (raw != null) {
       try {
         final d = jsonDecode(raw) as Map<String, dynamic>;
@@ -281,6 +304,17 @@ class _MainPageState extends State<MainPage> {
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
     await p.setString(dataKey, jsonEncode({'files': files, 'clients': clients, 'tasks': tasks}));
+  }
+
+  Future<void> _saveFileFilters() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('taj_file_filters_v1', jsonEncode({
+      'search': fileSearch, 'neighborhood': fileNeighborhood, 'bedrooms': fileBedrooms,
+      'dateFilter': fileDateFilter, 'sort': fileSort, 'minArea': fileMinArea,
+      'maxArea': fileMaxArea, 'minPrice': fileMinPrice, 'maxPrice': fileMaxPrice,
+      'floor': fileFloor, 'year': fileYear, 'parking': fileParking,
+      'elevator': fileElevator, 'storage': fileStorage, 'balcony': fileBalcony,
+    }));
   }
 
   List<Map<String, dynamic>> listFor(String kind) => kind == 'فایل' ? files : kind == 'مشتری' ? clients : tasks;
@@ -586,7 +620,7 @@ class _MainPageState extends State<MainPage> {
         actions: [
           TextButton(onPressed: () { minArea.clear(); maxArea.clear(); minPrice.clear(); maxPrice.clear(); floor.clear(); year.clear(); refresh(() { neighborhood='همه محله‌ها'; bedrooms='همه خواب‌ها'; parking='همه'; elevator='همه'; storage='همه'; balcony='همه'; dateFilter='همه تاریخ‌ها'; sort='جدیدترین'; }); }, child: const Text('پاک‌کردن فیلترها')),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
-          FilledButton(onPressed: () { setState(() { fileNeighborhood=neighborhood; fileBedrooms=bedrooms; fileDateFilter=dateFilter; fileSort=sort; fileMinArea=minArea.text; fileMaxArea=maxArea.text; fileMinPrice=minPrice.text; fileMaxPrice=maxPrice.text; fileFloor=floor.text; fileYear=year.text; fileParking=parking; fileElevator=elevator; fileStorage=storage; fileBalcony=balcony; }); Navigator.pop(dialogContext); }, child: const Text('اعمال فیلتر')),
+          FilledButton(onPressed: () async { setState(() { fileNeighborhood=neighborhood; fileBedrooms=bedrooms; fileDateFilter=dateFilter; fileSort=sort; fileMinArea=minArea.text; fileMaxArea=maxArea.text; fileMinPrice=minPrice.text; fileMaxPrice=maxPrice.text; fileFloor=floor.text; fileYear=year.text; fileParking=parking; fileElevator=elevator; fileStorage=storage; fileBalcony=balcony; }); await _saveFileFilters(); if (dialogContext.mounted) Navigator.pop(dialogContext); }, child: const Text('اعمال فیلتر')),
         ],
       ),
     ));
@@ -676,7 +710,7 @@ class _MainPageState extends State<MainPage> {
       if (hasFileHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
         child: Row(children: [
-          Expanded(child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) => setState(() => fileSearch = v))),
+          Expanded(child: TextField(controller: TextEditingController(text: fileSearch)..selection = TextSelection.collapsed(offset: fileSearch.length), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
           const SizedBox(width: 8),
           IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
         ]),
