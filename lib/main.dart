@@ -1001,7 +1001,11 @@ class _MainPageState extends State<MainPage> {
                         ),
                         title: Text(heading, style: const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(subtitle, maxLines: 4, overflow: TextOverflow.ellipsis),
-                        trailing: const Icon(Icons.chevron_left),
+                        trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                          if (((kind == 'فایل' ? item['ownerPhone'] : item['phone']) ?? '').toString().trim().isNotEmpty)
+                            IconButton(tooltip: 'تماس مستقیم', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone((kind == 'فایل' ? item['ownerPhone'] : item['phone']).toString())),
+                          const Icon(Icons.chevron_left),
+                        ]),
                         onTap: () {
                           final originalIndex = listFor(kind).indexOf(item);
                           Navigator.pop(sheetContext);
@@ -1099,7 +1103,10 @@ class _MainPageState extends State<MainPage> {
             leading: const CircleAvatar(child: Icon(Icons.person_outline)),
             title: Text((owner['name'] ?? 'مالک').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('تماس: ${owner['phone'] ?? '-'} | تعداد فایل: ${ownerFiles.length}'),
-            trailing: IconButton(
+            trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+              if ((owner['phone'] ?? '').toString().trim().isNotEmpty)
+                IconButton(tooltip: 'تماس مستقیم با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(owner['phone'].toString())),
+              IconButton(
               tooltip: 'ثبت پیگیری برای مالک',
               icon: const Icon(Icons.add_alert, color: brand),
               onPressed: () => edit('پیگیری', old: {
@@ -1110,6 +1117,7 @@ class _MainPageState extends State<MainPage> {
                 'phone': owner['phone'],
               }),
             ),
+            ]),
             onTap: () => showMatches('فایل‌های مالک ${owner['name']}', ownerFiles, true),
           ),
         );
@@ -1323,6 +1331,10 @@ class _MainPageState extends State<MainPage> {
             Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             const SizedBox(height: 5),
             Text(details, style: const TextStyle(fontSize: 12.5, height: 1.5)),
+            if (kind == 'فایل' && (r['ownerPhone'] ?? '').toString().trim().isNotEmpty)
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => _callPhone(r['ownerPhone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس با مالک'))),
+            if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
             Row(children: [
               const Spacer(),
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
@@ -1443,7 +1455,7 @@ class _MainPageState extends State<MainPage> {
   Future<void> openRecordPreview(String kind, Map<String, dynamic> record, int index) async {
     final editRequested = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => RecordPreviewPage(kind: kind, record: record)),
+      MaterialPageRoute(builder: (_) => RecordPreviewPage(kind: kind, record: record, onCall: _callPhone)),
     );
     if (editRequested == true && mounted) {
       edit(kind, old: record, index: index);
@@ -2235,7 +2247,8 @@ class _RecordFormState extends State<RecordForm> {
 class RecordPreviewPage extends StatelessWidget {
   final String kind;
   final Map<String, dynamic> record;
-  const RecordPreviewPage({super.key, required this.kind, required this.record});
+  final Future<void> Function(String) onCall;
+  const RecordPreviewPage({super.key, required this.kind, required this.record, required this.onCall});
 
   String _createdDate() {
     final parsed = DateTime.tryParse((record['createdAt'] ?? '').toString());
@@ -2337,6 +2350,10 @@ class RecordPreviewPage extends StatelessWidget {
             Text(kind == 'فایل' ? '${record['area'] ?? '-'} متر | ${record['bedrooms'] ?? '-'} خواب' : kind == 'مشتری' ? (record['name'] ?? 'مشتری').toString() : (record['subject'] ?? 'پیگیری').toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const Divider(height: 22),
             ..._details().map((line) => Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(line, style: const TextStyle(fontSize: 14, height: 1.4)))),
+            if (kind == 'فایل' && (record['ownerPhone'] ?? '').toString().trim().isNotEmpty)
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => onCall(record['ownerPhone'].toString()), icon: const Icon(Icons.call), label: const Text('تماس مستقیم با مالک'))),
+            if (kind != 'فایل' && (record['phone'] ?? '').toString().trim().isNotEmpty)
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => onCall(record['phone'].toString()), icon: const Icon(Icons.call), label: const Text('تماس مستقیم'))),
           ]),
         )),
       ]),
