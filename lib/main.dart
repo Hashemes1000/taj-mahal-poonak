@@ -1285,8 +1285,15 @@ class _RecordFormState extends State<RecordForm> {
       if (budget.isNotEmpty) c['budget']?.text = _toman(int.tryParse(budget) ?? 0);
       if (s.contains('خانم')) c['gender']?.text = 'خانم';
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) c['gender']?.text = 'آقا';
-      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20})').firstMatch(s);
-      final name = titledName ?? RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
+      const areas = ['پونک','همیلا','جنت‌آباد','جنت آباد','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران'];
+      final selectedAreas = areas.where((area) => s.contains(area)).toList();
+      if (selectedAreas.isNotEmpty) c['preferredArea']?.text = selectedAreas.toSet().join('، ');
+      if (s.contains('طلایی') || s.contains('نزدیک معامله')) c['grade']?.text = 'طلایی';
+      else if (s.contains('قرمز') || s.contains('مشتری داغ') || s.contains('داغ')) c['grade']?.text = 'قرمز';
+      else if (s.contains('زرد') || s.contains('مشتری گرم') || s.contains('گرم')) c['grade']?.text = 'زرد';
+      else if (s.contains('خاکستری') || s.contains('مشتری سرد') || s.contains('سرد')) c['grade']?.text = 'خاکستری';
+      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
+      final name = titledName ?? RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       if (name != null) c['name']?.text = name.group(1)!.trim();
     }
   }
