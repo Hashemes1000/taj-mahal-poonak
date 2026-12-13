@@ -1001,7 +1001,7 @@ class _MainPageState extends State<MainPage> {
                         ),
                         title: Text(heading, style: const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: Text(subtitle, maxLines: 4, overflow: TextOverflow.ellipsis),
-                        trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                           if (((kind == 'فایل' ? item['ownerPhone'] : item['phone']) ?? '').toString().trim().isNotEmpty)
                             IconButton(tooltip: 'تماس مستقیم', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone((kind == 'فایل' ? item['ownerPhone'] : item['phone']).toString())),
                           const Icon(Icons.chevron_left),
@@ -1402,10 +1402,13 @@ class _MainPageState extends State<MainPage> {
                 const SizedBox(height: 7),
                 Text('بودجه مشتری: ${client['budget'] ?? '-'}'),
                 Text('شماره تماس: ${clientPhone.isEmpty ? '-' : clientPhone}'),
-                const Divider(height: 20),
-                Text('فایل‌های مناسب این مشتری (${matches.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 8),
-                ...matches.asMap().entries.map((entry) {
+                const SizedBox(height: 10),
+                Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
+                  onPressed: () => showMatches('فایل‌های منطبق با $clientName', matches, true),
+                  icon: const Icon(Icons.list_alt),
+                  label: Text('${matches.length} فایل منطبق - نمایش فهرست'),
+                )),
+                /*
                   final file = entry.value;
                   final ownerPhone = (file['ownerPhone'] ?? '').toString();
                   final difference = clientBudgetDifference(client, file);
@@ -1436,6 +1439,7 @@ class _MainPageState extends State<MainPage> {
                     ]),
                   );
                 }),
+                */
                 if (clientPhone.isNotEmpty)
                   Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
                     onPressed: () => _callPhone(clientPhone),
@@ -1466,8 +1470,11 @@ class _MainPageState extends State<MainPage> {
     showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => SafeArea(child: SizedBox(height: MediaQuery.of(context).size.height * .65, child: Column(children: [
       Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Expanded(child: matches.isEmpty ? const Center(child: Text('مورد متناسبی پیدا نشد.')) : ListView(children: matches.map((m) => ListTile(
-        title: Text(showFile ? ((m['area'] ?? '-') .toString() + ' متر | ' + (m['bedrooms'] ?? '-') .toString() + ' خواب') : (m['name'] ?? 'مشتری').toString()),
-        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
+        leading: Icon(showFile ? Icons.apartment : Icons.person_outline, color: brand),
+        title: Text(showFile ? ((m['area'] ?? '-') .toString() + ' متر | ' + (m['bedrooms'] ?? '-') .toString() + ' خواب | طبقه ' + (m['floor'] ?? '-').toString()) : (m['name'] ?? 'مشتری').toString()),
+        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: showFile ? () { Navigator.pop(context); final idx = files.indexOf(m); if (idx >= 0) openRecordPreview('فایل', m, idx); } : null,
       )).toList())),
     ]))));
   }
