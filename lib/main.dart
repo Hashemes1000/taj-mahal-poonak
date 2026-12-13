@@ -1210,7 +1210,6 @@ class _MainPageState extends State<MainPage> {
             const SizedBox(height: 5),
             Text(details, style: const TextStyle(fontSize: 12.5, height: 1.5)),
             Row(children: [
-              if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتریان متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
               const Spacer(),
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
             ])
@@ -1218,6 +1217,16 @@ class _MainPageState extends State<MainPage> {
         ]))),
       );
     });
+  }
+
+  String _toman(int value) {
+    final raw = value.toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < raw.length; i++) {
+      if (i > 0 && (raw.length - i) % 3 == 0) buffer.write(',');
+      buffer.write(raw[i]);
+    }
+    return buffer.toString();
   }
 
   Widget matchingPage() {
