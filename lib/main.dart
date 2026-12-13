@@ -1408,38 +1408,6 @@ class _MainPageState extends State<MainPage> {
                   icon: const Icon(Icons.list_alt),
                   label: Text('${matches.length} فایل منطبق - نمایش فهرست'),
                 )),
-                /*
-                  final file = entry.value;
-                  final ownerPhone = (file['ownerPhone'] ?? '').toString();
-                  final difference = clientBudgetDifference(client, file);
-                  final differenceLabel = difference == 0 ? 'بدون اختلاف با بودجه' : 'اختلاف: ${_toman(difference)} تومان';
-                  return Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 9),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(.55),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: entry.key == 0 ? brand : Theme.of(context).dividerColor),
-                    ),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Expanded(child: Text('${entry.key + 1}. ${file['area'] ?? '-'} متر | ${file['bedrooms'] ?? '-'} خواب | طبقه ${file['floor'] ?? '-'}',
-                          style: const TextStyle(fontWeight: FontWeight.w600))),
-                        if (entry.key == 0) const Chip(label: Text('نزدیک‌ترین', style: TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
-                      ]),
-                      Text('قیمت فایل: ${file['price'] ?? '-'}'),
-                      Text(differenceLabel, style: TextStyle(color: entry.key == 0 ? brand : null, fontWeight: FontWeight.w600)),
-                      Text('محله: ${file['address'] ?? '-'} | مالک: ${file['owner'] ?? '-'}'),
-                      Text('شماره مالک: ${ownerPhone.isEmpty ? '-' : ownerPhone} | دفتر: ${file['office'] ?? 'املاک تاج محل'}'),
-                      const SizedBox(height: 5),
-                      Wrap(spacing: 8, children: [
-                        if (ownerPhone.isNotEmpty) TextButton.icon(onPressed: () => _callPhone(ownerPhone), icon: const Icon(Icons.call, size: 16), label: const Text('تماس مالک')),
-                      ]),
-                    ]),
-                  );
-                }),
-                */
                 if (clientPhone.isNotEmpty)
                   Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
                     onPressed: () => _callPhone(clientPhone),
@@ -1473,7 +1441,11 @@ class _MainPageState extends State<MainPage> {
         leading: Icon(showFile ? Icons.apartment : Icons.person_outline, color: brand),
         title: Text(showFile ? ((m['area'] ?? '-') .toString() + ' متر | ' + (m['bedrooms'] ?? '-') .toString() + ' خواب | طبقه ' + (m['floor'] ?? '-').toString()) : (m['name'] ?? 'مشتری').toString()),
         subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
-        trailing: const Icon(Icons.chevron_left),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (showFile && (m['ownerPhone'] ?? '').toString().trim().isNotEmpty)
+            IconButton(tooltip: 'تماس با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(m['ownerPhone'].toString())),
+          const Icon(Icons.chevron_left),
+        ]),
         onTap: showFile ? () { Navigator.pop(context); final idx = files.indexOf(m); if (idx >= 0) openRecordPreview('فایل', m, idx); } : null,
       )).toList())),
     ]))));
