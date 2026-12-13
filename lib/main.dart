@@ -1424,7 +1424,7 @@ class _MainPageState extends State<MainPage> {
                     icon: const Icon(Icons.call, size: 17),
                     label: const Text('تماس با مشتری'),
                   )),
-                const Text('معیار تطبیق فقط اختلاف قیمت کل فایل با بودجه مشتری است؛ محله، متراژ و امکانات فیلتر نیستند.',
+                Text('معیار تطبیق فقط اختلاف قیمت کل فایل با بودجه مشتری است؛ محله، متراژ و امکانات فیلتر نیستند.',
                   style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ],
             ),
