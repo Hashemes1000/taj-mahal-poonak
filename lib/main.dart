@@ -108,6 +108,14 @@ class AlarmLandingPage extends StatelessWidget {
         Text((data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
         const SizedBox(height: 10),
         Text((data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
+        if ((data['type'] ?? '').toString().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text('نوع پیگیری: ${data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+        ],
+        if ((data['person'] ?? '').toString().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('مربوط به: ${data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+        ],
         if ((data['phone'] ?? '').toString().isNotEmpty) ...[
           const SizedBox(height: 10),
           Text('شماره تماس: ${data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
@@ -450,6 +458,7 @@ class _MainPageState extends State<MainPage> {
           'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
           'phone': (task['phone'] ?? '').toString(),
           'person': (task['person'] ?? '').toString(),
+          'type': (task['type'] ?? '').toString(),
         }),
       );
       final pending = await notifications.pendingNotificationRequests();
