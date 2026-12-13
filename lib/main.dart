@@ -382,8 +382,8 @@ class _MainPageState extends State<MainPage> {
             onChanged: (v) async {
               setState(() => r['completed'] = v == true);
               if (v == true) {
-                final seed = (r['createdAt'] ?? r['subject'] ?? '').toString().codeUnits.fold<int>(0, (a, b) => a + b);
-                await notifications.cancel(seed);
+                final alarmId = r['alarmId'];
+                if (alarmId is int && alarmId > 0) await notifications.cancel(alarmId);
               } else {
                 await scheduleTaskAlarm(r);
               }
@@ -499,11 +499,27 @@ class _RecordFormState extends State<RecordForm> {
   void initState() {
     super.initState();
     for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    if (widget.kind == 'فایل') {
+      c['area']?.addListener(_recalculatePricePerMeter);
+      c['price']?.addListener(_recalculatePricePerMeter);
+      _recalculatePricePerMeter();
+    }
     media.addAll(List<String>.from(widget.old?['media'] ?? []));
     if (widget.old == null) restoreDraft();
   }
 
   String get draftKey => 'taj_draft_${widget.kind}_${widget.old?['createdAt'] ?? 'new'}';
+
+  void _recalculatePricePerMeter() {
+    if (widget.kind != 'فایل') return;
+    final areaText = (c['area']?.text ?? '').replaceAll('٫', '.');
+    final area = double.tryParse(areaText.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+    final totalPrice = money(c['price']?.text);
+    final target = c['pricePerMeter'];
+    if (target == null) return;
+    final calculated = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+    if (target.text != calculated) target.text = calculated;
+  }
 
   Future<void> restoreDraft() async {
     final p = await SharedPreferences.getInstance();
@@ -733,6 +749,7 @@ class _RecordFormState extends State<RecordForm> {
           }
         }
       }
+      _recalculatePricePerMeter();
       final highlights = _voiceHighlights(s);
       if (highlights.isNotEmpty) c['description']?.text = highlights;
     } else if (widget.kind == 'مشتری') {
@@ -818,9 +835,14 @@ class _RecordFormState extends State<RecordForm> {
     draftTimer?.cancel();
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
-    for (final key in ['price','pricePerMeter']) {
-      final n = money(data[key]);
-      if (n > 0) data[key] = _toman(n);
+    if (widget.kind == 'فایل') {
+      final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      final totalPrice = money(data['price']);
+      if (totalPrice > 0) data['price'] = _toman(totalPrice);
+      data['pricePerMeter'] = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+    } else {
+      final n = money(data['pricePerMeter']);
+      if (n > 0) data['pricePerMeter'] = _toman(n);
     }
     if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
     data['media'] = media;
@@ -873,11 +895,11 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
-          readOnly: widget.kind == 'پیگیری' && (k == 'date' || k == 'time'),
+          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && k == 'pricePerMeter'),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
-          onChanged: (_) => scheduleDraftSave(),
+          onChanged: (_) { if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter(); scheduleDraftSave(); },
           onSubmitted: (value) {
             if (['price','pricePerMeter','budget'].contains(k)) {
               final n = money(value);
