@@ -1134,7 +1134,7 @@ class _RecordFormState extends State<RecordForm> {
       int spokenNumber(String value) {
         final numeric = int.tryParse(value);
         if (numeric != null) return numeric;
-        return value.split(RegExp(r'\\s+و\\s+|\\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
+        return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
       }
       void matchNumber(String key, String suffix, {String? prefix}) {
         final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
@@ -1146,12 +1146,12 @@ class _RecordFormState extends State<RecordForm> {
       matchNumber('area', 'متر');
       matchNumber('bedrooms', r'خواب(?:ه)?');
       matchNumber('floor', '', prefix: 'طبقه');
-      matchNumber('buildingFloors', r'طبقه(?:\\s*ساختمان|\\s*کل)?');
+      matchNumber('buildingFloors', r'طبقه(?:\s*ساختمان|\s*کل)?');
       matchNumber('unitCount', 'واحد');
       matchNumber('buildingAge', r'سال(?:ه)?');
-      final facade = RegExp(r'(سنگ\\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
+      final facade = RegExp(r'(سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
       if (facade != null) {
-        final value = facade.group(1)!.replaceAll(RegExp(r'\\s+'), ' ').trim();
+        final value = facade.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
         c['facade']?.text = value.contains('مرمر') ? 'مرمر' : value;
       }
       match('ownerPhone', r'(09[0-9]{9})');
