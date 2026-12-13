@@ -874,9 +874,9 @@ class _MainPageState extends State<MainPage> {
                           ? (item['name'] ?? 'مشتری').toString()
                           : (item['subject'] ?? item['type'] ?? 'پیگیری').toString();
                       final subtitle = kind == 'فایل'
-                        ? 'قیمت کل: ${item['price'] ?? '-'} | ${item['address'] ?? '-'}\nمالک: ${item['owner'] ?? '-'} | ثبت: ${_createdAtJalaliLabel(item['createdAt'])}'
+                        ? 'قیمت کل: ${item['price'] ?? '-'} | ${item['address'] ?? '-'}\nمالک: ${item['owner'] ?? '-'} | ثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
                         : kind == 'مشتری'
-                          ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}'
+                          ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
                           : '${item['type'] ?? 'سایر'} | ${item['person'] ?? ''} ${item['personName'] ?? ''}\nساعت: ${item['time'] ?? '-'} | شرح: ${item['description'] ?? '-'}\nوضعیت: ${item['completed'] == true ? 'انجام‌شده' : 'در انتظار'}';
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
