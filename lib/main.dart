@@ -462,6 +462,20 @@ class _MainPageState extends State<MainPage> {
     }
   }
 
+  Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
+    final tomorrow = Jalali.fromDateTime(tz.TZDateTime.now(tz.local)).addDays(1);
+    task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
+    task['completed'] = false;
+    final alarmScheduled = await scheduleTaskAlarm(task);
+    await persist();
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(alarmScheduled ? 'پیگیری به فردا منتقل و آلارم آن ثبت شد.' : 'پیگیری به فردا منتقل شد؛ آلارم ثبت نشد و باید مجوزها بررسی شود.'),
+      ));
+    }
+  }
+
   Future<void> remove(String kind, int index) async {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
@@ -792,7 +806,7 @@ class _MainPageState extends State<MainPage> {
             Row(children: [
               if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتریان متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
               const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
+              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری') const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
             ])
           ]))
         ]))),
