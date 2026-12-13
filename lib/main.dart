@@ -663,6 +663,13 @@ class _MainPageState extends State<MainPage> {
     return parsed != null && _tehranDayKey(parsed) == _tehranDayKey(DateTime.now());
   }
 
+  bool _completedToday(Map<String, dynamic> task) {
+    final completedAt = DateTime.tryParse((task['completedAt'] ?? '').toString());
+    if (completedAt != null) return _tehranDayKey(completedAt) == _tehranDayKey(DateTime.now());
+    // Compatibility for older records created before completion timestamps existed.
+    return task['completed'] == true && _normalizedTaskDateKey(task['date']) == _jalaliTodayKey();
+  }
+
   double _areaValue(dynamic value) =>
       double.tryParse((value ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
 
@@ -738,7 +745,7 @@ class _MainPageState extends State<MainPage> {
         _reportMetric('فایل ثبت‌شده', files.where(_createdToday).length),
         _reportMetric('مشتری ثبت‌شده', clients.where(_createdToday).length),
         _reportMetric('کار ثبت‌شده', tasks.where(_createdToday).length),
-        _reportMetric('کار انجام‌شده', tasks.where((t) => t['completed'] == true && _normalizedTaskDateKey(t['date']) == _jalaliTodayKey()).length),
+        _reportMetric('کار انجام‌شده امروز', tasks.where(_completedToday).length),
         _reportMetric('کار باقی‌مانده', tasks.where((t) => t['completed'] != true && _normalizedTaskDateKey(t['date']) == _jalaliTodayKey()).length),
       ]),
     ]))),
@@ -778,7 +785,17 @@ class _MainPageState extends State<MainPage> {
             leading: const CircleAvatar(child: Icon(Icons.person_outline)),
             title: Text((owner['name'] ?? 'مالک').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
             subtitle: Text('تماس: ${owner['phone'] ?? '-'} | تعداد فایل: ${ownerFiles.length}'),
-            trailing: const Icon(Icons.chevron_left),
+            trailing: IconButton(
+              tooltip: 'ثبت پیگیری برای مالک',
+              icon: const Icon(Icons.add_alert, color: brand),
+              onPressed: () => edit('پیگیری', old: {
+                'subject': 'پیگیری مالک: ${owner['name']}',
+                'type': 'تماس',
+                'person': 'مالک',
+                'personName': owner['name'],
+                'phone': owner['phone'],
+              }),
+            ),
             onTap: () => showMatches('فایل‌های مالک ${owner['name']}', ownerFiles, true),
           ),
         );
@@ -938,7 +955,14 @@ class _MainPageState extends State<MainPage> {
           if (kind == 'پیگیری') Checkbox(
             value: r['completed'] == true,
             onChanged: (v) async {
-              setState(() => r['completed'] = v == true);
+              setState(() {
+                r['completed'] = v == true;
+                if (v == true) {
+                  r['completedAt'] = DateTime.now().toIso8601String();
+                } else {
+                  r.remove('completedAt');
+                }
+              });
               if (v == true) {
                 final alarmId = r['alarmId'];
                 if (alarmId is int && alarmId > 0) await notifications.cancel(alarmId);
@@ -1301,7 +1325,7 @@ class _RecordFormState extends State<RecordForm> {
     }
     if (widget.kind == 'فایل') {
       const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\\s+و\\s+$numberWords)?)';
+      final numberToken = '([0-9]+|$numberWords(?:\s+و\s+$numberWords)?)';
       const numberValues = <String, int>{
         'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
         'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
@@ -1316,7 +1340,7 @@ class _RecordFormState extends State<RecordForm> {
         return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
       }
       void matchNumber(String key, String suffix, {String? prefix}) {
-        final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
+        final pattern = prefix == null ? '$numberToken\s*$suffix' : '$prefix\s*$numberToken';
         final found = RegExp(pattern).firstMatch(text);
         if (found != null && c[key] != null) {
           c[key]!.text = spokenNumber(found.group(1)! ).toString();
@@ -1545,7 +1569,7 @@ class _RecordFormState extends State<RecordForm> {
     canPop: true,
     onPopInvokedWithResult: (didPop, result) { if (didPop) _saveDraft(); },
     child: Scaffold(
-    appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
+    appBar: AppBar(title: Text(widget.old?['createdAt'] == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
