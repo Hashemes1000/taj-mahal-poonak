@@ -1152,8 +1152,8 @@ class _MainPageState extends State<MainPage> {
             'دفتر: ${r['office'] ?? 'املاک تاج محل'}',
           ].join('\n')
         : kind == 'مشتری'
-          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}'].join('\n')
-          : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
+          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
+          : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
       final normalizedAddress = address
@@ -2104,10 +2104,13 @@ class RecordPreviewPage extends StatelessWidget {
       'درخواست: ${record['request'] ?? '-'}',
       'درجه مشتری: ${record['grade'] ?? 'خاکستری'}',
       'توضیحات: ${record['notes'] ?? '-'}',
-      'تاریخ ثبت: ${_createdDate()}',
+      'تاریخ و ساعت ثبت: ${_createdDate()}',
+      if ((record['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdDateTimeFromRaw(record['updatedAt'])}',
     ];
     return [
       'عنوان: ${record['subject'] ?? '-'}',
+      'تاریخ و ساعت ثبت: ${_createdDate()}',
+      if ((record['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdDateTimeFromRaw(record['updatedAt'])}',
       'نوع پیگیری: ${record['type'] ?? '-'}',
       'مربوط به: ${record['person'] ?? '-'} ${record['personName'] ?? ''}',
       'شماره تماس: ${record['phone'] ?? '-'}',
