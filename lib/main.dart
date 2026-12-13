@@ -12,6 +12,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
+import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
@@ -28,10 +29,12 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
   Map<String, dynamic> data = {};
   try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
   if (response.actionId == 'stop_alarm') {
+    await FlutterRingtonePlayer().stop();
     await notifications.cancel(responseId);
     return;
   }
   if (response.actionId == 'snooze_10') {
+    await FlutterRingtonePlayer().stop();
     final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
     await notifications.zonedSchedule(
       responseId,
@@ -64,18 +67,37 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
   }
 }
 
-class AlarmLandingPage extends StatelessWidget {
+class AlarmLandingPage extends StatefulWidget {
   final int notificationId;
   final Map<String, dynamic> data;
   const AlarmLandingPage({super.key, required this.notificationId, required this.data});
 
-  Future<void> _snooze(BuildContext context) async {
+  @override
+  State<AlarmLandingPage> createState() => _AlarmLandingPageState();
+}
+
+class _AlarmLandingPageState extends State<AlarmLandingPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
+    });
+  }
+
+  Future<void> _stopAndClose() async {
+    await FlutterRingtonePlayer().stop();
+    await notifications.cancel(widget.notificationId);
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _snooze() async {
     final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
-    final payload = jsonEncode(data);
+    final payload = jsonEncode(widget.data);
     await notifications.zonedSchedule(
-      notificationId,
-      (data['subject'] ?? 'یادآوری پیگیری').toString(),
-      (data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
+      widget.notificationId,
+      (widget.data['subject'] ?? 'یادآوری پیگیری').toString(),
+      (widget.data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
       when,
       const NotificationDetails(android: AndroidNotificationDetails(
         'taj_mahal_followups', 'یادآورهای تاج محل',
@@ -92,47 +114,51 @@ class AlarmLandingPage extends StatelessWidget {
       uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
       payload: payload,
     );
-    if (context.mounted) Navigator.pop(context);
+    await FlutterRingtonePlayer().stop();
+    if (mounted) Navigator.pop(context);
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF263B34),
-    body: SafeArea(child: Center(child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
-        const SizedBox(height: 22),
-        const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-        const SizedBox(height: 18),
-        Text((data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
-        const SizedBox(height: 10),
-        Text((data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
-        if ((data['type'] ?? '').toString().isNotEmpty) ...[
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    child: Scaffold(
+      backgroundColor: const Color(0xFF263B34),
+      body: SafeArea(child: Center(child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
+          const SizedBox(height: 22),
+          const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+          const SizedBox(height: 18),
+          Text((widget.data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
           const SizedBox(height: 10),
-          Text('نوع پیگیری: ${data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-        ],
-        if ((data['person'] ?? '').toString().isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text('مربوط به: ${data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-        ],
-        if ((data['phone'] ?? '').toString().isNotEmpty) ...[
+          Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
+          if ((widget.data['type'] ?? '').toString().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('نوع پیگیری: \${widget.data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+          ],
+          if ((widget.data['person'] ?? '').toString().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('مربوط به: \${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+          ],
+          if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('شماره تماس: \${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+          ],
+          const SizedBox(height: 32),
+          SizedBox(width: double.infinity, child: FilledButton.icon(
+            onPressed: _stopAndClose,
+            icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
+          )),
           const SizedBox(height: 10),
-          Text('شماره تماس: ${data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-        ],
-        const SizedBox(height: 32),
-        SizedBox(width: double.infinity, child: FilledButton.icon(
-          onPressed: () async { await notifications.cancel(notificationId); if (context.mounted) Navigator.pop(context); },
-          icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
-        )),
-        const SizedBox(height: 10),
-        SizedBox(width: double.infinity, child: OutlinedButton.icon(
-          onPressed: () => _snooze(context),
-          icon: const Icon(Icons.snooze), label: const Text('تعویق ۱۰ دقیقه‌ای'),
-          style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
-        )),
-      ]),
-    ))),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: _snooze,
+            icon: const Icon(Icons.snooze), label: const Text('تعویق ۱۰ دقیقه‌ای'),
+            style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+          )),
+        ]),
+      ))),
+    ),
   );
 }
 
