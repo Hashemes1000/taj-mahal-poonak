@@ -12,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:shamsi_date/shamsi_date.dart';
 
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
@@ -342,12 +343,24 @@ class _MainPageState extends State<MainPage> {
       }
       final date = dateParts.map((part) => int.parse(part)).toList();
       final time = timeParts.map((part) => int.parse(part)).toList();
-      if (date[0] < 1900 || date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > 31 ||
+      if (date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > 31 ||
           time[0] < 0 || time[0] > 23 || time[1] < 0 || time[1] > 59) {
         throw FormatException('تاریخ یا ساعت پیگیری معتبر نیست.');
       }
+      // New reminders use Jalali dates; old Gregorian records remain supported.
+      int gregorianYear = date[0];
+      int gregorianMonth = date[1];
+      int gregorianDay = date[2];
+      if (date[0] >= 1300 && date[0] < 1700) {
+        final converted = Jalali(date[0], date[1], date[2]).toGregorian();
+        gregorianYear = converted.year;
+        gregorianMonth = converted.month;
+        gregorianDay = converted.day;
+      } else if (date[0] < 1900) {
+        throw FormatException('سال تاریخ پیگیری معتبر نیست.');
+      }
       // Interpret the selected clock time in Tehran, independently of device timezone.
-      final when = tz.TZDateTime(tz.local, date[0], date[1], date[2], time[0], time[1]);
+      final when = tz.TZDateTime(tz.local, gregorianYear, gregorianMonth, gregorianDay, time[0], time[1]);
       final now = tz.TZDateTime.now(tz.local);
       if (!when.isAfter(now) || when.isAfter(now.add(const Duration(days: 366)))) {
         throw StateError('زمان آلارم باید در آینده و حداکثر تا یک سال بعد باشد.');
@@ -501,6 +514,25 @@ class _MainPageState extends State<MainPage> {
     return '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   }
 
+  String _jalaliTodayKey() {
+    final j = Jalali.fromDateTime(tz.TZDateTime.now(tz.local));
+    return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
+  }
+
+  String _normalizedTaskDateKey(dynamic raw) {
+    final parts = (raw ?? '').toString().split('-');
+    if (parts.length != 3) return '';
+    final values = parts.map((part) => int.tryParse(part) ?? 0).toList();
+    if (values[0] >= 1900) {
+      final j = Jalali.fromDateTime(DateTime(values[0], values[1], values[2]));
+      return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
+    }
+    if (values[0] >= 1300 && values[0] < 1700) {
+      return '${values[0].toString().padLeft(4,'0')}-${values[1].toString().padLeft(2,'0')}-${values[2].toString().padLeft(2,'0')}';
+    }
+    return '';
+  }
+
   bool _createdToday(Map<String, dynamic> item) {
     final raw = item['createdAt']?.toString() ?? '';
     final parsed = DateTime.tryParse(raw);
@@ -582,8 +614,8 @@ class _MainPageState extends State<MainPage> {
         _reportMetric('فایل ثبت‌شده', files.where(_createdToday).length),
         _reportMetric('مشتری ثبت‌شده', clients.where(_createdToday).length),
         _reportMetric('کار ثبت‌شده', tasks.where(_createdToday).length),
-        _reportMetric('کار انجام‌شده', tasks.where((t) => t['completed'] == true && (t['date'] ?? '') == _tehranDayKey(DateTime.now())).length),
-        _reportMetric('کار باقی‌مانده', tasks.where((t) => t['completed'] != true && (t['date'] ?? '') == _tehranDayKey(DateTime.now())).length),
+        _reportMetric('کار انجام‌شده', tasks.where((t) => t['completed'] == true && _normalizedTaskDateKey(t['date']) == _jalaliTodayKey()).length),
+        _reportMetric('کار باقی‌مانده', tasks.where((t) => t['completed'] != true && _normalizedTaskDateKey(t['date']) == _jalaliTodayKey()).length),
       ]),
     ]))),
     const SizedBox(height: 18),
@@ -1174,8 +1206,63 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> chooseTaskDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: now.add(const Duration(days: 366)));
+    final today = Jalali.fromDateTime(tz.TZDateTime.now(tz.local));
+    final limit = today.addDays(366);
+    Jalali visibleMonth = today.copy(day: 1);
+    final existing = (c['date']?.text ?? '').split('-');
+    if (existing.length == 3) {
+      final y = int.tryParse(existing[0]) ?? 0;
+      final m = int.tryParse(existing[1]) ?? 0;
+      final d = int.tryParse(existing[2]) ?? 0;
+      try {
+        if (y >= 1300 && y < 1700) visibleMonth = Jalali(y, m, 1);
+        else if (y >= 1900) visibleMonth = Jalali.fromDateTime(DateTime(y, m, d)).copy(day: 1);
+      } catch (_) {}
+    }
+    final picked = await showDialog<Jalali>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) {
+          final first = Jalali(visibleMonth.year, visibleMonth.month, 1);
+          final offset = first.weekDay - 1;
+          final days = first.monthLength;
+          return AlertDialog(
+            title: Row(children: [
+              IconButton(onPressed: visibleMonth.year == today.year && visibleMonth.month == today.month ? null : () => refresh(() { visibleMonth = Jalali(visibleMonth.year, visibleMonth.month, 1).addMonths(-1); }), icon: const Icon(Icons.chevron_right)),
+              Expanded(child: Text('${visibleMonth.formatter.mN} ${visibleMonth.year}', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold))),
+              IconButton(onPressed: visibleMonth.year == limit.year && visibleMonth.month == limit.month ? null : () => refresh(() { visibleMonth = Jalali(visibleMonth.year, visibleMonth.month, 1).addMonths(1); }), icon: const Icon(Icons.chevron_left)),
+            ]),
+            content: SizedBox(width: 320, child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Row(children: [
+                Expanded(child: Center(child: Text('ش'))), Expanded(child: Center(child: Text('ی'))),
+                Expanded(child: Center(child: Text('د'))), Expanded(child: Center(child: Text('س'))),
+                Expanded(child: Center(child: Text('چ'))), Expanded(child: Center(child: Text('پ'))),
+                Expanded(child: Center(child: Text('ج'))),
+              ]),
+              const SizedBox(height: 8),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 4, crossAxisSpacing: 4),
+                itemCount: offset + days,
+                itemBuilder: (_, index) {
+                  if (index < offset) return const SizedBox.shrink();
+                  final day = index - offset + 1;
+                  final date = Jalali(visibleMonth.year, visibleMonth.month, day);
+                  final disabled = date < today || date > limit;
+                  return FilledButton.tonal(
+                    onPressed: disabled ? null : () => Navigator.pop(dialogContext, date),
+                    style: FilledButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero),
+                    child: Text(day.toString()),
+                  );
+                },
+              ),
+            ])),
+            actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف'))],
+          );
+        },
+      ),
+    );
     if (picked != null) {
       c['date']?.text = '${picked.year.toString().padLeft(4,'0')}-${picked.month.toString().padLeft(2,'0')}-${picked.day.toString().padLeft(2,'0')}';
       scheduleDraftSave(); setState(() {});
