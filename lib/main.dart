@@ -578,22 +578,19 @@ class _MainPageState extends State<MainPage> {
     await persist();
   }
 
-  List<Map<String, dynamic>> clientFiles(Map<String, dynamic> c) {
-    final b = money(c['budget']);
-    if (b <= 0) return [];
-    return files.where((f) { final p = money(f['price']); return p > 0 && p <= b; }).toList();
+  // تنها معیار تطبیق مشتری و فایل: بودجه مشتری در برابر قیمت کل ملک.
+  bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) {
+    final budget = money(client['budget']);
+    final totalPrice = money(file['price']);
+    return budget > 0 && totalPrice > 0 && totalPrice <= budget;
   }
 
-  List<Map<String, dynamic>> nearClientFiles(Map<String, dynamic> c) {
-    final b = money(c['budget']);
-    if (b <= 0) return [];
-    return files.where((f) { final p = money(f['price']); return p > b && p <= (b * 1.10).round(); }).toList();
+  List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
+    return files.where((file) => _matchesClientBudget(client, file)).toList();
   }
 
-  List<Map<String, dynamic>> fileClients(Map<String, dynamic> f) {
-    final p = money(f['price']);
-    if (p <= 0) return [];
-    return clients.where((c) => money(c['budget']) >= p).toList();
+  List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
+    return clients.where((client) => _matchesClientBudget(client, file)).toList();
   }
 
   @override
@@ -754,34 +751,120 @@ class _MainPageState extends State<MainPage> {
     minArea.dispose(); maxArea.dispose(); minPrice.dispose(); maxPrice.dispose(); floor.dispose(); year.dispose();
   }
 
-  Widget dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
-    Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: tiffany, borderRadius: BorderRadius.circular(18)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('دستیار هوشمند تاج محل', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-      SizedBox(height: 8), Text('مدیریت فایل‌های ملکی، مشتریان و پیگیری‌ها'),
-      SizedBox(height: 12), Text('برنامه‌نویس: هاشم اسماعیلی'),
-      Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
-    ])),
-    const SizedBox(height: 14),
-    Row(children: [
-      Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
-      Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
-      Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
-    ]),
-    const SizedBox(height: 14),
-    Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('گزارش عملکرد امروز', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 10),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        _reportMetric('فایل ثبت‌شده', files.where(_createdToday).length),
-        _reportMetric('مشتری ثبت‌شده', clients.where(_createdToday).length),
-        _reportMetric('کار ثبت‌شده', tasks.where(_createdToday).length),
-        _reportMetric('کار انجام‌شده امروز', tasks.where(_completedToday).length),
-        _reportMetric('کار باقی‌مانده', tasks.where((t) => t['completed'] != true && _normalizedTaskDateKey(t['date']) == _jalaliTodayKey()).length),
+  void _showDailyReportDetails(String title, String kind, List<Map<String, dynamic>> records) {
+    final ordered = List<Map<String, dynamic>>.from(records);
+    if (kind == 'پیگیری') {
+      ordered.sort((a, b) => ('${a['time'] ?? ''}').compareTo('${b['time'] ?? ''}'));
+    } else {
+      ordered.sort((a, b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .82,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+              child: Row(children: [
+                Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                Text('${ordered.length} مورد', style: const TextStyle(color: Colors.grey)),
+              ]),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ordered.isEmpty
+                ? const Center(child: Text('برای امروز موردی ثبت نشده است.'))
+                : ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: ordered.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, index) {
+                      final item = ordered[index];
+                      final heading = kind == 'فایل'
+                        ? '${item['area'] ?? '-'} متر | ${item['bedrooms'] ?? '-'} خواب'
+                        : kind == 'مشتری'
+                          ? (item['name'] ?? 'مشتری').toString()
+                          : (item['subject'] ?? item['type'] ?? 'پیگیری').toString();
+                      final subtitle = kind == 'فایل'
+                        ? 'قیمت کل: ${item['price'] ?? '-'} | ${item['address'] ?? '-'}\nمالک: ${item['owner'] ?? '-'} | ثبت: ${_createdAtJalaliLabel(item['createdAt'])}'
+                        : kind == 'مشتری'
+                          ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}'
+                          : '${item['type'] ?? 'سایر'} | ${item['person'] ?? ''} ${item['personName'] ?? ''}\nساعت: ${item['time'] ?? '-'} | شرح: ${item['description'] ?? '-'}\nوضعیت: ${item['completed'] == true ? 'انجام‌شده' : 'در انتظار'}';
+                      return ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                        leading: Icon(
+                          kind == 'فایل' ? Icons.apartment : kind == 'مشتری' ? Icons.person : (item['completed'] == true ? Icons.check_circle : Icons.event_note),
+                          color: item['completed'] == true ? Colors.green : brand,
+                        ),
+                        title: Text(heading, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text(subtitle, maxLines: 4, overflow: TextOverflow.ellipsis),
+                        trailing: const Icon(Icons.chevron_left),
+                        onTap: () {
+                          final originalIndex = listFor(kind).indexOf(item);
+                          Navigator.pop(sheetContext);
+                          if (originalIndex >= 0) openRecordPreview(kind, item, originalIndex);
+                        },
+                      );
+                    },
+                  ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget dashboard() {
+    final today = _jalaliTodayKey();
+    final todaysTasks = tasks.where((t) => _normalizedTaskDateKey(t['date']) == today).toList();
+    final completedTasks = tasks.where(_completedToday).toList();
+    final dueOrOverdueTasks = tasks.where((t) {
+      final key = _normalizedTaskDateKey(t['date']);
+      return t['completed'] != true && key.isNotEmpty && key.compareTo(today) <= 0;
+    }).toList();
+    final todaysFiles = files.where(_createdToday).toList();
+    final todaysClients = clients.where(_createdToday).toList();
+    final completedInspections = completedTasks.where((t) => (t['type'] ?? '').toString() == 'کارشناسی').toList();
+    final completedVisits = completedTasks.where((t) => (t['type'] ?? '').toString() == 'بازدید').toList();
+    final completedCalls = completedTasks.where((t) => (t['type'] ?? '').toString() == 'تماس').toList();
+    final completedNegotiations = completedTasks.where((t) => (t['type'] ?? '').toString() == 'مذاکره').toList();
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: tiffany, borderRadius: BorderRadius.circular(18)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('دستیار هوشمند تاج محل', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        SizedBox(height: 8), Text('مدیریت فایل‌های ملکی، مشتریان و پیگیری‌ها'),
+        SizedBox(height: 12), Text('برنامه‌نویس: هاشم اسماعیلی'),
+        Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
+      ])),
+      const SizedBox(height: 14),
+      Row(children: [
+        Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
+        Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
+        Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
       ]),
-    ]))),
-    const SizedBox(height: 18),
-    Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
-  ]);
+      const SizedBox(height: 14),
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('گزارش عملکرد روزانه', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text('امروز: $today | برای دیدن جزئیات روی هر مورد بزن.', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _reportMetric('فایل ثبت‌شده', todaysFiles.length, () => _showDailyReportDetails('فایل‌های ثبت‌شده امروز', 'فایل', todaysFiles)),
+          _reportMetric('مشتری ثبت‌شده', todaysClients.length, () => _showDailyReportDetails('مشتری‌های ثبت‌شده امروز', 'مشتری', todaysClients)),
+          _reportMetric('کارهای برنامه‌ریزی‌شده', todaysTasks.length, () => _showDailyReportDetails('کارهایی که برای امروز برنامه‌ریزی شده', 'پیگیری', todaysTasks)),
+          _reportMetric('کارهای انجام‌شده', completedTasks.length, () => _showDailyReportDetails('کارهایی که امروز انجام دادی', 'پیگیری', completedTasks)),
+          _reportMetric('باقی‌مانده و عقب‌افتاده', dueOrOverdueTasks.length, () => _showDailyReportDetails('کارهای باقی‌مانده و عقب‌افتاده', 'پیگیری', dueOrOverdueTasks)),
+          _reportMetric('کارشناسی انجام‌شده', completedInspections.length, () => _showDailyReportDetails('کارشناسی‌های انجام‌شده امروز', 'پیگیری', completedInspections)),
+          _reportMetric('بازدید انجام‌شده', completedVisits.length, () => _showDailyReportDetails('بازدیدهای انجام‌شده امروز', 'پیگیری', completedVisits)),
+          _reportMetric('تماس انجام‌شده', completedCalls.length, () => _showDailyReportDetails('تماس‌های انجام‌شده امروز', 'پیگیری', completedCalls)),
+          _reportMetric('مذاکره انجام‌شده', completedNegotiations.length, () => _showDailyReportDetails('مذاکره‌های انجام‌شده امروز', 'پیگیری', completedNegotiations)),
+        ]),
+      ]))),
+      const SizedBox(height: 18),
+      Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت کل بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
+    ]);
+  }
 
   Widget ownersPage() {
     final grouped = <String, Map<String, dynamic>>{};
@@ -871,10 +954,21 @@ class _MainPageState extends State<MainPage> {
     )),
   ]);
 
-  Widget _reportMetric(String title, int value) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-    decoration: BoxDecoration(color: brand.withOpacity(.10), borderRadius: BorderRadius.circular(10)),
-    child: Text('$title: $value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+  Widget _reportMetric(String title, int value, VoidCallback onTap) => Material(
+    color: brand.withOpacity(.10),
+    borderRadius: BorderRadius.circular(10),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('$title: $value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 5),
+          const Icon(Icons.open_in_new, size: 13),
+        ]),
+      ),
+    ),
   );
 
   Widget metric(String title, int n, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
@@ -1027,11 +1121,8 @@ class _MainPageState extends State<MainPage> {
   Widget matchingPage() {
     final pairs = <Map<String, dynamic>>[];
     for (final client in clients) {
-      final budget = money(client['budget']);
-      if (budget <= 0) continue;
       for (final file in files) {
-        final price = money(file['price']);
-        if (price > 0 && price <= budget) {
+        if (_matchesClientBudget(client, file)) {
           pairs.add({'client': client, 'file': file});
         }
       }
