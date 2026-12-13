@@ -1121,29 +1121,37 @@ class _RecordFormState extends State<RecordForm> {
       if (m != null && c.containsKey(key)) c[key]!.text = m.group(1) ?? '';
     }
     if (widget.kind == 'فایل') {
-      match('area', r'([0-9]+)\s*متر');
-      final spokenNumbers = <String, String>{
-        'یک':'1','یه':'1','دو':'2','سه':'3','چهار':'4','پنج':'5','شش':'6','شیش':'6',
-        'هفت':'7','هشت':'8','نه':'9','ده':'10','یازده':'11','دوازده':'12','سیزده':'13',
-        'چهارده':'14','پانزده':'15','شانزده':'16','هفده':'17','هجده':'18','هیجده':'18',
-        'نوزده':'19','بیست':'20','سی':'30','چهل':'40'
+      const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
+      final numberToken = '([0-9]+|$numberWords(?:\\s+و\\s+$numberWords)?)';
+      const numberValues = <String, int>{
+        'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
+        'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
+        'هفده':17,'هجده':18,'هیجده':18,'نوزده':19,'بیست':20,'سی':30,'چهل':40,'پنجاه':50,
+        'شصت':60,'هفتاد':70,'هشتاد':80,'نود':90,'صد':100,'دویست':200,'سیصد':300,
+        'چهارصد':400,'پانصد':500,'ششصد':600,'هفتصد':700,'هشتصد':800,'نهصد':900,
+        'اول':1,'اولین':1,'دوم':2,'سوم':3,'چهارم':4,'پنجم':5,'ششم':6,'هفتم':7,'هشتم':8,'نهم':9,'دهم':10,
       };
-      final bedroomMatch = RegExp(r'([0-9]+|یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده)\s*خواب').firstMatch(text);
-      if (bedroomMatch != null) {
-        final spoken = bedroomMatch.group(1)!;
-        c['bedrooms']?.text = spokenNumbers[spoken] ?? spoken;
+      int spokenNumber(String value) {
+        final numeric = int.tryParse(value);
+        if (numeric != null) return numeric;
+        return value.split(RegExp(r'\\s+و\\s+|\\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
       }
-      match('floor', r'طبقه\s*([0-9]+)');
-      match('buildingFloors', r'([0-9]+)\s*طبقه(?:\s*ساختمان|\s*کل)?');
-      match('unitCount', r'([0-9]+)\s*واحد');
-      final ageMatch = RegExp(r'([0-9]+|یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|پانزده|هجده|هیجده|بیست|سی)\s*سال(?:ه)?').firstMatch(text);
-      if (ageMatch != null) {
-        final spoken = ageMatch.group(1)!;
-        c['buildingAge']?.text = spokenNumbers[spoken] ?? spoken;
+      void matchNumber(String key, String suffix, {String? prefix}) {
+        final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
+        final found = RegExp(pattern).firstMatch(text);
+        if (found != null && c[key] != null) {
+          c[key]!.text = spokenNumber(found.group(1)! ).toString();
+        }
       }
-      final facade = RegExp(r'(سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
+      matchNumber('area', 'متر');
+      matchNumber('bedrooms', r'خواب(?:ه)?');
+      matchNumber('floor', '', prefix: 'طبقه');
+      matchNumber('buildingFloors', r'طبقه(?:\\s*ساختمان|\\s*کل)?');
+      matchNumber('unitCount', 'واحد');
+      matchNumber('buildingAge', r'سال(?:ه)?');
+      final facade = RegExp(r'(سنگ\\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
       if (facade != null) {
-        final value = facade.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
+        final value = facade.group(1)!.replaceAll(RegExp(r'\\s+'), ' ').trim();
         c['facade']?.text = value.contains('مرمر') ? 'مرمر' : value;
       }
       match('ownerPhone', r'(09[0-9]{9})');
