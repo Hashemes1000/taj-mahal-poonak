@@ -388,7 +388,10 @@ class _MainPageState extends State<MainPage> {
     if (kind == 'پیگیری') {
       final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
           (result['time'] ?? '').toString().isNotEmpty;
-      if (result['completed'] == true || !hasDateAndTime) {
+      if (result['completed'] == true) {
+        alarmScheduled = true;
+        taskSaveMessage = 'پیگیری ذخیره شد و در سوابق انجام‌شده باقی ماند.';
+      } else if (!hasDateAndTime) {
         alarmScheduled = true;
         taskSaveMessage = 'پیگیری ذخیره شد؛ برای یادآوری، تاریخ و ساعت را هم مشخص کن.';
       } else {
@@ -1565,6 +1568,9 @@ class _RecordFormState extends State<RecordForm> {
     data['updatedAt'] = DateTime.now().toIso8601String();
     if (widget.kind == 'پیگیری') {
       data['completed'] = widget.old?['completed'] == true;
+      if (widget.old?['completedAt'] != null && data['completed'] == true) {
+        data['completedAt'] = widget.old?['completedAt'];
+      }
       if (widget.old?['alarmId'] is int) data['alarmId'] = widget.old?['alarmId'];
     }
     final p = await SharedPreferences.getInstance();
