@@ -253,12 +253,22 @@ int money(dynamic v) {
   return int.tryParse(digits) ?? 0;
 }
 
-// Single source of truth for customer/file matching. No location, area, or
-// feature conditions are allowed here: total file price must fit the budget.
+// Customer-first matching: accept files within 5 billion toman below
+// or above the customer's budget. Location, area and features are not filters.
+const int clientBudgetMatchRangeToman = 5000000000;
+
+int clientBudgetDifference(Map<String, dynamic> client, Map<String, dynamic> file) {
+  final budget = money(client['budget']);
+  final totalPrice = money(file['price']);
+  if (budget <= 0 || totalPrice <= 0) return 0x7fffffffffffffff;
+  return (totalPrice - budget).abs();
+}
+
 bool matchesClientBudgetRecords(Map<String, dynamic> client, Map<String, dynamic> file) {
   final budget = money(client['budget']);
   final totalPrice = money(file['price']);
-  return budget > 0 && totalPrice > 0 && totalPrice <= budget;
+  if (budget <= 0 || totalPrice <= 0) return false;
+  return (totalPrice - budget).abs() <= clientBudgetMatchRangeToman;
 }
 
 class MainPage extends StatefulWidget {
@@ -656,16 +666,18 @@ class _MainPageState extends State<MainPage> {
     await persist();
   }
 
-  // تنها معیار تطبیق مشتری و فایل: بودجه مشتری در برابر قیمت کل ملک.
+  // تنها معیار تطبیق: اختلاف قیمت کل فایل با بودجه مشتری حداکثر ۵ میلیارد.
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    return files.where((file) => _matchesClientBudget(client, file)).toList();
-  }
-
-  List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
-    return clients.where((client) => _matchesClientBudget(client, file)).toList();
+    final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
+    matches.sort((a, b) {
+      final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
+      if (difference != 0) return difference;
+      return money(a['price']).compareTo(money(b['price']));
+    });
+    return matches;
   }
 
   @override
@@ -693,552 +705,35 @@ class _MainPageState extends State<MainPage> {
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
         NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
-        NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق بودجه'),
-        NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'تنظیمات'),
+        NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق'),
+        NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
       ]),
     );
-  }
-
-  void openGlobalSearch() {
-    showDialog(context: context, builder: (dialogContext) {
-      String query = '';
-      return StatefulBuilder(builder: (context, refresh) {
-        final q = query.trim().toLowerCase();
-        final results = <Map<String, dynamic>>[];
-        void addAll(String kind, List<Map<String, dynamic>> source) {
-          for (final item in source) {
-            final haystack = item.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
-            if (q.isNotEmpty && haystack.contains(q)) results.add({'kind': kind, 'item': item});
-          }
-        }
-        addAll('فایل', files); addAll('مشتری', clients); addAll('پیگیری', tasks);
-        return AlertDialog(title: const Text('جست‌وجوی مرکزی'),
-          content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(autofocus: true, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'نام، شماره، آدرس، متراژ یا قیمت...'), onChanged: (v) => refresh(() => query = v)),
-            const SizedBox(height: 8),
-            SizedBox(height: 300, child: q.isEmpty ? const Center(child: Text('برای جست‌وجو نام یا شماره را وارد کن.')) : results.isEmpty ? const Center(child: Text('نتیجه‌ای پیدا نشد.')) : ListView.builder(itemCount: results.length, itemBuilder: (_, i) {
-              final item = results[i]['item'] as Map<String, dynamic>;
-              final kind = results[i]['kind'] as String;
-              final title = kind == 'فایل' ? '${item['area'] ?? '-'} متر | ${item['address'] ?? ''}' : kind == 'مشتری' ? '${item['name'] ?? 'مشتری'} | ${item['phone'] ?? ''}' : '${item['subject'] ?? 'پیگیری'} | ${item['phone'] ?? ''}';
-              return ListTile(dense: true, leading: Icon(kind == 'فایل' ? Icons.apartment : kind == 'مشتری' ? Icons.person : Icons.event_note), title: Text(title), subtitle: Text(kind), onTap: () { Navigator.pop(dialogContext); setState(() => tab = kind == 'فایل' ? 1 : kind == 'مشتری' ? 2 : 4); edit(kind, old: item, index: listFor(kind).indexOf(item)); });
-            })),
-          ])), actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('بستن'))]);
-      });
-    });
-  }
-
-  String _tehranDayKey(DateTime value) {
-    final d = tz.TZDateTime.from(value, tz.local);
-    return '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
-  }
-
-  String _createdAtJalaliLabel(dynamic raw) {
-    final parsed = DateTime.tryParse((raw ?? '').toString());
-    if (parsed == null) return '-';
-    final tehran = tz.TZDateTime.from(parsed, tz.local);
-    final f = Jalali.fromDateTime(tehran).formatter;
-    return '${f.yyyy}/${f.mm}/${f.dd}';
-  }
-
-  String _createdAtDateTimeLabel(dynamic raw) {
-    final parsed = DateTime.tryParse((raw ?? '').toString());
-    if (parsed == null) return 'ثبت قدیمی - ساعت نامشخص';
-    final tehran = tz.TZDateTime.from(parsed, tz.local);
-    final f = Jalali.fromDateTime(tehran).formatter;
-    final date = '${f.yyyy}/${f.mm}/${f.dd}';
-    final hour = tehran.hour.toString().padLeft(2, '0');
-    final minute = tehran.minute.toString().padLeft(2, '0');
-    return '$date - ساعت $hour:$minute';
-  }
-
-  String _jalaliTodayKey() {
-    final j = Jalali.fromDateTime(tz.TZDateTime.now(tz.local));
-    return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
-  }
-
-  String _normalizedTaskDateKey(dynamic raw) {
-    final parts = (raw ?? '').toString().split('-');
-    if (parts.length != 3) return '';
-    final values = parts.map((part) => int.tryParse(part) ?? 0).toList();
-    if (values[0] >= 1900) {
-      final j = Jalali.fromDateTime(DateTime(values[0], values[1], values[2]));
-      return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
-    }
-    if (values[0] >= 1300 && values[0] < 1700) {
-      return '${values[0].toString().padLeft(4,'0')}-${values[1].toString().padLeft(2,'0')}-${values[2].toString().padLeft(2,'0')}';
-    }
-    return '';
-  }
-
-  bool _createdToday(Map<String, dynamic> item) {
-    final raw = item['createdAt']?.toString() ?? '';
-    final parsed = DateTime.tryParse(raw);
-    return parsed != null && _tehranDayKey(parsed) == _tehranDayKey(DateTime.now());
-  }
-
-  bool _completedToday(Map<String, dynamic> task) {
-    final completedAt = DateTime.tryParse((task['completedAt'] ?? '').toString());
-    if (completedAt != null) return _tehranDayKey(completedAt) == _tehranDayKey(DateTime.now());
-    // Compatibility for older records created before completion timestamps existed.
-    return task['completed'] == true && _normalizedTaskDateKey(task['date']) == _jalaliTodayKey();
-  }
-
-  double _areaValue(dynamic value) =>
-      double.tryParse((value ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
-
-  Future<void> _showFileFilters() async {
-    final minArea = TextEditingController(text: fileMinArea);
-    final maxArea = TextEditingController(text: fileMaxArea);
-    final minPrice = TextEditingController(text: fileMinPrice);
-    final maxPrice = TextEditingController(text: fileMaxPrice);
-    final floor = TextEditingController(text: fileFloor);
-    final year = TextEditingController(text: fileYear);
-    var neighborhood = fileNeighborhood;
-    var bedrooms = fileBedrooms;
-    var dateFilter = fileDateFilter;
-    var sort = fileSort;
-    var parking = fileParking;
-    var elevator = fileElevator;
-    var storage = fileStorage;
-    var balcony = fileBalcony;
-    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
-      builder: (context, refresh) => AlertDialog(
-        title: const Text('فیلتر فایل‌ها'),
-        content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          DropdownButtonFormField<String>(value: neighborhood, decoration: const InputDecoration(labelText: 'محله'), items: const ['همه محله‌ها','پونک','همیلا','شهرک هما','جنت‌آباد','شهرک نفت','چهاردیواری','سردار جنگل','گیشا'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => neighborhood = v ?? 'همه محله‌ها')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: bedrooms, decoration: const InputDecoration(labelText: 'تعداد خواب'), items: const ['همه خواب‌ها','۱','۲','۳','۴'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => bedrooms = v ?? 'همه خواب‌ها')),
-          const SizedBox(height: 8),
-          Row(children: [Expanded(child: TextField(controller: minArea, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداقل متراژ'))), const SizedBox(width: 8), Expanded(child: TextField(controller: maxArea, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداکثر متراژ')))]),
-          const SizedBox(height: 8),
-          Row(children: [Expanded(child: TextField(controller: minPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداقل قیمت'))), const SizedBox(width: 8), Expanded(child: TextField(controller: maxPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداکثر قیمت')))]),
-          const SizedBox(height: 8),
-          Row(children: [Expanded(child: TextField(controller: floor, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طبقه'))), const SizedBox(width: 8), Expanded(child: TextField(controller: year, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سن بنا')))]),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: parking, decoration: const InputDecoration(labelText: 'پارکینگ'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => parking = v ?? 'همه')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: elevator, decoration: const InputDecoration(labelText: 'آسانسور'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => elevator = v ?? 'همه')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: storage, decoration: const InputDecoration(labelText: 'انباری'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => storage = v ?? 'همه')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: balcony, decoration: const InputDecoration(labelText: 'بالکن'), items: const ['همه','دارد','ندارد'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => balcony = v ?? 'همه')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: dateFilter, decoration: const InputDecoration(labelText: 'تاریخ ثبت'), items: const ['همه تاریخ‌ها','امروز','۳ روز اخیر','یک هفته اخیر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => dateFilter = v ?? 'همه تاریخ‌ها')),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(value: sort, decoration: const InputDecoration(labelText: 'مرتب‌سازی'), items: const ['جدیدترین','ارزان‌ترین','گران‌ترین','بیشترین متراژ'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => sort = v ?? 'جدیدترین')),
-        ]))),
-        actions: [
-          TextButton(onPressed: () { minArea.clear(); maxArea.clear(); minPrice.clear(); maxPrice.clear(); floor.clear(); year.clear(); refresh(() { neighborhood='همه محله‌ها'; bedrooms='همه خواب‌ها'; parking='همه'; elevator='همه'; storage='همه'; balcony='همه'; dateFilter='همه تاریخ‌ها'; sort='جدیدترین'; }); }, child: const Text('پاک‌کردن فیلترها')),
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
-          FilledButton(onPressed: () async { setState(() { fileNeighborhood=neighborhood; fileBedrooms=bedrooms; fileDateFilter=dateFilter; fileSort=sort; fileMinArea=minArea.text; fileMaxArea=maxArea.text; fileMinPrice=minPrice.text; fileMaxPrice=maxPrice.text; fileFloor=floor.text; fileYear=year.text; fileParking=parking; fileElevator=elevator; fileStorage=storage; fileBalcony=balcony; }); await _saveFileFilters(); if (dialogContext.mounted) Navigator.pop(dialogContext); }, child: const Text('اعمال فیلتر')),
-        ],
-      ),
-    ));
-    minArea.dispose(); maxArea.dispose(); minPrice.dispose(); maxPrice.dispose(); floor.dispose(); year.dispose();
-  }
-
-  void _showDailyReportDetails(String title, String kind, List<Map<String, dynamic>> records) {
-    final ordered = List<Map<String, dynamic>>.from(records);
-    if (kind == 'پیگیری') {
-      ordered.sort((a, b) => ('${a['time'] ?? ''}').compareTo('${b['time'] ?? ''}'));
-    } else {
-      ordered.sort((a, b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
-    }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.of(sheetContext).size.height * .82,
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-              child: Row(children: [
-                Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-                Text('${ordered.length} مورد', style: const TextStyle(color: Colors.grey)),
-              ]),
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: ordered.isEmpty
-                ? const Center(child: Text('برای امروز موردی ثبت نشده است.'))
-                : ListView.separated(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: ordered.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final item = ordered[index];
-                      final heading = kind == 'فایل'
-                        ? '${item['area'] ?? '-'} متر | ${item['bedrooms'] ?? '-'} خواب'
-                        : kind == 'مشتری'
-                          ? (item['name'] ?? 'مشتری').toString()
-                          : (item['subject'] ?? item['type'] ?? 'پیگیری').toString();
-                      final subtitle = kind == 'فایل'
-                        ? 'قیمت کل: ${item['price'] ?? '-'} | ${item['address'] ?? '-'}\nمالک: ${item['owner'] ?? '-'} | ثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
-                        : kind == 'مشتری'
-                          ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
-                          : '${item['type'] ?? 'سایر'} | ${item['person'] ?? ''} ${item['personName'] ?? ''}\nساعت: ${item['time'] ?? '-'} | شرح: ${item['description'] ?? '-'}\nوضعیت: ${item['completed'] == true ? 'انجام‌شده' : 'در انتظار'}';
-                      return ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                        leading: Icon(
-                          kind == 'فایل' ? Icons.apartment : kind == 'مشتری' ? Icons.person : (item['completed'] == true ? Icons.check_circle : Icons.event_note),
-                          color: item['completed'] == true ? Colors.green : brand,
-                        ),
-                        title: Text(heading, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text(subtitle, maxLines: 4, overflow: TextOverflow.ellipsis),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () {
-                          final originalIndex = listFor(kind).indexOf(item);
-                          Navigator.pop(sheetContext);
-                          if (originalIndex >= 0) openRecordPreview(kind, item, originalIndex);
-                        },
-                      );
-                    },
-                  ),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-
-  Widget dashboard() {
-    final today = _jalaliTodayKey();
-    final todaysTasks = tasks.where((t) => _normalizedTaskDateKey(t['date']) == today).toList();
-    final completedTasks = tasks.where(_completedToday).toList();
-    final dueOrOverdueTasks = tasks.where((t) {
-      final key = _normalizedTaskDateKey(t['date']);
-      return t['completed'] != true && key.isNotEmpty && key.compareTo(today) <= 0;
-    }).toList();
-    final todaysFiles = files.where(_createdToday).toList();
-    final todaysClients = clients.where(_createdToday).toList();
-    final completedInspections = completedTasks.where((t) => (t['type'] ?? '').toString() == 'کارشناسی').toList();
-    final completedVisits = completedTasks.where((t) => (t['type'] ?? '').toString() == 'بازدید').toList();
-    final completedCalls = completedTasks.where((t) => (t['type'] ?? '').toString() == 'تماس').toList();
-    final completedNegotiations = completedTasks.where((t) => (t['type'] ?? '').toString() == 'مذاکره').toList();
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: tiffany, borderRadius: BorderRadius.circular(18)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('دستیار هوشمند تاج محل', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        SizedBox(height: 8), Text('مدیریت فایل‌های ملکی، مشتریان و پیگیری‌ها'),
-        SizedBox(height: 12), Text('برنامه‌نویس: هاشم اسماعیلی'),
-        Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
-      ])),
-      const SizedBox(height: 14),
-      Row(children: [
-        Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
-        Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
-        Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
-      ]),
-      const SizedBox(height: 14),
-      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('گزارش عملکرد روزانه', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('امروز: $today | برای دیدن جزئیات روی هر مورد بزن.', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        const SizedBox(height: 12),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _reportMetric('فایل ثبت‌شده', todaysFiles.length, () => _showDailyReportDetails('فایل‌های ثبت‌شده امروز', 'فایل', todaysFiles)),
-          _reportMetric('مشتری ثبت‌شده', todaysClients.length, () => _showDailyReportDetails('مشتری‌های ثبت‌شده امروز', 'مشتری', todaysClients)),
-          _reportMetric('کارهای برنامه‌ریزی‌شده', todaysTasks.length, () => _showDailyReportDetails('کارهایی که برای امروز برنامه‌ریزی شده', 'پیگیری', todaysTasks)),
-          _reportMetric('کارهای انجام‌شده', completedTasks.length, () => _showDailyReportDetails('کارهایی که امروز انجام دادی', 'پیگیری', completedTasks)),
-          _reportMetric('باقی‌مانده و عقب‌افتاده', dueOrOverdueTasks.length, () => _showDailyReportDetails('کارهای باقی‌مانده و عقب‌افتاده', 'پیگیری', dueOrOverdueTasks)),
-          _reportMetric('کارشناسی انجام‌شده', completedInspections.length, () => _showDailyReportDetails('کارشناسی‌های انجام‌شده امروز', 'پیگیری', completedInspections)),
-          _reportMetric('بازدید انجام‌شده', completedVisits.length, () => _showDailyReportDetails('بازدیدهای انجام‌شده امروز', 'پیگیری', completedVisits)),
-          _reportMetric('تماس انجام‌شده', completedCalls.length, () => _showDailyReportDetails('تماس‌های انجام‌شده امروز', 'پیگیری', completedCalls)),
-          _reportMetric('مذاکره انجام‌شده', completedNegotiations.length, () => _showDailyReportDetails('مذاکره‌های انجام‌شده امروز', 'پیگیری', completedNegotiations)),
-        ]),
-      ]))),
-      const SizedBox(height: 18),
-      Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت کل بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
-    ]);
-  }
-
-  Widget ownersPage() {
-    final grouped = <String, Map<String, dynamic>>{};
-    for (final file in files) {
-      final name = (file['owner'] ?? '').toString().trim();
-      final phone = (file['ownerPhone'] ?? '').toString().trim();
-      if (name.isEmpty && phone.isEmpty) continue;
-      final key = phone.isNotEmpty ? phone : name;
-      final owner = grouped.putIfAbsent(key, () => {
-        'name': name.isEmpty ? 'مالک بدون نام' : name,
-        'phone': phone,
-        'files': <Map<String, dynamic>>[],
-      });
-      (owner['files'] as List<Map<String, dynamic>>).add(file);
-    }
-    final entries = grouped.values.toList()
-      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
-    if (entries.isEmpty) return const Center(child: Padding(
-      padding: EdgeInsets.all(24),
-      child: Text('هنوز مالکی ثبت نشده است. هنگام ثبت فایل، نام و شماره مالک را وارد کن تا در این دفتر نمایش داده شود.'),
-    ));
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final owner = entries[index];
-        final ownerFiles = List<Map<String, dynamic>>.from(owner['files'] as List);
-        return Card(
-          margin: const EdgeInsets.only(bottom: 9),
-          child: ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-            title: Text((owner['name'] ?? 'مالک').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text('تماس: ${owner['phone'] ?? '-'} | تعداد فایل: ${ownerFiles.length}'),
-            trailing: IconButton(
-              tooltip: 'ثبت پیگیری برای مالک',
-              icon: const Icon(Icons.add_alert, color: brand),
-              onPressed: () => edit('پیگیری', old: {
-                'subject': 'پیگیری مالک: ${owner['name']}',
-                'type': 'تماس',
-                'person': 'مالک',
-                'personName': owner['name'],
-                'phone': owner['phone'],
-              }),
-            ),
-            onTap: () => showMatches('فایل‌های مالک ${owner['name']}', ownerFiles, true),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget settingsPage() => ListView(padding: const EdgeInsets.all(16), children: [
-    Card(child: ValueListenableBuilder<bool>(
-      valueListenable: darkMode,
-      builder: (_, isDark, __) => SwitchListTile(
-        secondary: Icon(isDark ? Icons.dark_mode : Icons.light_mode, color: brand),
-        title: const Text('حالت تاریک و روشن'),
-        subtitle: Text(isDark ? 'حالت تاریک فعال است' : 'حالت روشن فعال است'),
-        value: isDark,
-        onChanged: (_) => toggleTheme(),
-      ),
-    )),
-    const SizedBox(height: 10),
-    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Row(children: [Icon(Icons.alarm, color: brand), SizedBox(width: 8), Text('تنظیمات ضروری آلارم گوشی', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))]),
-      const SizedBox(height: 10),
-      const Text('برای اینکه یادآورها روی گوشی Realme به‌موقع اجرا شوند:'),
-      const SizedBox(height: 8),
-      const Text('۱. اعلان‌های تاج محل پونک را مجاز کن.'),
-      const Text('۲. اجازه «آلارم و یادآور دقیق» و نمایش تمام‌صفحه را فعال کن.'),
-      const Text('۳. در بخش باتری، محدودیت مصرف برنامه را بردار و اجرای خودکار را مجاز کن.'),
-      const Text('۴. صدای هشدار گوشی را بالا نگه دار؛ صدای آلارم از تنظیم صدای هشدار گوشی پیروی می‌کند.'),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(onPressed: requestFullScreenAlarmPermission, icon: const Icon(Icons.lock_open), label: const Text('فعال‌سازی نمایش تمام‌صفحه آلارم')),
-    ]))),
-    const SizedBox(height: 10),
-    Card(child: ListTile(
-      leading: const Icon(Icons.business, color: brand),
-      title: const Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
-      subtitle: const Text('مشاور تخصصی خرید و فروش منطقه ۲ و ۵'),
-    )),
-    const SizedBox(height: 10),
-    const Card(child: ListTile(
-      leading: Icon(Icons.info_outline, color: brand),
-      title: Text('دستیار هوشمند تاج محل'),
-      subtitle: Text('نسخه خصوصی اندروید | برنامه‌نویس: هاشم اسماعیلی'),
-    )),
-  ]);
-
-  Widget _reportMetric(String title, int value, VoidCallback onTap) => Material(
-    color: brand.withOpacity(.10),
-    borderRadius: BorderRadius.circular(10),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('$title: $value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          const SizedBox(width: 5),
-          const Icon(Icons.open_in_new, size: 13),
-        ]),
-      ),
-    ),
-  );
-
-  Widget metric(String title, int n, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-    Icon(icon, color: brand), const SizedBox(height: 6), Text(n.toString(), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), Text(title),
-  ])));
-
-  Widget records(String kind, List<Map<String, dynamic>> list) {
-    if (list.isEmpty && kind != 'فایل' && kind != 'پیگیری') return Center(child: Text('هنوز موردی ثبت نشده است.'));
-    var ordered = List<Map<String, dynamic>>.from(list);
-    if (kind == 'فایل') {
-      final q = fileSearch.trim().toLowerCase();
-      ordered = ordered.where((r) {
-        final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
-        if (q.isNotEmpty && !hay.contains(q)) return false;
-        if (fileNeighborhood != 'همه محله‌ها' && !(r['address'] ?? '').toString().contains(fileNeighborhood)) return false;
-        if (fileBedrooms != 'همه خواب‌ها' && (r['bedrooms'] ?? '').toString() != fileBedrooms) return false;
-        final area = _areaValue(r['area']);
-        final price = money(r['price']);
-        if (fileMinArea.isNotEmpty && area < _areaValue(fileMinArea)) return false;
-        if (fileMaxArea.isNotEmpty && area > _areaValue(fileMaxArea)) return false;
-        if (fileMinPrice.isNotEmpty && price < money(fileMinPrice)) return false;
-        if (fileMaxPrice.isNotEmpty && price > money(fileMaxPrice)) return false;
-        if (fileFloor.isNotEmpty && (r['floor'] ?? '').toString() != fileFloor) return false;
-        if (fileYear.isNotEmpty && (r['buildingAge'] ?? '').toString() != fileYear) return false;
-        if (fileParking != 'همه' && (r['parking'] ?? '').toString() != fileParking) return false;
-        if (fileElevator != 'همه' && (r['elevator'] ?? '').toString() != fileElevator) return false;
-        if (fileStorage != 'همه' && (r['storage'] ?? '').toString() != fileStorage) return false;
-        if (fileBalcony != 'همه' && (r['balcony'] ?? '').toString() != fileBalcony) return false;
-        if (fileDateFilter != 'همه تاریخ‌ها') {
-          final created = DateTime.tryParse(r['createdAt']?.toString() ?? '');
-          if (created == null) return false;
-          final days = tz.TZDateTime.now(tz.local).difference(tz.TZDateTime.from(created, tz.local)).inDays;
-          if (fileDateFilter == 'امروز' && _tehranDayKey(created) != _tehranDayKey(DateTime.now())) return false;
-          if (fileDateFilter == '۳ روز اخیر' && (days < 0 || days > 2)) return false;
-          if (fileDateFilter == 'یک هفته اخیر' && (days < 0 || days > 6)) return false;
-        }
-        return true;
-      }).toList();
-      if (fileSort == 'ارزان‌ترین') ordered.sort((a,b) => money(a['price']).compareTo(money(b['price'])));
-      else if (fileSort == 'گران‌ترین') ordered.sort((a,b) => money(b['price']).compareTo(money(a['price'])));
-      else if (fileSort == 'بیشترین متراژ') ordered.sort((a,b) => _areaValue(b['area']).compareTo(_areaValue(a['area'])));
-      else ordered.sort((a,b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
-    } else if (kind == 'پیگیری') {
-      ordered = ordered.where((task) => (task['completed'] == true) == showTaskHistory).toList();
-      ordered.sort((a,b) => ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'));
-    }
-    final hasFileHeader = kind == 'فایل';
-    final hasTaskHeader = kind == 'پیگیری';
-    final headerCount = hasFileHeader || hasTaskHeader ? 1 : 0;
-    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + headerCount + (headerCount == 1 && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
-      if (hasFileHeader && i == 0) return Padding(
-        padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: Row(children: [
-          Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
-          const SizedBox(width: 8),
-          IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
-        ]),
-      );
-      if (hasTaskHeader && i == 0) return Padding(
-        padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
-            ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
-          ],
-          selected: <bool>{showTaskHistory},
-          onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
-        ),
-      );
-      final recordIndex = i - headerCount;
-      if (headerCount == 1 && ordered.isEmpty) return Padding(
-        padding: const EdgeInsets.all(24),
-        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
-      );
-      final r = ordered[recordIndex];
-      final originalIndex = list.indexOf(r);
-      final title = kind == 'فایل'
-        ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
-        : kind == 'مشتری' ? (r['name'] ?? 'مشتری').toString() : (r['subject'] ?? 'پیگیری').toString();
-      final paths = List<String>.from(r['media'] ?? []);
-      final photos = kind == 'فایل' ? paths.where((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).toList() : <String>[];
-      final photo = photos.isNotEmpty ? photos.first : null;
-      final details = kind == 'فایل'
-        ? [
-            'قیمت کل: ${r['price'] ?? '-'}',
-            'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد در هر طبقه',
-            'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
-            'آدرس: ${r['address'] ?? '-'}',
-            'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'}',
-            'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'}',
-            'انباری: ${r['storage'] ?? '-'} | بالکن: ${r['balcony'] ?? '-'}',
-            'تاریخ و ساعت ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}',
-            if ((r['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdAtDateTimeLabel(r['updatedAt'])}',
-            'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
-            'دفتر: ${r['office'] ?? 'املاک تاج محل'}',
-          ].join('\n')
-        : kind == 'مشتری'
-          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
-          : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
-      final clientGrade = (r['grade'] ?? 'خاکستری').toString();
-      final address = (r['address'] ?? '').toString();
-      final normalizedAddress = address
-          .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
-          .replaceAll(RegExp(r'[\s‌ـ]+'), '');
-      final cardTint = kind == 'مشتری'
-        ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
-        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFFFF1CF) : normalizedAddress.contains('جنت') ? const Color(0xFFE0F0E4) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
-      return Card(
-        color: cardTint,
-        margin: const EdgeInsets.only(bottom: 9),
-        child: InkWell(onTap: () => openRecordPreview(kind, r, originalIndex), child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (kind == 'پیگیری') Checkbox(
-            value: r['completed'] == true,
-            onChanged: (v) async {
-              setState(() {
-                r['completed'] = v == true;
-                if (v == true) {
-                  r['completedAt'] = DateTime.now().toIso8601String();
-                } else {
-                  r.remove('completedAt');
-                }
-              });
-              if (v == true) {
-                final alarmId = r['alarmId'];
-                if (alarmId is int && alarmId > 0) await notifications.cancel(alarmId);
-              } else {
-                await scheduleTaskAlarm(r);
-              }
-              await persist();
-            },
-          ),
-          if (kind == 'مشتری')
-            CircleAvatar(radius: 34, backgroundColor: r['gender'] == 'خانم' ? const Color(0xFFF6DCE8) : const Color(0xFFD9EAF8), child: Icon(r['gender'] == 'خانم' ? Icons.face_3_rounded : Icons.face_6_rounded, size: 38, color: r['gender'] == 'خانم' ? const Color(0xFFB84F83) : const Color(0xFF3976A8))),
-          if (photo != null)
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(photo), width: 68, height: 68, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 68, height: 68, color: Colors.black12, child: const Icon(Icons.broken_image))))
-          else if (kind == 'فایل')
-            Container(width: 68, height: 68, decoration: BoxDecoration(color: tiffany.withOpacity(.35), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.apartment, color: brand)),
-          if (kind == 'فایل') const SizedBox(width: 10),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-            const SizedBox(height: 5),
-            Text(details, style: const TextStyle(fontSize: 12.5, height: 1.5)),
-            Row(children: [
-              if (kind == 'فایل') TextButton(onPressed: () => showMatches('مشتریان متناسب با این فایل', fileClients(r), false), child: const Text('مشتریان متناسب')),
-              const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
-            ])
-          ]))
-        ]))),
-      );
-    });
   }
 
   Widget matchingPage() {
-    final pairs = <Map<String, dynamic>>[];
+    final grouped = <Map<String, dynamic>>[];
     for (final client in clients) {
-      for (final file in files) {
-        if (_matchesClientBudget(client, file)) {
-          pairs.add({'client': client, 'file': file});
-        }
-      }
+      final matches = clientFiles(client);
+      if (matches.isNotEmpty) grouped.add({'client': client, 'files': matches});
     }
-    pairs.sort((a, b) {
-      final ca = (a['client'] as Map<String, dynamic>)['name']?.toString() ?? '';
-      final cb = (b['client'] as Map<String, dynamic>)['name']?.toString() ?? '';
-      return ca.compareTo(cb);
-    });
-    if (pairs.isEmpty) {
+    if (grouped.isEmpty) {
       return const Center(child: Padding(
         padding: EdgeInsets.all(24),
-        child: Text('هنوز تطبیق واقعی بر اساس بودجه مشتری و قیمت فایل پیدا نشده است.'),
+        child: Text('برای مشتری‌ها در محدوده ۵ میلیارد پایین‌تر یا بالاتر از بودجه، فایلی پیدا نشد.'),
       ));
     }
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-      itemCount: pairs.length,
+      itemCount: grouped.length,
       itemBuilder: (context, index) {
-        final client = pairs[index]['client'] as Map<String, dynamic>;
-        final file = pairs[index]['file'] as Map<String, dynamic>;
+        final client = grouped[index]['client'] as Map<String, dynamic>;
+        final matches = grouped[index]['files'] as List<Map<String, dynamic>>;
         final clientName = (client['name'] ?? 'مشتری').toString();
         final clientPhone = (client['phone'] ?? '').toString();
-        final ownerPhone = (file['ownerPhone'] ?? '').toString();
+        final budget = money(client['budget']);
         return Card(
-          margin: const EdgeInsets.only(bottom: 9),
+          margin: const EdgeInsets.only(bottom: 12),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -1246,7 +741,7 @@ class _MainPageState extends State<MainPage> {
               children: [
                 Row(children: [
                   CircleAvatar(
-                    radius: 17,
+                    radius: 18,
                     backgroundColor: client['grade'] == 'طلایی'
                         ? const Color(0xFFFFE6A3)
                         : client['grade'] == 'قرمز'
@@ -1257,35 +752,54 @@ class _MainPageState extends State<MainPage> {
                     child: const Icon(Icons.person, size: 19),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(clientName,
-                      style: const TextStyle(fontWeight: FontWeight.bold))),
-                  Text((client['grade'] ?? 'خاکستری').toString(),
-                      style: const TextStyle(fontSize: 11)),
+                  Expanded(child: Text(clientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
+                  Text((client['grade'] ?? 'خاکستری').toString(), style: const TextStyle(fontSize: 11)),
                 ]),
                 const SizedBox(height: 7),
-                Text('بودجه: ${client['budget'] ?? '-'} | تماس مشتری: ${clientPhone.isEmpty ? '-' : clientPhone}'),
-                const Divider(height: 15),
-                Text('${file['area'] ?? '-'} متر | ${file['bedrooms'] ?? '-'} خواب | طبقه ${file['floor'] ?? '-'}',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text('قیمت فایل: ${file['price'] ?? '-'} | مالک: ${file['owner'] ?? '-'}'),
-                Text('تماس مالک: ${ownerPhone.isEmpty ? '-' : ownerPhone} | دفتر: ${file['office'] ?? 'املاک تاج محل'}'),
-                const SizedBox(height: 4),
-                const Text('این تطبیق فقط بر اساس قیمت فایل و بودجه مشتری انجام شده است.',
-                    style: TextStyle(fontSize: 11, color: Colors.grey)),
+                Text('بودجه مشتری: ${client['budget'] ?? '-'}'),
+                Text('شماره تماس: ${clientPhone.isEmpty ? '-' : clientPhone}'),
+                const Divider(height: 20),
+                Text('فایل‌های مناسب این مشتری (${matches.length})', style: const TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(child: OutlinedButton.icon(
-                    onPressed: clientPhone.isEmpty ? null : () => _callPhone(clientPhone),
+                ...matches.asMap().entries.map((entry) {
+                  final file = entry.value;
+                  final ownerPhone = (file['ownerPhone'] ?? '').toString();
+                  final difference = clientBudgetDifference(client, file);
+                  final differenceLabel = difference == 0 ? 'بدون اختلاف با بودجه' : 'اختلاف: ${_toman(difference)} تومان';
+                  return Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 9),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(.55),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: entry.key == 0 ? brand : Theme.of(context).dividerColor),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(child: Text('${entry.key + 1}. ${file['area'] ?? '-'} متر | ${file['bedrooms'] ?? '-'} خواب | طبقه ${file['floor'] ?? '-'}',
+                          style: const TextStyle(fontWeight: FontWeight.w600))),
+                        if (entry.key == 0) const Chip(label: Text('نزدیک‌ترین', style: TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                      ]),
+                      Text('قیمت فایل: ${file['price'] ?? '-'}'),
+                      Text(differenceLabel, style: TextStyle(color: entry.key == 0 ? brand : null, fontWeight: FontWeight.w600)),
+                      Text('محله: ${file['address'] ?? '-'} | مالک: ${file['owner'] ?? '-'}'),
+                      Text('شماره مالک: ${ownerPhone.isEmpty ? '-' : ownerPhone} | دفتر: ${file['office'] ?? 'املاک تاج محل'}'),
+                      const SizedBox(height: 5),
+                      Wrap(spacing: 8, children: [
+                        if (ownerPhone.isNotEmpty) TextButton.icon(onPressed: () => _callPhone(ownerPhone), icon: const Icon(Icons.call, size: 16), label: const Text('تماس مالک')),
+                      ]),
+                    ]),
+                  );
+                }),
+                if (clientPhone.isNotEmpty)
+                  Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
+                    onPressed: () => _callPhone(clientPhone),
                     icon: const Icon(Icons.call, size: 17),
                     label: const Text('تماس با مشتری'),
                   )),
-                  const SizedBox(width: 8),
-                  Expanded(child: OutlinedButton.icon(
-                    onPressed: ownerPhone.isEmpty ? null : () => _callPhone(ownerPhone),
-                    icon: const Icon(Icons.call, size: 17),
-                    label: const Text('تماس با مالک'),
-                  )),
-                ]),
+                const Text('معیار تطبیق فقط اختلاف قیمت کل فایل با بودجه مشتری است؛ محله، متراژ و امکانات فیلتر نیستند.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey)),
               ],
             ),
           ),
