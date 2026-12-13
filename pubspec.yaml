@@ -20,6 +20,7 @@ dependencies:
   flutter_local_notifications: ^18.0.1
   timezone: ^0.10.1
   shamsi_date: ^1.1.1
+  flutter_ringtone_player: ^4.0.0+4
 
 dev_dependencies:
   flutter_test:
