@@ -15,7 +15,6 @@ dependencies:
   shared_preferences: ^2.3.2
   speech_to_text: ^7.0.0
   image_picker: ^1.1.2
-  record: ^6.0.0
   path_provider: ^2.1.4
   video_player: ^2.9.2
   flutter_local_notifications: ^18.0.1
