@@ -804,7 +804,7 @@ class _RecordFormState extends State<RecordForm> {
   String voiceTarget = 'features';
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerPhone','notes']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerPhone','notes']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','person','phone','date','time','description'];
@@ -1019,16 +1019,30 @@ class _RecordFormState extends State<RecordForm> {
     }
     if (widget.kind == 'فایل') {
       match('area', r'([0-9]+)\s*متر');
-      match('bedrooms', r'([0-9]+)\s*خواب');
+      final spokenNumbers = <String, String>{
+        'یک':'1','یه':'1','دو':'2','سه':'3','چهار':'4','پنج':'5','شش':'6','شیش':'6',
+        'هفت':'7','هشت':'8','نه':'9','ده':'10','یازده':'11','دوازده':'12','سیزده':'13',
+        'چهارده':'14','پانزده':'15','شانزده':'16','هفده':'17','هجده':'18','هیجده':'18',
+        'نوزده':'19','بیست':'20','سی':'30','چهل':'40'
+      };
+      final bedroomMatch = RegExp(r'([0-9]+|یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده)\s*خواب').firstMatch(text);
+      if (bedroomMatch != null) {
+        final spoken = bedroomMatch.group(1)!;
+        c['bedrooms']?.text = spokenNumbers[spoken] ?? spoken;
+      }
       match('floor', r'طبقه\s*([0-9]+)');
       match('buildingFloors', r'([0-9]+)\s*طبقه(?:\s*ساختمان|\s*کل)?');
       match('unitCount', r'([0-9]+)\s*واحد');
-      match('buildingAge', r'([0-9]+)\s*سال');
-      final ageWord = RegExp(r'(هجده|هیجده|ده|بیست|سی|پانزده|دوازده|هشت|نه|یازده)\s*ساله?').firstMatch(s);
-      const ages = {'هجده':'18','هیجده':'18','ده':'10','بیست':'20','سی':'30','پانزده':'15','دوازده':'12','هشت':'8','نه':'9','یازده':'11'};
-      if ((c['buildingAge']?.text ?? '').isEmpty && ageWord != null) c['buildingAge']?.text = ages[ageWord.group(1)] ?? '';
-      final facade = RegExp(r'(گرانیت|تراورتن|مرمر|آجر)').firstMatch(s);
-      if (facade != null) c['facade']?.text = facade.group(1)!;
+      final ageMatch = RegExp(r'([0-9]+|یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|پانزده|هجده|هیجده|بیست|سی)\s*سال(?:ه)?').firstMatch(text);
+      if (ageMatch != null) {
+        final spoken = ageMatch.group(1)!;
+        c['buildingAge']?.text = spokenNumbers[spoken] ?? spoken;
+      }
+      final facade = RegExp(r'(سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
+      if (facade != null) {
+        final value = facade.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
+        c['facade']?.text = value.contains('مرمر') ? 'مرمر' : value;
+      }
       match('ownerPhone', r'(09[0-9]{9})');
       final price = _amountFromSpeech(text);
       final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
