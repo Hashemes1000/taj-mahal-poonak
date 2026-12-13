@@ -14,12 +14,25 @@ void main() {
   });
 
   group('customer/file budget matching', () {
-    test('matches only when total price is positive and within budget', () {
-      expect(matchesClientBudgetRecords({'budget': '۵ میلیارد'}, {'price': '۴ میلیارد'}), isTrue);
-      expect(matchesClientBudgetRecords({'budget': '۵ میلیارد'}, {'price': '۵ میلیارد'}), isTrue);
-      expect(matchesClientBudgetRecords({'budget': '۵ میلیارد'}, {'price': '۵ میلیارد و ۱۰۰ میلیون'}), isFalse);
+    test('includes files up to 5 billion below and above customer budget', () {
+      final client = {'budget': '۱۰ میلیارد'};
+      expect(matchesClientBudgetRecords(client, {'price': '۵ میلیارد'}), isTrue);
+      expect(matchesClientBudgetRecords(client, {'price': '۱۵ میلیارد'}), isTrue);
+      expect(matchesClientBudgetRecords(client, {'price': '۴ میلیارد و ۹۰۰ میلیون'}), isFalse);
+      expect(matchesClientBudgetRecords(client, {'price': '۱۵ میلیارد و ۱۰۰ میلیون'}), isFalse);
+      expect(matchesClientBudgetRecords(client, {'price': '۱۰ میلیارد'}), isTrue);
       expect(matchesClientBudgetRecords({'budget': '۰'}, {'price': '۱ میلیارد'}), isFalse);
       expect(matchesClientBudgetRecords({'budget': '۱ میلیارد'}, {'price': ''}), isFalse);
+    });
+
+    test('ranks matches by the smallest absolute budget difference', () {
+      final client = {'budget': '۱۰ میلیارد'};
+      final farther = {'price': '۱۴ میلیارد'};
+      final nearer = {'price': '۱۱ میلیارد'};
+      final exact = {'price': '۱۰ میلیارد'};
+      expect(clientBudgetDifference(client, exact), 0);
+      expect(clientBudgetDifference(client, nearer), 1000000000);
+      expect(clientBudgetDifference(client, farther), 4000000000);
     });
   });
 }
