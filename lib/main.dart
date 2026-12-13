@@ -1154,6 +1154,7 @@ class _RecordFormState extends State<RecordForm> {
   String voiceBase = '';
   String voiceTarget = 'features';
   final Set<String> voiceLockedFields = <String>{};
+  final Set<String> voiceTransferredFields = <String>{};
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
@@ -1351,6 +1352,7 @@ class _RecordFormState extends State<RecordForm> {
         : clean;
     controller.text = next;
     voiceLockedFields.add(key);
+    voiceTransferredFields.add(key);
   }
 
   String _digits(String value) {
@@ -1422,6 +1424,7 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String parseVoice(String s) {
+    voiceTransferredFields.clear();
     final text = _digits(s);
     void match(String key, String pattern) {
       final m = RegExp(pattern).firstMatch(text);
@@ -1554,7 +1557,7 @@ class _RecordFormState extends State<RecordForm> {
 
     // Only remove source phrases for fields that were actually populated by
     // voice. Existing/manual values are deliberately left in the transcript.
-    if (voiceLockedFields.contains('phone') || voiceLockedFields.contains('ownerPhone')) {
+    if (voiceTransferredFields.contains('phone') || voiceTransferredFields.contains('ownerPhone')) {
       remove(RegExp(r'09[0-9]{9}'));
     }
     if (widget.kind == 'فایل') {
@@ -1568,33 +1571,33 @@ class _RecordFormState extends State<RecordForm> {
         'buildingAge': n + r'\s*سال(?:ه)?',
       };
       for (final entry in specs.entries) {
-        if (voiceLockedFields.contains(entry.key)) remove(RegExp(entry.value));
+        if (voiceTransferredFields.contains(entry.key)) remove(RegExp(entry.value));
       }
-      if (voiceLockedFields.contains('price') || voiceLockedFields.contains('pricePerMeter')) {
+      if (voiceTransferredFields.contains('price') || voiceTransferredFields.contains('pricePerMeter')) {
         remove(RegExp(r'(?:قیمت|متری|هر متر)?\s*[0-9][0-9,٬]*(?:\s*(?:میلیارد|میلیون|هزار))?\s*(?:تومان)?'));
         remove(RegExp(r'(?:قیمت|متری|هر متر)\s*(?:یک|یه|دو|سه|چهار|پنج|شش|هفت|هشت|نه|ده)\s*(?:میلیارد|میلیون|هزار)'));
       }
-      if (voiceLockedFields.contains('facade')) remove(RegExp(r'سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر'));
-      if (voiceLockedFields.contains('owner')) remove(RegExp(r'(?:مالک|به نام آقای|آقای)\s*[آ-یءئ\u200c ]{2,30}'));
-      if (['parking','elevator','storage','balcony'].any(voiceLockedFields.contains)) {
+      if (voiceTransferredFields.contains('facade')) remove(RegExp(r'سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر'));
+      if (voiceTransferredFields.contains('owner')) remove(RegExp(r'(?:مالک|به نام آقای|آقای)\s*[آ-یءئ\u200c ]{2,30}'));
+      if (['parking','elevator','storage','balcony'].any(voiceTransferredFields.contains)) {
         remove(RegExp(r'فول امکانات|تمام امکانات|پارکینگ(?:\s*(?:دارد|ندارد))?|آسانسور(?:\s*(?:دارد|ندارد))?|انباری(?:\s*(?:دارد|ندارد))?|بالکن(?:\s*(?:دارد|ندارد))?|بدون\s*(?:پارکینگ|آسانسور|انباری|بالکن)|دارای\s*(?:پارکینگ|آسانسور|انباری|بالکن)'));
       }
-      if (voiceLockedFields.contains('renovation')) remove(RegExp(r'بازسازی کامل|فول بازسازی|بازسازی شده|بازسازی'));
-      if (voiceLockedFields.contains('direction')) remove(RegExp(r'جنوبی|شمالی|شرقی|غربی'));
-      if (voiceLockedFields.contains('address')) {
+      if (voiceTransferredFields.contains('renovation')) remove(RegExp(r'بازسازی کامل|فول بازسازی|بازسازی شده|بازسازی'));
+      if (voiceTransferredFields.contains('direction')) remove(RegExp(r'جنوبی|شمالی|شرقی|غربی'));
+      if (voiceTransferredFields.contains('address')) {
         remove(RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*[^،؛.!؟\n]{3,65}'));
         remove(RegExp(r'پونک|جنت‌آباد|جنت آباد|سردار جنگل|همیلا|شهرک نفت|شهرک هما|میرزابابایی|گیشا|اشرفی اصفهانی|بلوار فردوس|بنفشه|کمالی'));
       }
     } else if (widget.kind == 'مشتری') {
-      if (voiceLockedFields.contains('budget')) remove(RegExp(r'(?:بودجه|قیمت|تا سقف)?\s*[0-9][0-9,٬]*(?:\s*(?:میلیارد|میلیون|هزار))?\s*(?:تومان)?'));
-      if (voiceLockedFields.contains('name')) remove(RegExp(r'(?:خانم|آقای|اقای|آقا|مشتری|اسمش|نامش)\s*[آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?'));
-      if (voiceLockedFields.contains('gender')) remove(RegExp(r'خانم|آقای|اقای|آقا'));
-      if (voiceLockedFields.contains('preferredArea')) remove(RegExp(r'پونک|همیلا|جنت‌آباد|جنت آباد|سردار جنگل|شهرک نفت|شهرک هما|گیشا|کمالی|بنفشه|میرزابابایی|اشرفی اصفهانی|بلوار فردوس|شهران'));
-      if (voiceLockedFields.contains('grade')) remove(RegExp(r'طلایی|نزدیک معامله|قرمز|مشتری داغ|داغ|زرد|مشتری گرم|گرم|خاکستری|مشتری سرد|سرد'));
+      if (voiceTransferredFields.contains('budget')) remove(RegExp(r'(?:بودجه|قیمت|تا سقف)?\s*[0-9][0-9,٬]*(?:\s*(?:میلیارد|میلیون|هزار))?\s*(?:تومان)?'));
+      if (voiceTransferredFields.contains('name')) remove(RegExp(r'(?:خانم|آقای|اقای|آقا|مشتری|اسمش|نامش)\s*[آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?'));
+      if (voiceTransferredFields.contains('gender')) remove(RegExp(r'خانم|آقای|اقای|آقا'));
+      if (voiceTransferredFields.contains('preferredArea')) remove(RegExp(r'پونک|همیلا|جنت‌آباد|جنت آباد|سردار جنگل|شهرک نفت|شهرک هما|گیشا|کمالی|بنفشه|میرزابابایی|اشرفی اصفهانی|بلوار فردوس|شهران'));
+      if (voiceTransferredFields.contains('grade')) remove(RegExp(r'طلایی|نزدیک معامله|قرمز|مشتری داغ|داغ|زرد|مشتری گرم|گرم|خاکستری|مشتری سرد|سرد'));
     } else {
-      if (voiceLockedFields.contains('personName')) remove(RegExp(r'(?:آقای|آقا|خانم|برای|با|مالک|مشتری)\s*[آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?'));
-      if (voiceLockedFields.contains('person')) remove(RegExp(r'مالک|مشتری'));
-      if (voiceLockedFields.contains('type')) remove(RegExp(r'بازدید|کارشناسی|مذاکره|تماس|سایر'));
+      if (voiceTransferredFields.contains('personName')) remove(RegExp(r'(?:آقای|آقا|خانم|برای|با|مالک|مشتری)\s*[آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?'));
+      if (voiceTransferredFields.contains('person')) remove(RegExp(r'مالک|مشتری'));
+      if (voiceTransferredFields.contains('type')) remove(RegExp(r'بازدید|کارشناسی|مذاکره|تماس|سایر'));
     }
     return remaining
         .replaceAll(RegExp(r'\s+'), ' ')
