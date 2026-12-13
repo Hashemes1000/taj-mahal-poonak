@@ -28,7 +28,7 @@ jobs:
         run: |
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
-          rm -rf test
+          rm -f test/widget_test.dart
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
@@ -98,8 +98,10 @@ jobs:
           EOF
       - name: Install packages
         run: flutter pub get
+      - name: Run regression tests
+        run: flutter test
       - name: Analyze
-        run: flutter analyze lib --no-fatal-infos --no-fatal-warnings
+        run: flutter analyze lib test --no-fatal-infos --no-fatal-warnings
       - name: Build release APK
         run: |
           cd android
