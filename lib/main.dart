@@ -391,11 +391,26 @@ class _MainPageState extends State<MainPage> {
     }));
   }
 
-  List<Map<String, dynamic>> listFor(String kind) => kind == 'فایل' ? files : kind == 'مشتری' ? clients : tasks;
+  List<Map<String, dynamic>> listFor(String kind) {
+    switch (kind) {
+      case 'فایل': return files;
+      case 'مشتری': return clients;
+      case 'پیگیری': return tasks;
+      default: throw ArgumentError.value(kind, 'kind', 'نوع پرونده نامعتبر است');
+    }
+  }
 
   Future<void> edit(String kind, {Map<String, dynamic>? old, int? index}) async {
+    // Never let an unknown or mismatched form silently fall through into tasks.
+    if (!const ['فایل', 'مشتری', 'پیگیری'].contains(kind)) {
+      throw ArgumentError.value(kind, 'kind', 'نوع فرم نامعتبر است');
+    }
     final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => RecordForm(kind: kind, old: old)));
     if (result == null) return;
+    final savedKind = result['_recordKind'];
+    if (savedKind != null && savedKind != kind) {
+      throw StateError('نوع فرم ذخیره‌شده با بخش مقصد یکسان نیست: $savedKind / $kind');
+    }
     var alarmScheduled = true;
     final list = listFor(kind);
     setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
@@ -1069,9 +1084,12 @@ class _MainPageState extends State<MainPage> {
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
+      final normalizedAddress = address
+          .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+          .replaceAll(RegExp(r'[\s‌ـ]+'), '');
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
-        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(address.contains) ? const Color(0xFFFFF1CF) : address.contains('جنت') ? const Color(0xFFE0F0E4) : (address.contains('نفت') || address.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
+        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFFFF1CF) : normalizedAddress.contains('جنت') ? const Color(0xFFE0F0E4) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
       return Card(
         color: cardTint,
         margin: const EdgeInsets.only(bottom: 9),
@@ -1832,6 +1850,7 @@ class _RecordFormState extends State<RecordForm> {
     }
     if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
     data['media'] = media;
+    data['_recordKind'] = widget.kind;
     data['createdAt'] = widget.old?['createdAt'] ?? DateTime.now().toIso8601String();
     data['updatedAt'] = DateTime.now().toIso8601String();
     if (widget.kind == 'پیگیری') {
