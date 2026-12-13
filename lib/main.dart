@@ -13,6 +13,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
@@ -292,6 +293,20 @@ class _MainPageState extends State<MainPage> {
     } catch (error) {
       debugPrint('Full-screen alarm permission request failed: $error');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن تنظیمات مجوز تمام‌صفحه ممکن نشد.')));
+    }
+  }
+
+  Future<void> _callPhone(String phone) async {
+    final cleaned = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (cleaned.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: cleaned);
+    try {
+      if (!await launchUrl(uri)) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن شماره‌گیر ممکن نشد.')));
+      }
+    } catch (error) {
+      debugPrint('Taj Mahal call action failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('شماره‌گیر گوشی در دسترس نیست.')));
     }
   }
 
@@ -1072,6 +1087,20 @@ class _MainPageState extends State<MainPage> {
                 const SizedBox(height: 4),
                 const Text('این تطبیق فقط بر اساس قیمت فایل و بودجه مشتری انجام شده است.',
                     style: TextStyle(fontSize: 11, color: Colors.grey)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: OutlinedButton.icon(
+                    onPressed: clientPhone.isEmpty ? null : () => _callPhone(clientPhone),
+                    icon: const Icon(Icons.call, size: 17),
+                    label: const Text('تماس با مشتری'),
+                  )),
+                  const SizedBox(width: 8),
+                  Expanded(child: OutlinedButton.icon(
+                    onPressed: ownerPhone.isEmpty ? null : () => _callPhone(ownerPhone),
+                    icon: const Icon(Icons.call, size: 17),
+                    label: const Text('تماس با مالک'),
+                  )),
+                ]),
               ],
             ),
           ),
