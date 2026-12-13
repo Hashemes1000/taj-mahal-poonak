@@ -27,6 +27,14 @@ Future<void> main() async {
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
   await notifications.initialize(settings);
   final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  const channel = AndroidNotificationChannel(
+    'taj_mahal_followups',
+    'یادآورهای تاج محل',
+    description: 'هشدار زمان پیگیری مشتریان و مالکین',
+    importance: Importance.max,
+    playSound: true,
+  );
+  await android?.createNotificationChannel(channel);
   await android?.requestNotificationsPermission();
   await android?.requestExactAlarmsPermission();
   final prefs = await SharedPreferences.getInstance();
@@ -136,9 +144,10 @@ class _MainPageState extends State<MainPage> {
   Future<void> edit(String kind, {Map<String, dynamic>? old, int? index}) async {
     final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => RecordForm(kind: kind, old: old)));
     if (result == null) return;
+    var alarmScheduled = true;
     final list = listFor(kind);
     setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
-    if (kind == 'پیگیری') await scheduleTaskAlarm(result);
+    if (kind == 'پیگیری') alarmScheduled = await scheduleTaskAlarm(result);
     if (kind == 'مشتری' && old != null) {
       const rank = {'خاکستری': 0, 'زرد': 1, 'قرمز': 2, 'طلایی': 3};
       final before = rank[(old['grade'] ?? 'خاکستری').toString()] ?? 0;
@@ -156,31 +165,81 @@ class _MainPageState extends State<MainPage> {
       }
     }
     await persist();
+    if (kind == 'پیگیری' && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(alarmScheduled
+            ? 'پیگیری ذخیره شد و آلارم در گوشی ثبت شد.'
+            : 'پیگیری ذخیره شد، اما آلارم ثبت نشد. مجوز اعلان و آلارم دقیق را بررسی کن.'),
+        duration: const Duration(seconds: 5),
+      ));
+    }
   }
 
-  Future<void> scheduleTaskAlarm(Map<String, dynamic> task) async {
+  Future<bool> scheduleTaskAlarm(Map<String, dynamic> task) async {
     try {
       final date = (task['date'] ?? '').toString().split('-').map(int.parse).toList();
       final time = (task['time'] ?? '').toString().split(':').map(int.parse).toList();
-      if (date.length != 3 || time.length != 2 || task['completed'] == true) return;
-      final when = DateTime(date[0], date[1], date[2], time[0], time[1]);
-      if (!when.isAfter(DateTime.now()) || when.isAfter(DateTime.now().add(const Duration(days: 366)))) return;
-      final seed = (task['createdAt'] ?? task['subject'] ?? '').toString().codeUnits.fold<int>(0, (a, b) => a + b);
+      if (date.length != 3 || time.length != 2 || task['completed'] == true) return false;
+      if (date[0] < 1900 || date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > 31 ||
+          time[0] < 0 || time[0] > 23 || time[1] < 0 || time[1] > 59) {
+        throw FormatException('تاریخ یا ساعت پیگیری معتبر نیست.');
+      }
+      // Interpret the selected clock time in Tehran, independently of device timezone.
+      final when = tz.TZDateTime(tz.local, date[0], date[1], date[2], time[0], time[1]);
+      final now = tz.TZDateTime.now(tz.local);
+      if (!when.isAfter(now) || when.isAfter(now.add(const Duration(days: 366)))) return false;
+
+      final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      if (!(await android?.areNotificationsEnabled() ?? false)) {
+        await android?.requestNotificationsPermission();
+      }
+      if (!(await android?.canScheduleExactNotifications() ?? false)) {
+        await android?.requestExactAlarmsPermission();
+      }
+      if (!(await android?.areNotificationsEnabled() ?? false)) {
+        throw StateError('مجوز اعلان‌ها فعال نیست؛ اعلان‌های تاج محل پونک را در تنظیمات گوشی روشن کن.');
+      }
+      if (!(await android?.canScheduleExactNotifications() ?? false)) {
+        throw StateError('مجوز آلارم دقیق فعال نیست؛ اجازه آلارم و یادآور را برای برنامه روشن کن.');
+      }
+
+      final identity = (task['createdAt'] ?? task['subject'] ?? DateTime.now().microsecondsSinceEpoch).toString();
+      var alarmId = task['alarmId'] is int ? task['alarmId'] as int : 0;
+      if (alarmId <= 0) {
+        var hash = 2166136261;
+        for (final unit in identity.codeUnits) {
+          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
+        }
+        alarmId = hash == 0 ? 1 : hash;
+        task['alarmId'] = alarmId;
+      }
       await notifications.zonedSchedule(
-        seed,
+        alarmId,
         (task['subject'] ?? 'یادآوری پیگیری').toString(),
         (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-        tz.TZDateTime.from(when, tz.local),
+        when,
         const NotificationDetails(android: AndroidNotificationDetails(
           'taj_mahal_followups', 'یادآورهای تاج محل',
           channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
-          importance: Importance.max, priority: Priority.high, playSound: true,
+          importance: Importance.max,
+          priority: Priority.max,
+          playSound: true,
+          enableVibration: true,
+          category: AndroidNotificationCategory.alarm,
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
         payload: 'followup',
       );
-    } catch (_) {}
+      final pending = await notifications.pendingNotificationRequests();
+      if (!pending.any((item) => item.id == alarmId)) {
+        throw StateError('اندروید آلارم را در فهرست یادآورها ثبت نکرد.');
+      }
+      return true;
+    } catch (error) {
+      debugPrint('Taj Mahal alarm scheduling failed: $error');
+      return false;
+    }
   }
 
   Future<void> remove(String kind, int index) async {
