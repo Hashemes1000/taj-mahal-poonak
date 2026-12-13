@@ -367,17 +367,20 @@ class _MainPageState extends State<MainPage> {
     var alarmScheduled = true;
     final list = listFor(kind);
     setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
-    if (kind == 'پیگیری') alarmScheduled = await scheduleTaskAlarm(result);
+    if (kind == 'پیگیری') {
+      final scheduled = await scheduleTaskAlarm(result);
+      alarmScheduled = result['completed'] == true || scheduled;
+    }
     if (kind == 'مشتری' && old != null) {
       const rank = {'خاکستری': 0, 'زرد': 1, 'قرمز': 2, 'طلایی': 3};
       final before = rank[(old['grade'] ?? 'خاکستری').toString()] ?? 0;
       final after = rank[(result['grade'] ?? 'خاکستری').toString()] ?? 0;
       if (after > before) {
         final now = DateTime.now();
-        final date = '${now.year.toString().padLeft(4,'0')}-${now.month.toString().padLeft(2,'0')}-${now.day.toString().padLeft(2,'0')}';
+        final date = _jalaliTodayKey();
         tasks.insert(0, {
           'subject': 'پیگیری مشتری ارتقایافته: ${result['name'] ?? ''}',
-          'person': 'مشتری', 'phone': result['phone'] ?? '',
+          'type': 'تماس', 'person': 'مشتری', 'phone': result['phone'] ?? '',
           'date': date, 'time': '', 'completed': false,
           'description': 'درجه مشتری از ${old['grade'] ?? 'خاکستری'} به ${result['grade']} تغییر کرد؛ تماس و پیگیری انجام شود.',
           'createdAt': now.toIso8601String(),
