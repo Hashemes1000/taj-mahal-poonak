@@ -1,8 +1,6 @@
 name: Build Taj Mahal Poonak iOS
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
