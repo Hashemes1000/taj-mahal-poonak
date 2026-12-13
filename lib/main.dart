@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -756,7 +755,7 @@ class _MainPageState extends State<MainPage> {
       return Card(
         color: cardTint,
         margin: const EdgeInsets.only(bottom: 9),
-        child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: InkWell(onTap: () => openRecordPreview(kind, r, originalIndex), child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (kind == 'پیگیری') Checkbox(
             value: r['completed'] == true,
             onChanged: (v) async {
@@ -787,7 +786,7 @@ class _MainPageState extends State<MainPage> {
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش')), PopupMenuItem(value: 'delete', child: Text('حذف'))])
             ])
           ]))
-        ])),
+        ]))),
       );
     });
   }
@@ -867,6 +866,16 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
+  Future<void> openRecordPreview(String kind, Map<String, dynamic> record, int index) async {
+    final editRequested = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => RecordPreviewPage(kind: kind, record: record)),
+    );
+    if (editRequested == true && mounted) {
+      edit(kind, old: record, index: index);
+    }
+  }
+
   void showMatches(String title, List<Map<String, dynamic>> matches, bool showFile) {
     showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => SafeArea(child: SizedBox(height: MediaQuery.of(context).size.height * .65, child: Column(children: [
       Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
@@ -891,9 +900,7 @@ class _RecordFormState extends State<RecordForm> {
   final List<String> media = [];
   final picker = ImagePicker();
   final speech = stt.SpeechToText();
-  final recorder = AudioRecorder();
   bool listening = false;
-  bool recording = false;
   bool draftFinalized = false;
   Timer? draftTimer;
   String recognized = '';
@@ -974,7 +981,6 @@ class _RecordFormState extends State<RecordForm> {
   void dispose() {
     for (final x in c.values) { x.dispose(); }
     speech.stop();
-    recorder.dispose();
     super.dispose();
   }
 
@@ -1229,24 +1235,6 @@ class _RecordFormState extends State<RecordForm> {
     }
   }
 
-  Future<void> recordVoice() async {
-    if (recording) {
-      final path = await recorder.stop();
-      if (path != null) media.add(await copyToApp(path));
-      if (mounted) setState(() => recording = false);
-      scheduleDraftSave();
-    } else {
-      if (!await recorder.hasPermission()) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('مجوز ضبط صدا داده نشد.')));
-        return;
-      }
-      final root = await getApplicationDocumentsDirectory();
-      final path = root.path + '/voice_' + DateTime.now().microsecondsSinceEpoch.toString() + '.m4a';
-      await recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-      if (mounted) setState(() => recording = true);
-    }
-  }
-
   Future<void> chooseTaskDate() async {
     final today = Jalali.fromDateTime(tz.TZDateTime.now(tz.local));
     final limit = today.addDays(366);
@@ -1409,7 +1397,6 @@ class _RecordFormState extends State<RecordForm> {
           OutlinedButton.icon(onPressed: () => addPhoto(ImageSource.camera), icon: const Icon(Icons.camera_alt), label: const Text('عکس با دوربین')),
           OutlinedButton.icon(onPressed: () => addPhoto(ImageSource.gallery), icon: const Icon(Icons.photo_library), label: const Text('انتخاب چند عکس')),
           OutlinedButton.icon(onPressed: addVideo, icon: const Icon(Icons.video_library), label: const Text('انتخاب ویدئو')),
-          FilledButton.tonalIcon(onPressed: recordVoice, icon: Icon(recording ? Icons.stop : Icons.mic), label: Text(recording ? 'پایان ضبط ویس' : 'ضبط ویس')),
         ]),
         if (media.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -1433,5 +1420,147 @@ class _RecordFormState extends State<RecordForm> {
       FilledButton.icon(onPressed: save, icon: const Icon(Icons.save), label: const Text('ذخیره پرونده')),
     ]),
   ));
+}
+
+
+class RecordPreviewPage extends StatelessWidget {
+  final String kind;
+  final Map<String, dynamic> record;
+  const RecordPreviewPage({super.key, required this.kind, required this.record});
+
+  String _createdDate() {
+    final parsed = DateTime.tryParse((record['createdAt'] ?? '').toString());
+    if (parsed == null) return '-';
+    final tehran = tz.TZDateTime.from(parsed, tz.local);
+    final f = Jalali.fromDateTime(tehran).formatter;
+    return '${f.yyyy}/${f.mm}/${f.dd}';
+  }
+
+  List<String> _details() {
+    if (kind == 'فایل') return [
+      'متراژ: ${record['area'] ?? '-'} متر',
+      'تعداد خواب: ${record['bedrooms'] ?? '-'}',
+      'طبقه واحد: ${record['floor'] ?? '-'}',
+      'تعداد طبقات ساختمان: ${record['buildingFloors'] ?? '-'}',
+      'تعداد واحد در ساختمان: ${record['unitCount'] ?? '-'}',
+      'سن بنا: ${record['buildingAge'] ?? '-'}',
+      'نمای ساختمان: ${record['facade'] ?? '-'}',
+      'قیمت کل: ${record['price'] ?? '-'}',
+      'قیمت هر متر: ${record['pricePerMeter'] ?? '-'}',
+      'آدرس و محله: ${record['address'] ?? '-'}',
+      'پارکینگ: ${record['parking'] ?? '-'} | آسانسور: ${record['elevator'] ?? '-'}',
+      'انباری: ${record['storage'] ?? '-'} | بالکن: ${record['balcony'] ?? '-'}',
+      'امکانات: ${record['features'] ?? '-'}',
+      'مالک: ${record['owner'] ?? '-'}',
+      'شماره مالک: ${record['ownerPhone'] ?? '-'}',
+      'تاریخ ثبت: ${_createdDate()}',
+    ];
+    if (kind == 'مشتری') return [
+      'نام: ${record['name'] ?? '-'}',
+      'جنسیت: ${record['gender'] ?? '-'}',
+      'شماره تماس: ${record['phone'] ?? '-'}',
+      'بودجه: ${record['budget'] ?? '-'}',
+      'محدوده درخواستی: ${record['preferredArea'] ?? '-'}',
+      'درخواست: ${record['request'] ?? '-'}',
+      'درجه مشتری: ${record['grade'] ?? 'خاکستری'}',
+      'توضیحات: ${record['notes'] ?? '-'}',
+      'تاریخ ثبت: ${_createdDate()}',
+    ];
+    return [
+      'عنوان: ${record['subject'] ?? '-'}',
+      'مربوط به: ${record['person'] ?? '-'}',
+      'شماره تماس: ${record['phone'] ?? '-'}',
+      'تاریخ: ${record['date'] ?? '-'}',
+      'ساعت: ${record['time'] ?? '-'}',
+      'وضعیت: ${record['completed'] == true ? 'انجام‌شده' : 'در انتظار'}',
+      'شرح: ${record['description'] ?? '-'}',
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = List<String>.from(record['media'] ?? const []);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(kind == 'فایل' ? 'پیش‌نمایش فایل ملک' : kind == 'مشتری' ? 'پیش‌نمایش مشتری' : 'پیش‌نمایش پیگیری'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.edit),
+            label: const Text('ویرایش'),
+          ),
+        ],
+      ),
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        if (media.isNotEmpty) ...[
+          SizedBox(
+            height: 270,
+            child: PageView.builder(
+              itemCount: media.length,
+              itemBuilder: (_, index) => _PreviewMedia(path: media[index]),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(child: Text('رسانه ${media.length} مورد | برای دیدن مورد بعدی ورق بزن')),
+          const SizedBox(height: 14),
+        ] else if (kind == 'فایل') ...[
+          Container(height: 170, decoration: BoxDecoration(color: tiffany.withOpacity(.25), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.apartment, size: 64, color: brand)),
+          const SizedBox(height: 14),
+        ],
+        Card(child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(kind == 'فایل' ? '${record['area'] ?? '-'} متر | ${record['bedrooms'] ?? '-'} خواب' : kind == 'مشتری' ? (record['name'] ?? 'مشتری').toString() : (record['subject'] ?? 'پیگیری').toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Divider(height: 22),
+            ..._details().map((line) => Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(line, style: const TextStyle(fontSize: 14, height: 1.4)))),
+          ]),
+        )),
+      ]),
+    );
+  }
+}
+
+class _PreviewMedia extends StatefulWidget {
+  final String path;
+  const _PreviewMedia({required this.path});
+  @override
+  State<_PreviewMedia> createState() => _PreviewMediaState();
+}
+
+class _PreviewMediaState extends State<_PreviewMedia> {
+  VideoPlayerController? controller;
+  bool failed = false;
+
+  bool get _isImage => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(widget.path);
+  bool get _isVideo => RegExp(r'\\.(mp4|mov|m4v|3gp|mkv)$', caseSensitive: false).hasMatch(widget.path);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isVideo) {
+      controller = VideoPlayerController.file(File(widget.path));
+      controller!.initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => failed = true); });
+    }
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isImage) return ClipRRect(borderRadius: BorderRadius.circular(12), child: InteractiveViewer(child: Image.file(File(widget.path), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 56)))));
+    if (_isVideo) {
+      if (failed) return const Center(child: Text('پخش این ویدئو ممکن نشد.'));
+      if (controller == null || !controller!.value.isInitialized) return const Center(child: CircularProgressIndicator());
+      return ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(alignment: Alignment.center, children: [
+        AspectRatio(aspectRatio: controller!.value.aspectRatio, child: VideoPlayer(controller!)),
+        IconButton.filled(onPressed: () { setState(() { controller!.value.isPlaying ? controller!.pause() : controller!.play(); }); }, iconSize: 42, icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow)),
+      ]));
+    }
+    return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.insert_drive_file, size: 54), Text('پیوست صوتی یا فایل دیگر')]));
+  }
 }
 
