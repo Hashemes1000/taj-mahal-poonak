@@ -1583,7 +1583,10 @@ class _RecordFormState extends State<RecordForm> {
                 Container(width: 140, height: 100, color: Colors.black12,
                   child: const Icon(Icons.play_circle, size: 42)),
               Text(e.value.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis),
-              IconButton(icon: const Icon(Icons.close), onPressed: () { setState(() => media.removeAt(e.key)); scheduleDraftSave(); }),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(tooltip: 'انتخاب به‌عنوان تصویر اصلی', icon: Icon(e.key == 0 ? Icons.star : Icons.star_border, color: e.key == 0 ? Colors.amber : null), onPressed: () { setState(() { final selected = media.removeAt(e.key); media.insert(0, selected); }); scheduleDraftSave(); }),
+                IconButton(tooltip: 'حذف رسانه', icon: const Icon(Icons.close), onPressed: () { setState(() => media.removeAt(e.key)); scheduleDraftSave(); }),
+              ]),
             ]));
           }).toList()),
         ],
