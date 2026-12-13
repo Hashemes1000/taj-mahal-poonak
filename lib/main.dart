@@ -1607,7 +1607,7 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<String> copyToApp(String path) async {
-
+    final root = await getApplicationDocumentsDirectory();
     final dir = Directory(root.path + '/taj_mahal_media');
     if (!await dir.exists()) await dir.create(recursive: true);
     final src = File(path);
@@ -2039,6 +2039,3 @@ class _PreviewMediaState extends State<_PreviewMedia> {
     );
   }
 }
-), '')
-        .trim();
-  }
