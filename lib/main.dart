@@ -555,6 +555,14 @@ class _MainPageState extends State<MainPage> {
     return '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   }
 
+  String _createdAtJalaliLabel(dynamic raw) {
+    final parsed = DateTime.tryParse((raw ?? '').toString());
+    if (parsed == null) return '-';
+    final tehran = tz.TZDateTime.from(parsed, tz.local);
+    final f = Jalali.fromDateTime(tehran).formatter;
+    return '\${f.yyyy}/\${f.mm}/\${f.dd}';
+  }
+
   String _jalaliTodayKey() {
     final j = Jalali.fromDateTime(tz.TZDateTime.now(tz.local));
     return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
@@ -734,19 +742,20 @@ class _MainPageState extends State<MainPage> {
       final photo = photos.isNotEmpty ? photos.first : null;
       final details = kind == 'فایل'
         ? [
-            'قیمت: ${r['price'] ?? '-'}',
-            'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد',
-            'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
-            'آدرس: ${r['address'] ?? '-'}',
-            'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'} | جهت: ${r['direction'] ?? '-'}',
-            'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'} | انباری: ${r['storage'] ?? '-'}',
-            'امکانات: ${r['features'] ?? '-'}',
-            'توضیحات: ${r['description'] ?? r['notes'] ?? '-'}',
-            'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
+            'قیمت کل: \${r['price'] ?? '-'}',
+            'ساختمان: \${r['buildingFloors'] ?? '-'} طبقه | \${r['unitCount'] ?? '-'} واحد در هر طبقه',
+            'قیمت هر متر: \${r['pricePerMeter'] ?? '-'}',
+            'آدرس: \${r['address'] ?? '-'}',
+            'سن بنا: \${r['buildingAge'] ?? '-'} | نما: \${r['facade'] ?? '-'}',
+            'پارکینگ: \${r['parking'] ?? '-'} | آسانسور: \${r['elevator'] ?? '-'}',
+            'انباری: \${r['storage'] ?? '-'} | بالکن: \${r['balcony'] ?? '-'}',
+            'تاریخ ثبت: \${_createdAtJalaliLabel(r['createdAt'])}',
+            'مالک: \${r['owner'] ?? ''} | تماس: \${r['ownerPhone'] ?? '-'}',
+            'دفتر: \${r['office'] ?? 'املاک تاج محل'}',
           ].join('\n')
         : kind == 'مشتری'
-          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}'].join('\n')
-          : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
+          ? ['درجه: \${r['grade'] ?? 'خاکستری'}', 'بودجه: \${r['budget'] ?? '-'}', 'تماس: \${r['phone'] ?? '-'}'].join('\n')
+          : ['\${r['date'] ?? ''} \${r['time'] ?? ''}', '\${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
       final cardTint = kind == 'مشتری'
@@ -914,7 +923,7 @@ class _RecordFormState extends State<RecordForm> {
       : ['subject','person','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحدهای ساختمان','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','deposit':'توضیحات قیمت',
     'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده','description':'توضیحات اصلی و مهم ملک',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
