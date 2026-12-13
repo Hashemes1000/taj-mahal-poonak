@@ -135,15 +135,15 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
           Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
           if ((widget.data['type'] ?? '').toString().isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('نوع پیگیری: \${widget.data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+            Text('نوع پیگیری: ${widget.data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
           ],
           if ((widget.data['person'] ?? '').toString().isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text('مربوط به: \${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+            Text('مربوط به: ${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
           ],
           if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('شماره تماس: \${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+            Text('شماره تماس: ${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
           ],
           const SizedBox(height: 32),
           SizedBox(width: double.infinity, child: FilledButton.icon(
