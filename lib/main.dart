@@ -384,9 +384,19 @@ class _MainPageState extends State<MainPage> {
     var alarmScheduled = true;
     final list = listFor(kind);
     setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+    String? taskSaveMessage;
     if (kind == 'پیگیری') {
-      final scheduled = await scheduleTaskAlarm(result);
-      alarmScheduled = result['completed'] == true || scheduled;
+      final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
+          (result['time'] ?? '').toString().isNotEmpty;
+      if (result['completed'] == true || !hasDateAndTime) {
+        alarmScheduled = true;
+        taskSaveMessage = 'پیگیری ذخیره شد؛ برای یادآوری، تاریخ و ساعت را هم مشخص کن.';
+      } else {
+        alarmScheduled = await scheduleTaskAlarm(result);
+        taskSaveMessage = alarmScheduled
+            ? 'پیگیری ذخیره شد و آلارم در گوشی ثبت شد.'
+            : 'پیگیری ذخیره شد، اما آلارم ثبت نشد. مجوز اعلان و آلارم دقیق را بررسی کن.';
+      }
     }
     if (kind == 'مشتری' && old != null) {
       const rank = {'خاکستری': 0, 'زرد': 1, 'قرمز': 2, 'طلایی': 3};
@@ -405,11 +415,9 @@ class _MainPageState extends State<MainPage> {
       }
     }
     await persist();
-    if (kind == 'پیگیری' && mounted) {
+    if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(alarmScheduled
-            ? 'پیگیری ذخیره شد و آلارم در گوشی ثبت شد.'
-            : 'پیگیری ذخیره شد، اما آلارم ثبت نشد. مجوز اعلان و آلارم دقیق را بررسی کن.'),
+        content: Text(taskSaveMessage),
         duration: const Duration(seconds: 5),
       ));
     }
