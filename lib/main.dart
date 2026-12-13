@@ -260,8 +260,20 @@ class _MainPageState extends State<MainPage> {
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
-      } catch (_) {}
+      } catch (error) {
+        debugPrint('Taj Mahal data loading failed: $error');
+      }
     }
+    // Restore every future, unfinished reminder after app restart or device reboot.
+    var remindersChanged = false;
+    for (final task in tasks) {
+      if (task['completed'] == true) continue;
+      if ((task['date'] ?? '').toString().isEmpty || (task['time'] ?? '').toString().isEmpty) continue;
+      final wasMissingId = !(task['alarmId'] is int) || (task['alarmId'] as int) <= 0;
+      final restored = await scheduleTaskAlarm(task);
+      if (restored && wasMissingId) remindersChanged = true;
+    }
+    if (remindersChanged) await persist();
     if (mounted) setState(() => busy = false);
   }
 
@@ -307,10 +319,29 @@ class _MainPageState extends State<MainPage> {
   }
 
   Future<bool> scheduleTaskAlarm(Map<String, dynamic> task) async {
+    var alarmId = task['alarmId'] is int ? task['alarmId'] as int : 0;
     try {
-      final date = (task['date'] ?? '').toString().split('-').map(int.parse).toList();
-      final time = (task['time'] ?? '').toString().split(':').map(int.parse).toList();
-      if (date.length != 3 || time.length != 2 || task['completed'] == true) return false;
+      // Keep a stable notification ID so editing replaces the old reminder.
+      if (alarmId <= 0) {
+        final identity = (task['createdAt'] ?? task['subject'] ?? DateTime.now().microsecondsSinceEpoch).toString();
+        var hash = 2166136261;
+        for (final unit in identity.codeUnits) {
+          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
+        }
+        alarmId = hash == 0 ? 1 : hash;
+        task['alarmId'] = alarmId;
+      }
+      // Cancel any previous alarm first; otherwise clearing its date/time leaves a stale alert.
+      await notifications.cancel(alarmId);
+      if (task['completed'] == true) return false;
+
+      final dateParts = (task['date'] ?? '').toString().split('-');
+      final timeParts = (task['time'] ?? '').toString().split(':');
+      if (dateParts.length != 3 || timeParts.length != 2) {
+        throw FormatException('برای ثبت آلارم، تاریخ و ساعت کامل لازم است.');
+      }
+      final date = dateParts.map((part) => int.parse(part)).toList();
+      final time = timeParts.map((part) => int.parse(part)).toList();
       if (date[0] < 1900 || date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > 31 ||
           time[0] < 0 || time[0] > 23 || time[1] < 0 || time[1] > 59) {
         throw FormatException('تاریخ یا ساعت پیگیری معتبر نیست.');
@@ -318,7 +349,9 @@ class _MainPageState extends State<MainPage> {
       // Interpret the selected clock time in Tehran, independently of device timezone.
       final when = tz.TZDateTime(tz.local, date[0], date[1], date[2], time[0], time[1]);
       final now = tz.TZDateTime.now(tz.local);
-      if (!when.isAfter(now) || when.isAfter(now.add(const Duration(days: 366)))) return false;
+      if (!when.isAfter(now) || when.isAfter(now.add(const Duration(days: 366)))) {
+        throw StateError('زمان آلارم باید در آینده و حداکثر تا یک سال بعد باشد.');
+      }
 
       final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       if (!(await android?.areNotificationsEnabled() ?? false)) {
@@ -334,16 +367,6 @@ class _MainPageState extends State<MainPage> {
         throw StateError('مجوز آلارم دقیق فعال نیست؛ اجازه آلارم و یادآور را برای برنامه روشن کن.');
       }
 
-      final identity = (task['createdAt'] ?? task['subject'] ?? DateTime.now().microsecondsSinceEpoch).toString();
-      var alarmId = task['alarmId'] is int ? task['alarmId'] as int : 0;
-      if (alarmId <= 0) {
-        var hash = 2166136261;
-        for (final unit in identity.codeUnits) {
-          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
-        }
-        alarmId = hash == 0 ? 1 : hash;
-        task['alarmId'] = alarmId;
-      }
       await notifications.zonedSchedule(
         alarmId,
         (task['subject'] ?? 'یادآوری پیگیری').toString(),
@@ -1185,6 +1208,10 @@ class _RecordFormState extends State<RecordForm> {
     data['media'] = media;
     data['createdAt'] = widget.old?['createdAt'] ?? DateTime.now().toIso8601String();
     data['updatedAt'] = DateTime.now().toIso8601String();
+    if (widget.kind == 'پیگیری') {
+      data['completed'] = widget.old?['completed'] == true;
+      if (widget.old?['alarmId'] is int) data['alarmId'] = widget.old?['alarmId'];
+    }
     final p = await SharedPreferences.getInstance();
     await p.remove(draftKey);
     if (mounted) Navigator.pop(context, data);
