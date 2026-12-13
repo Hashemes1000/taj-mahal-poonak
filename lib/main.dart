@@ -1531,7 +1531,105 @@ class _PreviewMediaState extends State<_PreviewMedia> {
   VideoPlayerController? controller;
   bool failed = false;
 
-  bool get _isImage => RegExp(r'\\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(widget.path);
+  bool get _isImage => RegExp(r'\.(jpg|jpeg|png|webp|heic).hasMatch(widget.path);
+  bool get _isVideo => RegExp(r'\.(mp4|mov|m4v|3gp|mkv).hasMatch(widget.path);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isVideo) {
+      controller = VideoPlayerController.file(File(widget.path));
+      controller!.initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => failed = true); });
+    }
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isImage) return ClipRRect(borderRadius: BorderRadius.circular(12), child: InteractiveViewer(child: Image.file(File(widget.path), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 56)))));
+    if (_isVideo) {
+      if (failed) return const Center(child: Text('پخش این ویدئو ممکن نشد.'));
+      if (controller == null || !controller!.value.isInitialized) return const Center(child: CircularProgressIndicator());
+      return ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(alignment: Alignment.center, children: [
+        AspectRatio(aspectRatio: controller!.value.aspectRatio, child: VideoPlayer(controller!)),
+        IconButton.filled(onPressed: () { setState(() { controller!.value.isPlaying ? controller!.pause() : controller!.play(); }); }, iconSize: 42, icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow)),
+      ]));
+    }
+    return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.insert_drive_file, size: 54), Text('پیوست صوتی یا فایل دیگر')]));
+  }
+}
+
+, caseSensitive: false).hasMatch(widget.path);
+  bool get _isVideo => RegExp(r'\\.(mp4|mov|m4v|3gp|mkv)$', caseSensitive: false).hasMatch(widget.path);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isVideo) {
+      controller = VideoPlayerController.file(File(widget.path));
+      controller!.initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => failed = true); });
+    }
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isImage) return ClipRRect(borderRadius: BorderRadius.circular(12), child: InteractiveViewer(child: Image.file(File(widget.path), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 56)))));
+    if (_isVideo) {
+      if (failed) return const Center(child: Text('پخش این ویدئو ممکن نشد.'));
+      if (controller == null || !controller!.value.isInitialized) return const Center(child: CircularProgressIndicator());
+      return ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(alignment: Alignment.center, children: [
+        AspectRatio(aspectRatio: controller!.value.aspectRatio, child: VideoPlayer(controller!)),
+        IconButton.filled(onPressed: () { setState(() { controller!.value.isPlaying ? controller!.pause() : controller!.play(); }); }, iconSize: 42, icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow)),
+      ]));
+    }
+    return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.insert_drive_file, size: 54), Text('پیوست صوتی یا فایل دیگر')]));
+  }
+}
+
+, caseSensitive: false).hasMatch(widget.path);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isVideo) {
+      controller = VideoPlayerController.file(File(widget.path));
+      controller!.initialize().then((_) { if (mounted) setState(() {}); }).catchError((_) { if (mounted) setState(() => failed = true); });
+    }
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isImage) return ClipRRect(borderRadius: BorderRadius.circular(12), child: InteractiveViewer(child: Image.file(File(widget.path), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 56)))));
+    if (_isVideo) {
+      if (failed) return const Center(child: Text('پخش این ویدئو ممکن نشد.'));
+      if (controller == null || !controller!.value.isInitialized) return const Center(child: CircularProgressIndicator());
+      return ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(alignment: Alignment.center, children: [
+        AspectRatio(aspectRatio: controller!.value.aspectRatio, child: VideoPlayer(controller!)),
+        IconButton.filled(onPressed: () { setState(() { controller!.value.isPlaying ? controller!.pause() : controller!.play(); }); }, iconSize: 42, icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow)),
+      ]));
+    }
+    return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.insert_drive_file, size: 54), Text('پیوست صوتی یا فایل دیگر')]));
+  }
+}
+
+, caseSensitive: false).hasMatch(widget.path);
   bool get _isVideo => RegExp(r'\\.(mp4|mov|m4v|3gp|mkv)$', caseSensitive: false).hasMatch(widget.path);
 
   @override
