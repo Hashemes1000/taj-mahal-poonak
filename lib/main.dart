@@ -403,14 +403,14 @@ class _MainPageState extends State<MainPage> {
     if (kind == 'پیگیری') {
       final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
           (result['time'] ?? '').toString().isNotEmpty;
+      // Always reconcile the notification: completed or unscheduled tasks
+      // must cancel any reminder that was previously attached to this record.
+      alarmScheduled = await scheduleTaskAlarm(result);
       if (result['completed'] == true) {
-        alarmScheduled = true;
-        taskSaveMessage = 'پیگیری ذخیره شد و در سوابق انجام‌شده باقی ماند.';
+        taskSaveMessage = 'پیگیری ذخیره شد و یادآور قبلی آن لغو شد.';
       } else if (!hasDateAndTime) {
-        alarmScheduled = true;
-        taskSaveMessage = 'پیگیری ذخیره شد؛ برای یادآوری، تاریخ و ساعت را هم مشخص کن.';
+        taskSaveMessage = 'پیگیری ذخیره شد؛ یادآوری فقط با تعیین تاریخ و ساعت فعال می‌شود.';
       } else {
-        alarmScheduled = await scheduleTaskAlarm(result);
         taskSaveMessage = alarmScheduled
             ? 'پیگیری ذخیره شد و آلارم در گوشی ثبت شد.'
             : 'پیگیری ذخیره شد، اما آلارم ثبت نشد. مجوز اعلان و آلارم دقیق را بررسی کن.';
@@ -458,8 +458,12 @@ class _MainPageState extends State<MainPage> {
       await notifications.cancel(alarmId);
       if (task['completed'] == true) return false;
 
-      final dateParts = (task['date'] ?? '').toString().split('-');
-      final timeParts = (task['time'] ?? '').toString().split(':');
+      final rawDate = (task['date'] ?? '').toString().trim();
+      final rawTime = (task['time'] ?? '').toString().trim();
+      // An intentionally unscheduled task has no active alarm.
+      if (rawDate.isEmpty || rawTime.isEmpty) return false;
+      final dateParts = rawDate.split('-');
+      final timeParts = rawTime.split(':');
       if (dateParts.length != 3 || timeParts.length != 2) {
         throw FormatException('برای ثبت آلارم، تاریخ و ساعت کامل لازم است.');
       }
@@ -1654,7 +1658,7 @@ class _RecordFormState extends State<RecordForm> {
     canPop: true,
     onPopInvokedWithResult: (didPop, result) { if (didPop) _saveDraft(); },
     child: Scaffold(
-    appBar: AppBar(title: Text(widget.old?['createdAt'] == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
+    appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
