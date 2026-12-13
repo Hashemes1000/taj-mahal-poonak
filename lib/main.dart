@@ -1599,8 +1599,12 @@ class _RecordFormState extends State<RecordForm> {
     return remaining
         .replaceAll(RegExp(r'\s+'), ' ')
         .replaceAll(RegExp(r'\s*[،؛]\s*([،؛]\s*)+'), '، ')
-        .replaceAll(RegExp(r'^[\s،؛.!؟]+|[\s،؛.!؟]+
-    final root = await getApplicationDocumentsDirectory();
+        .replaceAll(RegExp(r'^[\s،؛.!؟]+|[\s،؛.!؟]+$'), '')
+        .trim();
+  }
+
+  Future<String> copyToApp(String path) async {
+
     final dir = Directory(root.path + '/taj_mahal_media');
     if (!await dir.exists()) await dir.create(recursive: true);
     final src = File(path);
