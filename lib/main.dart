@@ -141,6 +141,10 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             const SizedBox(height: 8),
             Text('مربوط به: ${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
           ],
+          if ((widget.data['personType'] ?? '').toString().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('مخاطب: ${widget.data['personType']}', style: const TextStyle(color: Colors.white70, fontSize: 14)),
+          ],
           if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
             const SizedBox(height: 10),
             Text('شماره تماس: ${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
