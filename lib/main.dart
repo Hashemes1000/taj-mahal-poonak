@@ -1151,7 +1151,7 @@ class _RecordFormState extends State<RecordForm> {
   String voiceTarget = 'features';
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','description','owner','ownerPhone','notes']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','type','person','personName','phone','date','time','description'];
@@ -1442,7 +1442,10 @@ class _RecordFormState extends State<RecordForm> {
       }
       _recalculatePricePerMeter();
       final highlights = _voiceHighlights(s);
-      if (highlights.isNotEmpty) c['description']?.text = highlights;
+      if (highlights.isNotEmpty) {
+        final current = c['features']?.text.trim() ?? '';
+        if (current.isEmpty) c['features']?.text = highlights;
+      }
     } else if (widget.kind == 'مشتری') {
       match('phone', r'(09[0-9]{9})');
       final budget = _amountFromSpeech(text);
