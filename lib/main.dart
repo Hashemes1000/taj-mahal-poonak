@@ -344,6 +344,13 @@ class _MainPageState extends State<MainPage> {
           playSound: true,
           enableVibration: true,
           category: AndroidNotificationCategory.alarm,
+          fullScreenIntent: true,
+          ongoing: true,
+          autoCancel: false,
+          actions: <AndroidNotificationAction>[
+            AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
+            AndroidNotificationAction('snooze_10', '۱۰ دقیقه تعویق', showsUserInterface: true),
+          ],
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
