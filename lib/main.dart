@@ -1175,7 +1175,9 @@ class _RecordFormState extends State<RecordForm> {
       _recalculatePricePerMeter();
     }
     media.addAll(List<String>.from(widget.old?['media'] ?? []));
-    if (widget.old == null) restoreDraft();
+    if (widget.old == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => offerDraftRestore());
+    }
   }
 
   String get draftKey => 'taj_draft_${widget.kind}_${widget.old?['createdAt'] ?? 'new'}';
@@ -1189,6 +1191,44 @@ class _RecordFormState extends State<RecordForm> {
     if (target == null) return;
     final calculated = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
     if (target.text != calculated) target.text = calculated;
+  }
+
+  Future<void> offerDraftRestore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(draftKey);
+    if (raw == null || raw.isEmpty || !mounted) return;
+    var hasContent = false;
+    try {
+      final draft = jsonDecode(raw) as Map<String, dynamic>;
+      hasContent = keys.any((key) => (draft[key] ?? '').toString().trim().isNotEmpty) ||
+          (draft['media'] is List && (draft['media'] as List).isNotEmpty);
+    } catch (error) {
+      debugPrint('Taj Mahal draft validation failed: $error');
+      await prefs.remove(draftKey);
+      return;
+    }
+    if (!hasContent) {
+      await prefs.remove(draftKey);
+      return;
+    }
+    final resume = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('پیش‌نویس قبلی پیدا شد'),
+        content: const Text('می‌خواهی اطلاعات ثبت‌نشده قبلی را ادامه بدهی یا فرم کاملاً خالی باز شود؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('فرم خالی')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ادامه پیش‌نویس')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (resume == true) {
+      await restoreDraft();
+    } else {
+      await prefs.remove(draftKey);
+    }
   }
 
   Future<void> restoreDraft() async {
