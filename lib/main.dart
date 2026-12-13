@@ -19,13 +19,119 @@ const dataKey = 'taj_mahal_poonak_v1';
 final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
 final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+Future<void> notificationResponseHandler(NotificationResponse response) async {
+  final payload = response.payload ?? '';
+  Map<String, dynamic> data = {};
+  try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
+  if (response.actionId == 'stop_alarm') {
+    await notifications.cancel(response.id);
+    return;
+  }
+  if (response.actionId == 'snooze_10') {
+    final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
+    await notifications.zonedSchedule(
+      response.id,
+      (data['subject'] ?? 'یادآوری پیگیری').toString(),
+      (data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
+      when,
+      const NotificationDetails(android: AndroidNotificationDetails(
+        'taj_mahal_followups', 'یادآورهای تاج محل',
+        channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
+        importance: Importance.max, priority: Priority.max, playSound: true,
+        enableVibration: true, category: AndroidNotificationCategory.alarm,
+        fullScreenIntent: true, ongoing: true, autoCancel: false,
+        actions: <AndroidNotificationAction>[
+          AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
+          AndroidNotificationAction('snooze_10', '۱۰ دقیقه تعویق', showsUserInterface: true),
+        ],
+      )),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      payload: payload,
+    );
+    return;
+  }
+  if (payload.isNotEmpty) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      appNavigatorKey.currentState?.push(MaterialPageRoute(
+        builder: (_) => AlarmLandingPage(notificationId: response.id, data: data),
+      ));
+    });
+  }
+}
+
+class AlarmLandingPage extends StatelessWidget {
+  final int notificationId;
+  final Map<String, dynamic> data;
+  const AlarmLandingPage({super.key, required this.notificationId, required this.data});
+
+  Future<void> _snooze(BuildContext context) async {
+    final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
+    final payload = jsonEncode(data);
+    await notifications.zonedSchedule(
+      notificationId,
+      (data['subject'] ?? 'یادآوری پیگیری').toString(),
+      (data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
+      when,
+      const NotificationDetails(android: AndroidNotificationDetails(
+        'taj_mahal_followups', 'یادآورهای تاج محل',
+        channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
+        importance: Importance.max, priority: Priority.max, playSound: true,
+        enableVibration: true, category: AndroidNotificationCategory.alarm,
+        fullScreenIntent: true, ongoing: true, autoCancel: false,
+        actions: <AndroidNotificationAction>[
+          AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
+          AndroidNotificationAction('snooze_10', '۱۰ دقیقه تعویق', showsUserInterface: true),
+        ],
+      )),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      payload: payload,
+    );
+    if (context.mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFF263B34),
+    body: SafeArea(child: Center(child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
+        const SizedBox(height: 22),
+        const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+        const SizedBox(height: 18),
+        Text((data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        Text((data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
+        if ((data['phone'] ?? '').toString().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text('شماره تماس: ${data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+        ],
+        const SizedBox(height: 32),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: () async { await notifications.cancel(notificationId); if (context.mounted) Navigator.pop(context); },
+          icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
+        )),
+        const SizedBox(height: 10),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          onPressed: () => _snooze(context),
+          icon: const Icon(Icons.snooze), label: const Text('تعویق ۱۰ دقیقه‌ای'),
+          style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+        )),
+      ]),
+    ))),
+  );
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-  await notifications.initialize(settings);
+  await notifications.initialize(settings, onDidReceiveNotificationResponse: notificationResponseHandler);
   final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   const channel = AndroidNotificationChannel(
     'taj_mahal_followups',
@@ -70,6 +176,7 @@ class TajMahalApp extends StatelessWidget {
         cardTheme: CardThemeData(color: const Color(0xFF43564F), elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFF60776C)))),
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
       ),
+      navigatorKey: appNavigatorKey,
       home: const MainPage(),
     ),
   );
@@ -110,6 +217,17 @@ class _MainPageState extends State<MainPage> {
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> clients = [];
   List<Map<String, dynamic>> tasks = [];
+  String fileSearch = '';
+  String fileNeighborhood = 'همه محله‌ها';
+  String fileBedrooms = 'همه خواب‌ها';
+  String fileDateFilter = 'همه تاریخ‌ها';
+  String fileSort = 'جدیدترین';
+  String fileMinArea = '';
+  String fileMaxArea = '';
+  String fileMinPrice = '';
+  String fileMaxPrice = '';
+  String fileFloor = '';
+  String fileYear = '';
 
   Future<void> toggleTheme() async {
     darkMode.value = !darkMode.value;
@@ -229,7 +347,12 @@ class _MainPageState extends State<MainPage> {
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-        payload: 'followup',
+        payload: jsonEncode({
+          'subject': (task['subject'] ?? 'یادآوری پیگیری').toString(),
+          'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
+          'phone': (task['phone'] ?? '').toString(),
+          'person': (task['person'] ?? '').toString(),
+        }),
       );
       final pending = await notifications.pendingNotificationRequests();
       if (!pending.any((item) => item.id == alarmId)) {
@@ -320,6 +443,59 @@ class _MainPageState extends State<MainPage> {
     });
   }
 
+  String _tehranDayKey(DateTime value) {
+    final d = tz.TZDateTime.from(value, tz.local);
+    return '${d.year.toString().padLeft(4,'0')}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  }
+
+  bool _createdToday(Map<String, dynamic> item) {
+    final raw = item['createdAt']?.toString() ?? '';
+    final parsed = DateTime.tryParse(raw);
+    return parsed != null && _tehranDayKey(parsed) == _tehranDayKey(DateTime.now());
+  }
+
+  double _areaValue(dynamic value) =>
+      double.tryParse((value ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+
+  Future<void> _showFileFilters() async {
+    final minArea = TextEditingController(text: fileMinArea);
+    final maxArea = TextEditingController(text: fileMaxArea);
+    final minPrice = TextEditingController(text: fileMinPrice);
+    final maxPrice = TextEditingController(text: fileMaxPrice);
+    final floor = TextEditingController(text: fileFloor);
+    final year = TextEditingController(text: fileYear);
+    var neighborhood = fileNeighborhood;
+    var bedrooms = fileBedrooms;
+    var dateFilter = fileDateFilter;
+    var sort = fileSort;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (context, refresh) => AlertDialog(
+        title: const Text('فیلتر فایل‌ها'),
+        content: SizedBox(width: 440, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          DropdownButtonFormField<String>(value: neighborhood, decoration: const InputDecoration(labelText: 'محله'), items: const ['همه محله‌ها','پونک','همیلا','شهرک هما','جنت‌آباد','شهرک نفت','چهاردیواری','سردار جنگل','گیشا'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => neighborhood = v ?? 'همه محله‌ها')),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: bedrooms, decoration: const InputDecoration(labelText: 'تعداد خواب'), items: const ['همه خواب‌ها','۱','۲','۳','۴'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => bedrooms = v ?? 'همه خواب‌ها')),
+          const SizedBox(height: 8),
+          Row(children: [Expanded(child: TextField(controller: minArea, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداقل متراژ'))), const SizedBox(width: 8), Expanded(child: TextField(controller: maxArea, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداکثر متراژ')))]),
+          const SizedBox(height: 8),
+          Row(children: [Expanded(child: TextField(controller: minPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداقل قیمت'))), const SizedBox(width: 8), Expanded(child: TextField(controller: maxPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'حداکثر قیمت')))]),
+          const SizedBox(height: 8),
+          Row(children: [Expanded(child: TextField(controller: floor, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'طبقه'))), const SizedBox(width: 8), Expanded(child: TextField(controller: year, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سن بنا')))]),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: dateFilter, decoration: const InputDecoration(labelText: 'تاریخ ثبت'), items: const ['همه تاریخ‌ها','امروز','۳ روز اخیر','یک هفته اخیر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => dateFilter = v ?? 'همه تاریخ‌ها')),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(value: sort, decoration: const InputDecoration(labelText: 'مرتب‌سازی'), items: const ['جدیدترین','ارزان‌ترین','گران‌ترین','بیشترین متراژ'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(), onChanged: (v) => refresh(() => sort = v ?? 'جدیدترین')),
+        ]))),
+        actions: [
+          TextButton(onPressed: () { minArea.clear(); maxArea.clear(); minPrice.clear(); maxPrice.clear(); floor.clear(); year.clear(); refresh(() { neighborhood='همه محله‌ها'; bedrooms='همه خواب‌ها'; dateFilter='همه تاریخ‌ها'; sort='جدیدترین'; }); }, child: const Text('پاک‌کردن فیلترها')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
+          FilledButton(onPressed: () { setState(() { fileNeighborhood=neighborhood; fileBedrooms=bedrooms; fileDateFilter=dateFilter; fileSort=sort; fileMinArea=minArea.text; fileMaxArea=maxArea.text; fileMinPrice=minPrice.text; fileMaxPrice=maxPrice.text; fileFloor=floor.text; fileYear=year.text; }); Navigator.pop(dialogContext); }, child: const Text('اعمال فیلتر')),
+        ],
+      ),
+    ));
+    minArea.dispose(); maxArea.dispose(); minPrice.dispose(); maxPrice.dispose(); floor.dispose(); year.dispose();
+  }
+
   Widget dashboard() => ListView(padding: const EdgeInsets.all(16), children: [
     Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: tiffany, borderRadius: BorderRadius.circular(18)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('دستیار هوشمند تاج محل', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
@@ -333,9 +509,27 @@ class _MainPageState extends State<MainPage> {
       Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
       Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
     ]),
+    const SizedBox(height: 14),
+    Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('گزارش عملکرد امروز', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        _reportMetric('فایل ثبت‌شده', files.where(_createdToday).length),
+        _reportMetric('مشتری ثبت‌شده', clients.where(_createdToday).length),
+        _reportMetric('کار ثبت‌شده', tasks.where(_createdToday).length),
+        _reportMetric('کار انجام‌شده', tasks.where((t) => t['completed'] == true && (t['date'] ?? '') == _tehranDayKey(DateTime.now())).length),
+        _reportMetric('کار باقی‌مانده', tasks.where((t) => t['completed'] != true && (t['date'] ?? '') == _tehranDayKey(DateTime.now())).length),
+      ]),
+    ]))),
     const SizedBox(height: 18),
     Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 4))),
   ]);
+
+  Widget _reportMetric(String title, int value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(color: brand.withOpacity(.10), borderRadius: BorderRadius.circular(10)),
+    child: Text('$title: $value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+  );
 
   Widget metric(String title, int n, IconData icon) => Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(children: [
     Icon(icon, color: brand), const SizedBox(height: 6), Text(n.toString(), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)), Text(title),
@@ -343,9 +537,52 @@ class _MainPageState extends State<MainPage> {
 
   Widget records(String kind, List<Map<String, dynamic>> list) {
     if (list.isEmpty) return Center(child: Text('هنوز موردی ثبت نشده است.'));
-    final ordered = kind == 'پیگیری' ? (List<Map<String, dynamic>>.from(list)..sort((a,b) { final ac = a['completed'] == true ? 1 : 0; final bc = b['completed'] == true ? 1 : 0; if (ac != bc) return ac.compareTo(bc); return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'); })) : list;
-    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length, itemBuilder: (context, i) {
-      final r = ordered[i];
+    var ordered = List<Map<String, dynamic>>.from(list);
+    if (kind == 'فایل') {
+      final q = fileSearch.trim().toLowerCase();
+      ordered = ordered.where((r) {
+        final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
+        if (q.isNotEmpty && !hay.contains(q)) return false;
+        if (fileNeighborhood != 'همه محله‌ها' && !(r['address'] ?? '').toString().contains(fileNeighborhood)) return false;
+        if (fileBedrooms != 'همه خواب‌ها' && (r['bedrooms'] ?? '').toString() != fileBedrooms) return false;
+        final area = _areaValue(r['area']);
+        final price = money(r['price']);
+        if (fileMinArea.isNotEmpty && area < _areaValue(fileMinArea)) return false;
+        if (fileMaxArea.isNotEmpty && area > _areaValue(fileMaxArea)) return false;
+        if (fileMinPrice.isNotEmpty && price < money(fileMinPrice)) return false;
+        if (fileMaxPrice.isNotEmpty && price > money(fileMaxPrice)) return false;
+        if (fileFloor.isNotEmpty && (r['floor'] ?? '').toString() != fileFloor) return false;
+        if (fileYear.isNotEmpty && (r['buildingAge'] ?? '').toString() != fileYear) return false;
+        if (fileDateFilter != 'همه تاریخ‌ها') {
+          final created = DateTime.tryParse(r['createdAt']?.toString() ?? '');
+          if (created == null) return false;
+          final days = tz.TZDateTime.now(tz.local).difference(tz.TZDateTime.from(created, tz.local)).inDays;
+          if (fileDateFilter == 'امروز' && _tehranDayKey(created) != _tehranDayKey(DateTime.now())) return false;
+          if (fileDateFilter == '۳ روز اخیر' && (days < 0 || days > 2)) return false;
+          if (fileDateFilter == 'یک هفته اخیر' && (days < 0 || days > 6)) return false;
+        }
+        return true;
+      }).toList();
+      if (fileSort == 'ارزان‌ترین') ordered.sort((a,b) => money(a['price']).compareTo(money(b['price'])));
+      else if (fileSort == 'گران‌ترین') ordered.sort((a,b) => money(b['price']).compareTo(money(a['price'])));
+      else if (fileSort == 'بیشترین متراژ') ordered.sort((a,b) => _areaValue(b['area']).compareTo(_areaValue(a['area'])));
+      else ordered.sort((a,b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
+    } else if (kind == 'پیگیری') {
+      ordered.sort((a,b) { final ac = a['completed'] == true ? 1 : 0; final bc = b['completed'] == true ? 1 : 0; if (ac != bc) return ac.compareTo(bc); return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'); });
+    }
+    final hasFileHeader = kind == 'فایل';
+    return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + (hasFileHeader ? 1 : 0) + (hasFileHeader && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
+      if (hasFileHeader && i == 0) return Padding(
+        padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
+        child: Row(children: [
+          Expanded(child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) => setState(() => fileSearch = v))),
+          const SizedBox(width: 8),
+          IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+        ]),
+      );
+      final recordIndex = i - (hasFileHeader ? 1 : 0);
+      if (hasFileHeader && ordered.isEmpty) return const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('فایلی با این فیلترها پیدا نشد.')));
+      final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
       final title = kind == 'فایل'
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
