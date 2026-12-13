@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -2343,6 +2344,117 @@ class RecordPreviewPage extends StatelessWidget {
   }
 }
 
+class _FullscreenVideoPage extends StatefulWidget {
+  final String path;
+  const _FullscreenVideoPage({required this.path});
+
+  @override
+  State<_FullscreenVideoPage> createState() => _FullscreenVideoPageState();
+}
+
+class _FullscreenVideoPageState extends State<_FullscreenVideoPage> {
+  late final VideoPlayerController controller;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    controller = VideoPlayerController.file(File(widget.path));
+    controller.initialize().then((_) {
+      if (!mounted) return;
+      setState(() {});
+      controller.play();
+    }).catchError((_) {
+      if (mounted) setState(() => failed = true);
+    });
+    controller.addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_refresh);
+    controller.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    super.dispose();
+  }
+
+  String _time(Duration value) {
+    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = controller.value.isInitialized;
+    final duration = ready ? controller.value.duration : Duration.zero;
+    final position = ready ? controller.value.position : Duration.zero;
+    final maxMs = duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
+    final currentMs = position.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: failed
+            ? const Center(child: Text('پخش این ویدئو ممکن نشد.', style: TextStyle(color: Colors.white)))
+            : !ready
+                ? const Center(child: CircularProgressIndicator())
+                : Stack(
+                    children: [
+                      Center(
+                        child: AspectRatio(
+                          aspectRatio: controller.value.aspectRatio > 0 ? controller.value.aspectRatio : 16 / 9,
+                          child: VideoPlayer(controller),
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: IconButton.filledTonal(
+                          tooltip: 'بستن تمام صفحه',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 8,
+                        child: Row(
+                          children: [
+                            IconButton.filled(
+                              onPressed: () => controller.value.isPlaying ? controller.pause() : controller.play(),
+                              icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(_time(position), style: const TextStyle(color: Colors.white)),
+                            Expanded(
+                              child: Slider(
+                                value: currentMs,
+                                max: maxMs,
+                                onChanged: (value) => controller.seekTo(Duration(milliseconds: value.round())),
+                              ),
+                            ),
+                            Text(_time(duration), style: const TextStyle(color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+      ),
+    );
+  }
+}
+
 class _PreviewMedia extends StatefulWidget {
   final String path;
   const _PreviewMedia({required this.path});
@@ -2415,6 +2527,22 @@ class _PreviewMediaState extends State<_PreviewMedia> {
               },
               iconSize: 42,
               icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow),
+            ),
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: IconButton.filledTonal(
+                tooltip: 'نمایش تمام صفحه',
+                onPressed: () async {
+                  await controller!.pause();
+                  if (!mounted) return;
+                  await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => _FullscreenVideoPage(path: widget.path),
+                  ));
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.fullscreen, size: 28),
+              ),
             ),
           ],
         ),
