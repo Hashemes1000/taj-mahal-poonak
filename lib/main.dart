@@ -1322,12 +1322,9 @@ class _RecordFormState extends State<RecordForm> {
           if (target != null) {
             target.value = TextEditingValue(text: combined, selection: TextSelection.collapsed(offset: combined.length));
           }
-          // Customer fields are parsed only from completed speech chunks, not unstable partial words.
-          if (widget.kind == 'مشتری') {
-            if (result.finalResult) parseVoice(voiceBase);
-          } else {
-            parseVoice(result.recognizedWords);
-          }
+          // Parse only finalized speech. Locked fields protect every registration form
+          // from later voice chunks; manual TextField editing remains available.
+          if (result.finalResult) parseVoice(voiceBase);
           if (mounted) setState(() {});
         },
       );
@@ -1426,7 +1423,7 @@ class _RecordFormState extends State<RecordForm> {
     final text = _digits(s);
     void match(String key, String pattern) {
       final m = RegExp(pattern).firstMatch(text);
-      if (m != null && c.containsKey(key)) c[key]!.text = m.group(1) ?? '';
+      if (m != null) _setVoiceField(key, m.group(1) ?? '');
     }
     if (widget.kind == 'فایل') {
       const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
@@ -1448,7 +1445,7 @@ class _RecordFormState extends State<RecordForm> {
         final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
         final found = RegExp(pattern).firstMatch(text);
         if (found != null && c[key] != null) {
-          c[key]!.text = spokenNumber(found.group(1)! ).toString();
+          _setVoiceField(key, spokenNumber(found.group(1)! ).toString());
         }
       }
       matchNumber('area', 'متر');
@@ -1460,7 +1457,7 @@ class _RecordFormState extends State<RecordForm> {
       final facade = RegExp(r'(سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
       if (facade != null) {
         final value = facade.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
-        c['facade']?.text = value.contains('مرمر') ? 'مرمر' : value;
+        _setVoiceField('facade', value.contains('مرمر') ? 'مرمر' : value);
       }
       match('ownerPhone', r'(09[0-9]{9})');
       final price = _amountFromSpeech(text);
@@ -1469,37 +1466,37 @@ class _RecordFormState extends State<RecordForm> {
         final n = int.tryParse(price) ?? 0;
         if (n > 0) {
           if (perMeter) {
-            c['pricePerMeter']?.text = _toman(n);
+            _setVoiceField('pricePerMeter', _toman(n));
             final area = int.tryParse(c['area']?.text ?? '') ?? 0;
-            if (area > 0) c['price']?.text = _toman(n * area);
+            if (area > 0) _setVoiceField('price', _toman(n * area));
           } else {
-            c['price']?.text = _toman(n);
+            _setVoiceField('price', _toman(n));
           }
         }
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
       if (owner != null) {
-        c['owner']?.text = owner.group(1)!.trim();
+        _setVoiceField('owner', owner.group(1)!.trim());
       }
       if (s.contains('فول امکانات') || s.contains('تمام امکانات')) {
-        for (final k in ['parking','elevator','storage','balcony']) { c[k]?.text = 'دارد'; }
+        for (final k in ['parking','elevator','storage','balcony']) { _setVoiceField(k, 'دارد'); }
       }
       for (final entry in {'parking':'پارکینگ','elevator':'آسانسور','storage':'انباری','balcony':'بالکن'}.entries) {
-        if (s.contains(entry.value + ' ندارد') || s.contains('بدون ' + entry.value)) { c[entry.key]?.text = 'ندارد'; }
-        else if (s.contains(entry.value + ' دارد') || s.contains('دارای ' + entry.value)) { c[entry.key]?.text = 'دارد'; }
+        if (s.contains(entry.value + ' ندارد') || s.contains('بدون ' + entry.value)) { _setVoiceField(entry.key, 'ندارد'); }
+        else if (s.contains(entry.value + ' دارد') || s.contains('دارای ' + entry.value)) { _setVoiceField(entry.key, 'دارد'); }
       }
       for (final entry in {'renovation':['بازسازی کامل','فول بازسازی','بازسازی شده','بازسازی'],'direction':['جنوبی','شمالی','شرقی','غربی']}.entries) {
         final found = entry.value.where((v) => s.contains(v)).toList();
-        if (found.isNotEmpty && c[entry.key] != null) c[entry.key]!.text = found.first;
+        if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
       final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^،؛.!؟\n]{3,65})').firstMatch(s);
-      if (addressMatch != null) c['address']?.text = addressMatch.group(1)!.trim();
+      if (addressMatch != null) _setVoiceField('address', addressMatch.group(1)!.trim());
       else {
         const places = ['پونک','جنت آباد','سردار جنگل','همیلا','شهرک نفت','شهرک هما','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی'];
         for (final place in places) {
           final at = s.indexOf(place);
           if (at >= 0) {
-            c['address']?.text = s.substring(at, (at + 65).clamp(0, s.length)).split(RegExp(r'[.!؟\\n]')).first.trim();
+            _setVoiceField('address', s.substring(at, (at + 65).clamp(0, s.length)).split(RegExp(r'[.!؟\\n]')).first.trim());
             break;
           }
         }
@@ -1508,7 +1505,7 @@ class _RecordFormState extends State<RecordForm> {
       final highlights = _voiceHighlights(s);
       if (highlights.isNotEmpty) {
         final current = c['features']?.text.trim() ?? '';
-        if (current.isEmpty) c['features']?.text = highlights;
+        if (current.isEmpty) _setVoiceField('features', highlights);
       }
     } else if (widget.kind == 'مشتری') {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
@@ -1532,16 +1529,17 @@ class _RecordFormState extends State<RecordForm> {
       if (name != null) _setVoiceField('name', name.group(1)!);
     } else if (widget.kind == 'پیگیری') {
       match('phone', r'(09[0-9]{9})');
-      if (s.contains('مالک')) c['person']?.text = 'مالک';
-      else if (s.contains('مشتری')) c['person']?.text = 'مشتری';
-      if (s.contains('بازدید')) c['type']?.text = 'بازدید';
-      else if (s.contains('کارشناسی')) c['type']?.text = 'کارشناسی';
-      else if (s.contains('مذاکره')) c['type']?.text = 'مذاکره';
-      else if (s.contains('تماس')) c['type']?.text = 'تماس';
+      if (s.contains('مالک')) _setVoiceField('person', 'مالک');
+      else if (s.contains('مشتری')) _setVoiceField('person', 'مشتری');
+      if (s.contains('بازدید')) _setVoiceField('type', 'بازدید');
+      else if (s.contains('کارشناسی')) _setVoiceField('type', 'کارشناسی');
+      else if (s.contains('مذاکره')) _setVoiceField('type', 'مذاکره');
+      else if (s.contains('تماس')) _setVoiceField('type', 'تماس');
+      else if (s.contains('سایر')) _setVoiceField('type', 'سایر');
       final titledPerson = RegExp(r'(?:آقای|آقا|خانم)\s*([آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final namedPerson = RegExp(r'(?:برای|با|مالک|مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final personName = titledPerson ?? namedPerson;
-      if (personName != null) c['personName']?.text = personName.group(1)!.trim();
+      if (personName != null) _setVoiceField('personName', personName.group(1)!.trim());
     }
   }
 
