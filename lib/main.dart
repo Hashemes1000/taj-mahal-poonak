@@ -253,6 +253,14 @@ int money(dynamic v) {
   return int.tryParse(digits) ?? 0;
 }
 
+// Single source of truth for customer/file matching. No location, area, or
+// feature conditions are allowed here: total file price must fit the budget.
+bool matchesClientBudgetRecords(Map<String, dynamic> client, Map<String, dynamic> file) {
+  final budget = money(client['budget']);
+  final totalPrice = money(file['price']);
+  return budget > 0 && totalPrice > 0 && totalPrice <= budget;
+}
+
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
   @override
@@ -377,7 +385,13 @@ class _MainPageState extends State<MainPage> {
 
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
-    await p.setString(dataKey, jsonEncode({'files': files, 'clients': clients, 'tasks': tasks}));
+    final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks});
+    final written = await p.setString(dataKey, encoded);
+    if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
+    final readBack = p.getString(dataKey);
+    if (readBack != encoded) {
+      throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
+    }
   }
 
   Future<void> _saveFileFilters() async {
@@ -435,12 +449,10 @@ class _MainPageState extends State<MainPage> {
         final saved = prefs.getString(dataKey);
         final decoded = saved == null ? <String, dynamic>{} : jsonDecode(saved) as Map<String, dynamic>;
         final savedFiles = (decoded['files'] as List? ?? []);
-        final expectedCreatedAt = (result['createdAt'] ?? '').toString();
-        final confirmed = savedFiles.any((item) {
+        final expectedRecordId = (result['recordId'] ?? '').toString();
+        final confirmed = expectedRecordId.isNotEmpty && savedFiles.any((item) {
           if (item is! Map) return false;
-          return (item['createdAt'] ?? '').toString() == expectedCreatedAt &&
-              (item['area'] ?? '').toString() == (result['area'] ?? '').toString() &&
-              (item['price'] ?? '').toString() == (result['price'] ?? '').toString();
+          return (item['recordId'] ?? '').toString() == expectedRecordId;
         });
         if (!confirmed) throw StateError('تأیید ذخیره فایل در حافظه گوشی انجام نشد.');
         if (mounted) {
@@ -645,11 +657,8 @@ class _MainPageState extends State<MainPage> {
   }
 
   // تنها معیار تطبیق مشتری و فایل: بودجه مشتری در برابر قیمت کل ملک.
-  bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) {
-    final budget = money(client['budget']);
-    final totalPrice = money(file['price']);
-    return budget > 0 && totalPrice > 0 && totalPrice <= budget;
-  }
+  bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
+      matchesClientBudgetRecords(client, file);
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
     return files.where((file) => _matchesClientBudget(client, file)).toList();
@@ -729,6 +738,17 @@ class _MainPageState extends State<MainPage> {
     final tehran = tz.TZDateTime.from(parsed, tz.local);
     final f = Jalali.fromDateTime(tehran).formatter;
     return '${f.yyyy}/${f.mm}/${f.dd}';
+  }
+
+  String _createdAtDateTimeLabel(dynamic raw) {
+    final parsed = DateTime.tryParse((raw ?? '').toString());
+    if (parsed == null) return 'ثبت قدیمی - ساعت نامشخص';
+    final tehran = tz.TZDateTime.from(parsed, tz.local);
+    final f = Jalali.fromDateTime(tehran).formatter;
+    final date = '${f.yyyy}/${f.mm}/${f.dd}';
+    final hour = tehran.hour.toString().padLeft(2, '0');
+    final minute = tehran.minute.toString().padLeft(2, '0');
+    return '$date - ساعت $hour:$minute';
   }
 
   String _jalaliTodayKey() {
@@ -1126,7 +1146,8 @@ class _MainPageState extends State<MainPage> {
             'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'}',
             'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'}',
             'انباری: ${r['storage'] ?? '-'} | بالکن: ${r['balcony'] ?? '-'}',
-            'تاریخ ثبت: ${_createdAtJalaliLabel(r['createdAt'])}',
+            'تاریخ و ساعت ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}',
+            if ((r['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdAtDateTimeLabel(r['updatedAt'])}',
             'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
             'دفتر: ${r['office'] ?? 'املاک تاج محل'}',
           ].join('\n')
@@ -1902,8 +1923,10 @@ class _RecordFormState extends State<RecordForm> {
     if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
     data['media'] = media;
     data['_recordKind'] = widget.kind;
-    data['createdAt'] = widget.old?['createdAt'] ?? DateTime.now().toIso8601String();
-    data['updatedAt'] = DateTime.now().toIso8601String();
+    final now = DateTime.now();
+    data['recordId'] = (widget.old?['recordId'] ?? now.microsecondsSinceEpoch.toString()).toString();
+    data['createdAt'] = widget.old?['createdAt'] ?? now.toIso8601String();
+    data['updatedAt'] = now.toIso8601String();
     if (widget.kind == 'پیگیری') {
       data['completed'] = widget.old?['completed'] == true;
       if (widget.old?['completedAt'] != null && data['completed'] == true) {
@@ -2040,7 +2063,16 @@ class RecordPreviewPage extends StatelessWidget {
     if (parsed == null) return '-';
     final tehran = tz.TZDateTime.from(parsed, tz.local);
     final f = Jalali.fromDateTime(tehran).formatter;
-    return '${f.yyyy}/${f.mm}/${f.dd}';
+    final date = '${f.yyyy}/${f.mm}/${f.dd}';
+    return '$date - ساعت ${tehran.hour.toString().padLeft(2, '0')}:${tehran.minute.toString().padLeft(2, '0')}';
+  }
+
+  String _createdDateTimeFromRaw(dynamic raw) {
+    final parsed = DateTime.tryParse((raw ?? '').toString());
+    if (parsed == null) return '-';
+    final tehran = tz.TZDateTime.from(parsed, tz.local);
+    final f = Jalali.fromDateTime(tehran).formatter;
+    return '${f.yyyy}/${f.mm}/${f.dd} - ساعت ${tehran.hour.toString().padLeft(2, '0')}:${tehran.minute.toString().padLeft(2, '0')}';
   }
 
   List<String> _details() {
@@ -2060,7 +2092,8 @@ class RecordPreviewPage extends StatelessWidget {
       'امکانات: ${record['features'] ?? '-'}',
       'مالک: ${record['owner'] ?? '-'}',
       'شماره مالک: ${record['ownerPhone'] ?? '-'}',
-      'تاریخ ثبت: ${_createdDate()}',
+      'تاریخ و ساعت ثبت: ${_createdDate()}',
+      if ((record['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdDateTimeFromRaw(record['updatedAt'])}',
     ];
     if (kind == 'مشتری') return [
       'نام: ${record['name'] ?? '-'}',
