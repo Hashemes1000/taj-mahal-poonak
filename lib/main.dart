@@ -278,6 +278,19 @@ class _MainPageState extends State<MainPage> {
   bool showTaskHistory = false;
   final TextEditingController fileSearchController = TextEditingController();
 
+  Future<void> requestFullScreenAlarmPermission() async {
+    final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    try {
+      final granted = await android?.requestFullScreenIntentPermission();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(granted == true ? 'مجوز نمایش تمام‌صفحه آلارم فعال شد.' : 'مجوز تمام‌صفحه فعال نشد؛ از دسترسی‌های ویژه برنامه آن را روشن کن.'),
+      ));
+    } catch (error) {
+      debugPrint('Full-screen alarm permission request failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن تنظیمات مجوز تمام‌صفحه ممکن نشد.')));
+    }
+  }
+
   Future<void> toggleTheme() async {
     darkMode.value = !darkMode.value;
     final prefs = await SharedPreferences.getInstance();
@@ -747,6 +760,8 @@ class _MainPageState extends State<MainPage> {
       const Text('۲. اجازه «آلارم و یادآور دقیق» و نمایش تمام‌صفحه را فعال کن.'),
       const Text('۳. در بخش باتری، محدودیت مصرف برنامه را بردار و اجرای خودکار را مجاز کن.'),
       const Text('۴. صدای هشدار گوشی را بالا نگه دار؛ صدای آلارم از تنظیم صدای هشدار گوشی پیروی می‌کند.'),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: requestFullScreenAlarmPermission, icon: const Icon(Icons.lock_open), label: const Text('فعال‌سازی نمایش تمام‌صفحه آلارم')),
     ]))),
     const SizedBox(height: 10),
     Card(child: ListTile(
