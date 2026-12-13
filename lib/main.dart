@@ -560,7 +560,7 @@ class _MainPageState extends State<MainPage> {
     if (parsed == null) return '-';
     final tehran = tz.TZDateTime.from(parsed, tz.local);
     final f = Jalali.fromDateTime(tehran).formatter;
-    return '\${f.yyyy}/\${f.mm}/\${f.dd}';
+    return '${f.yyyy}/${f.mm}/${f.dd}';
   }
 
   String _jalaliTodayKey() {
@@ -742,20 +742,20 @@ class _MainPageState extends State<MainPage> {
       final photo = photos.isNotEmpty ? photos.first : null;
       final details = kind == 'فایل'
         ? [
-            'قیمت کل: \${r['price'] ?? '-'}',
-            'ساختمان: \${r['buildingFloors'] ?? '-'} طبقه | \${r['unitCount'] ?? '-'} واحد در هر طبقه',
-            'قیمت هر متر: \${r['pricePerMeter'] ?? '-'}',
-            'آدرس: \${r['address'] ?? '-'}',
-            'سن بنا: \${r['buildingAge'] ?? '-'} | نما: \${r['facade'] ?? '-'}',
-            'پارکینگ: \${r['parking'] ?? '-'} | آسانسور: \${r['elevator'] ?? '-'}',
-            'انباری: \${r['storage'] ?? '-'} | بالکن: \${r['balcony'] ?? '-'}',
-            'تاریخ ثبت: \${_createdAtJalaliLabel(r['createdAt'])}',
-            'مالک: \${r['owner'] ?? ''} | تماس: \${r['ownerPhone'] ?? '-'}',
-            'دفتر: \${r['office'] ?? 'املاک تاج محل'}',
+            'قیمت کل: ${r['price'] ?? '-'}',
+            'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد در هر طبقه',
+            'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
+            'آدرس: ${r['address'] ?? '-'}',
+            'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'}',
+            'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'}',
+            'انباری: ${r['storage'] ?? '-'} | بالکن: ${r['balcony'] ?? '-'}',
+            'تاریخ ثبت: ${_createdAtJalaliLabel(r['createdAt'])}',
+            'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
+            'دفتر: ${r['office'] ?? 'املاک تاج محل'}',
           ].join('\n')
         : kind == 'مشتری'
-          ? ['درجه: \${r['grade'] ?? 'خاکستری'}', 'بودجه: \${r['budget'] ?? '-'}', 'تماس: \${r['phone'] ?? '-'}'].join('\n')
-          : ['\${r['date'] ?? ''} \${r['time'] ?? ''}', '\${r['description'] ?? '-'}'].join('\n');
+          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}'].join('\n')
+          : ['${r['date'] ?? ''} ${r['time'] ?? ''}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = (r['address'] ?? '').toString();
       final cardTint = kind == 'مشتری'
