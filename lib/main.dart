@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
@@ -401,6 +403,106 @@ class _MainPageState extends State<MainPage> {
     final readBack = p.getString(dataKey);
     if (readBack != encoded) {
       throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
+    }
+    // A rolling on-device daily snapshot is refreshed after each successful save.
+    // User-exported backups below can be placed in Google Drive or another location.
+    try {
+      await _writeDailyLocalBackup();
+    } catch (error) {
+      debugPrint('Automatic local backup failed: $error');
+    }
+  }
+
+  Future<Map<String, dynamic>> _buildBackupPayload() async {
+    final mediaBytes = <String, String>{};
+    final allRecords = <Map<String, dynamic>>[...files, ...clients, ...tasks];
+    for (final record in allRecords) {
+      for (final path in List<String>.from(record['media'] ?? const [])) {
+        if (mediaBytes.containsKey(path)) continue;
+        final file = File(path);
+        if (await file.exists()) {
+          mediaBytes[path] = base64Encode(await file.readAsBytes());
+        }
+      }
+    }
+    return {
+      'format': 'taj-mahal-poonak-backup',
+      'version': 1,
+      'createdAt': DateTime.now().toIso8601String(),
+      'data': {'files': files, 'clients': clients, 'tasks': tasks},
+      'media': mediaBytes,
+    };
+  }
+
+  Future<void> _writeDailyLocalBackup() async {
+    final root = await getApplicationDocumentsDirectory();
+    final dir = Directory('${root.path}/taj_mahal_backups');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final now = tz.TZDateTime.now(tz.local);
+    final day = Jalali.fromDateTime(now);
+    final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
+    final payload = await _buildBackupPayload();
+    await File('${dir.path}/$name').writeAsString(jsonEncode(payload), flush: true);
+  }
+
+  Future<void> exportBackup() async {
+    try {
+      final payload = await _buildBackupPayload();
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
+      final now = DateTime.now();
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'ذخیره نسخه پشتیبان تاج محل',
+        fileName: 'taj_mahal_backup_${now.year}_${now.month}_${now.day}.json',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(path == null ? 'ذخیره نسخه پشتیبان لغو شد.' : 'نسخه پشتیبان آماده و ذخیره شد. می‌توانی محل Google Drive را هم انتخاب کنی.')));
+    } catch (error) {
+      debugPrint('Backup export failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ساخت نسخه پشتیبان ناموفق بود: $error')));
+    }
+  }
+
+  Future<void> importBackup() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+      if (picked == null || picked.files.isEmpty) return;
+      final bytes = picked.files.single.bytes;
+      if (bytes == null) throw StateError('خواندن فایل پشتیبان ممکن نشد.');
+      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
+        throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
+      }
+      final data = Map<String, dynamic>.from(payload['data'] as Map);
+      final root = await getApplicationDocumentsDirectory();
+      final mediaDir = Directory('${root.path}/taj_mahal_media');
+      if (!await mediaDir.exists()) await mediaDir.create(recursive: true);
+      final mediaMap = Map<String, dynamic>.from(payload['media'] as Map? ?? {});
+      final restoredPaths = <String, String>{};
+      for (final entry in mediaMap.entries) {
+        final oldName = entry.key.split('/').last;
+        final target = '${mediaDir.path}/restored_${DateTime.now().microsecondsSinceEpoch}_$oldName';
+        await File(target).writeAsBytes(base64Decode(entry.value.toString()), flush: true);
+        restoredPaths[entry.key] = target;
+      }
+      List<Map<String, dynamic>> restoreList(String key) =>
+        (data[key] as List? ?? []).map((item) {
+          final record = Map<String, dynamic>.from(item as Map);
+          record['media'] = List<String>.from(record['media'] ?? const []).map((path) => restoredPaths[path] ?? path).toList();
+          return record;
+        }).toList();
+      setState(() {
+        files = restoreList('files');
+        clients = restoreList('clients');
+        tasks = restoreList('tasks');
+      });
+      await persist();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازیابی اطلاعات و رسانه‌ها انجام شد.')));
+    } catch (error) {
+      debugPrint('Backup restore failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازیابی نسخه پشتیبان ناموفق بود: $error')));
     }
   }
 
@@ -1015,6 +1117,17 @@ class _MainPageState extends State<MainPage> {
   }
 
   Widget settingsPage() => ListView(padding: const EdgeInsets.all(16), children: [
+    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Row(children: [Icon(Icons.backup, color: brand), SizedBox(width: 8), Text('نسخه پشتیبان و بازیابی', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))]),
+      const SizedBox(height: 8),
+      const Text('پس از ذخیره تغییرات، یک نسخه روزانه داخل حافظه خصوصی همین گوشی به‌روزرسانی می‌شود. برای نگهداری در Google Drive، فایل خروجی را ذخیره کن و محل Drive را در پنجره انتخاب فایل برگزین.'),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton.icon(onPressed: exportBackup, icon: const Icon(Icons.save_alt), label: const Text('ساخت و ذخیره پشتیبان')),
+        OutlinedButton.icon(onPressed: importBackup, icon: const Icon(Icons.restore), label: const Text('بازیابی نسخه پشتیبان')),
+      ]),
+    ]))),
+    const SizedBox(height: 10),
     Card(child: ValueListenableBuilder<bool>(
       valueListenable: darkMode,
       builder: (_, isDark, __) => SwitchListTile(
@@ -1369,6 +1482,7 @@ class _RecordFormState extends State<RecordForm> {
   final TextEditingController voiceTranscriptController = TextEditingController();
   final Set<String> voiceLockedFields = <String>{};
   final Set<String> voiceTransferredFields = <String>{};
+  final Map<String, String> voiceFieldValues = <String, String>{};
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
@@ -1533,11 +1647,13 @@ class _RecordFormState extends State<RecordForm> {
           if (result.finalResult) {
             voiceBase = [voiceBase, result.recognizedWords].where((x) => x.trim().isNotEmpty).join(' ');
             recognized = '';
-            // Move successfully recognized details into their fields and leave only
-            // the unclassified/free-form notes in the transcript box.
+            // Parse the final chunk and preserve only unclassified text below.
             voiceBase = parseVoice(voiceBase);
           } else {
             recognized = result.recognizedWords;
+            // Fill fields while the user is still speaking; partial phrases can
+            // be refined by later results without overwriting manual entries.
+            parseVoice([voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' '));
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
           voiceTranscriptController.value = TextEditingValue(
@@ -1563,15 +1679,22 @@ class _RecordFormState extends State<RecordForm> {
   void _setVoiceField(String key, String value, {bool append = false}) {
     final controller = c[key];
     final clean = value.trim();
-    if (controller == null || clean.isEmpty || (voiceLockedFields.contains(key) && !append)) return;
+    if (controller == null || clean.isEmpty) return;
     final current = controller.text.trim();
-    if (current.isNotEmpty && !append) return;
+    final previousVoiceValue = voiceFieldValues[key];
+    final isPreviousVoiceValue = voiceLockedFields.contains(key) && previousVoiceValue != null && current == previousVoiceValue;
+    // Never replace a manually typed value. A value previously filled by voice
+    // may be refined as speech recognition returns a more complete phrase.
+    if (current.isNotEmpty && !append && !isPreviousVoiceValue) return;
     final next = append && current.isNotEmpty
         ? <String>{...current.split(RegExp(r'[،,؛]+')).map((x) => x.trim()), ...clean.split(RegExp(r'[،,؛]+')).map((x) => x.trim())}.where((x) => x.isNotEmpty).join('، ')
         : clean;
+    if (next == current) return;
     controller.text = next;
     voiceLockedFields.add(key);
     voiceTransferredFields.add(key);
+    voiceFieldValues[key] = next;
+    scheduleDraftSave();
   }
 
   String _digits(String value) {
@@ -2062,7 +2185,7 @@ class _RecordFormState extends State<RecordForm> {
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
-          onChanged: (_) { if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter(); scheduleDraftSave(); },
+          onChanged: (_) { voiceLockedFields.remove(k); voiceFieldValues.remove(k); if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter(); scheduleDraftSave(); },
           onSubmitted: (value) {
             if (['price','pricePerMeter','budget'].contains(k)) {
               final n = money(value);
