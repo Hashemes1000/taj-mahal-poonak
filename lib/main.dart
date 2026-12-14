@@ -1617,8 +1617,6 @@ class _RecordFormState extends State<RecordForm> {
   final picker = ImagePicker();
   final speech = stt.SpeechToText();
   bool listening = false;
-  bool voiceSessionFinalized = true;
-  int voiceSessionId = 0;
   bool draftFinalized = false;
   Timer? draftTimer;
   String recognized = '';
@@ -1757,22 +1755,22 @@ class _RecordFormState extends State<RecordForm> {
     super.dispose();
   }
 
-  void _finalizeVoiceSession() {
-    if (voiceSessionFinalized) return;
-    voiceSessionFinalized = true;
-    final transcript = [voiceBase, recognized].where((part) => part.trim().isNotEmpty).join(' ').trim();
-    if (transcript.isNotEmpty) parseVoice(transcript, finalChunk: true);
-    if (mounted) setState(() => listening = false);
-  }
-
   Future<void> voiceInput() async {
     if (listening) {
       await speech.stop();
-      _finalizeVoiceSession();
+      // Some Android speech services do not emit a finalResult when the user
+      // manually stops the microphone. Parse the accumulated transcript here
+      // as a final pass so location fields are populated reliably.
+      final finalTranscript = [voiceBase, recognized]
+          .where((part) => part.trim().isNotEmpty)
+          .join(' ')
+          .trim();
+      if (finalTranscript.isNotEmpty) {
+        parseVoice(finalTranscript, finalChunk: true);
+      }
+      if (mounted) setState(() => listening = false);
       return;
     }
-    final sessionId = ++voiceSessionId;
-    voiceSessionFinalized = false;
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
     voiceBase = widget.kind == 'مشتری'
         ? ((c['notes']?.text.trim().isNotEmpty == true) ? c['notes']!.text.trim() : (c['request']?.text.trim() ?? ''))
@@ -1788,7 +1786,15 @@ class _RecordFormState extends State<RecordForm> {
         onStatus: (status) {
           if (status == 'done' || status == 'notListening') {
             Future.delayed(const Duration(milliseconds: 350), () {
-              if (sessionId == voiceSessionId) _finalizeVoiceSession();
+              if (!mounted || !listening) return;
+              final finalTranscript = [voiceBase, recognized]
+                  .where((part) => part.trim().isNotEmpty)
+                  .join(' ')
+                  .trim();
+              if (finalTranscript.isNotEmpty) {
+                parseVoice(finalTranscript, finalChunk: true);
+              }
+              if (mounted) setState(() => listening = false);
             });
           }
         },
@@ -2084,7 +2090,7 @@ class _RecordFormState extends State<RecordForm> {
         ];
         void addAddress(String raw) {
           var value = raw.trim();
-          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: ملک| فایل| درخواستی| مورد نظر)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک)?|موقعیت(?: ملک)?)\s*[:：]?\s*'), '');
+          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?)\s*[:：]?\s*'), '');
           value = value.replaceFirst(RegExp(r'^ملک\s+'), '');
           value = value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '');
           value = value.replaceFirst(RegExp(r'[،؛,:：\s]+$'), '');
@@ -2104,7 +2110,7 @@ class _RecordFormState extends State<RecordForm> {
         // First capture explicitly spoken address/location phrases, including
         // streets, alleys and building details not present in the known-area list.
         final explicitAddresses = RegExp(
-          r'(?:آدرس(?: کامل)?|محدوده(?: ملک| فایل| درخواستی| مورد نظر)?|محله|واقع در|لوکیشن(?: ملک)?|موقعیت(?: ملک)?)\s*[:：]?\s*([^.!؟\n]+)'
+          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?)\s*[:：]?\s*([^.!؟\n]+)'
         ).allMatches(s);
         for (final match in explicitAddresses) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
@@ -2145,14 +2151,20 @@ class _RecordFormState extends State<RecordForm> {
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       if (finalChunk) {
+        // Explicitly capture the complete customer-requested area phrase,
+        // including multiple neighborhoods spoken in one sentence.
         final explicitArea = RegExp(
-          r'(?:محدوده(?: درخواستی| درخواست| مورد نظر)|لوکیشن(?: مشتری)?|موقعیت(?: مشتری)?)\s*(?:مشتری)?\s*[:：]?\s*([^.!؟\n]+)'
+          r'(?:محدوده(?: درخواستی| درخواست| مورد نظر)?|لوکیشن(?: مشتری)?|موقعیت(?: مشتری)?)\s*(?:مشتری)?\s*[:：]?\s*([^.!؟\n]+)'
         ).firstMatch(s);
         if (explicitArea != null) {
           var requested = explicitArea.group(1)!.trim();
-          final stop = RegExp(r'(?:بودجه|قیمت|تا سقف|خرید|فروش|آپارتمان|خانه|تلفن|شماره تماس|[0-9]+\s*متر|[0-9]+\s*خواب)').firstMatch(requested);
+          final stop = RegExp(
+            r'(?:بودجه|قیمت|تا سقف|خرید|فروش|آپارتمان|خانه|تلفن|شماره تماس|[0-9]+\s*متر|[0-9]+\s*خواب)'
+          ).firstMatch(requested);
           if (stop != null) requested = requested.substring(0, stop.start).trim();
-          requested = requested.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '').replaceFirst(RegExp(r'[،؛,:：\s]+,'سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','شهرک غرب','سعادت‌آباد','سعادت آباد','مرزداران','ستارخان','صادقیه','تهرانسر','اکباتان','شهر زیبا','بلوار فردوس','فردوس غرب','فردوس شرق','اشرفی اصفهانی','سازمان برنامه','چهار دیواری','چهاردیواری','سردار جنگل','میرزابابایی','شهرک نفت','شهرک هما','باغ فیض','جنت‌آباد','جنت آباد','پونک','همیلا','گیشا','شهران','اباذر','کمالی','بنفشه'];
+          requested = requested
+              .replaceFirst(RegExp(r'^[،؛,:：\s]+'), '')
+              .replaceFirst(RegExp(r'[،؛,:：\s]+,'سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','شهرک غرب','سعادت‌آباد','سعادت آباد','مرزداران','ستارخان','صادقیه','تهرانسر','اکباتان','شهر زیبا','بلوار فردوس','فردوس غرب','فردوس شرق','اشرفی اصفهانی','سازمان برنامه','چهار دیواری','چهاردیواری','سردار جنگل','میرزابابایی','شهرک نفت','شهرک هما','باغ فیض','جنت‌آباد','جنت آباد','پونک','همیلا','گیشا','شهران','اباذر','کمالی','بنفشه'];
         final areaHits = <MapEntry<int, String>>[];
         for (final area in areas) {
           var from = 0;
@@ -2246,7 +2258,7 @@ class _RecordFormState extends State<RecordForm> {
         }
       }
       if (voiceTransferredFields.contains('address')) {
-        remove(RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*[^،؛.!؟\n]{3,65}'));
+        remove(RegExp(r'(?:آدرس|واقع در|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله)\s*[:：]?\s*[^،؛.!؟\n]{3,65}'));
         remove(RegExp(r'پونک|جنت‌آباد|جنت آباد|سردار جنگل|همیلا|شهرک نفت|شهرک هما|میرزابابایی|گیشا|اشرفی اصفهانی|بلوار فردوس|بنفشه|کمالی'));
       }
     } else if (widget.kind == 'مشتری') {
@@ -2930,8 +2942,11 @@ class _PreviewMediaState extends State<_PreviewMedia> {
     );
   }
 }
-), '').trim();
-          if (requested.isNotEmpty) _setVoiceField('preferredArea', requested, append: true);
+), '')
+              .trim();
+          if (requested.isNotEmpty) {
+            _setVoiceField('preferredArea', requested, append: true);
+          }
         }
         const areas = ['سازمان برنامه شمالی','سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','شهرک غرب','سعادت‌آباد','سعادت آباد','مرزداران','ستارخان','صادقیه','تهرانسر','اکباتان','شهر زیبا','بلوار فردوس','فردوس غرب','فردوس شرق','اشرفی اصفهانی','سازمان برنامه','چهار دیواری','چهاردیواری','سردار جنگل','میرزابابایی','شهرک نفت','شهرک هما','باغ فیض','جنت‌آباد','جنت آباد','پونک','همیلا','گیشا','شهران','اباذر','کمالی','بنفشه'];
         final areaHits = <MapEntry<int, String>>[];
