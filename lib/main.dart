@@ -1310,6 +1310,13 @@ class _MainPageState extends State<MainPage> {
       final isGoldArea = ['شهرکهما', 'همیلا', 'هما'].any(normalizedAddress.contains);
       final isPurpleArea = normalizedAddress.contains('نفت') ||
           normalizedAddress.contains('چهاردیواری');
+      final neighborhoodLabel = <String>[
+        'جنت‌آباد شمالی', 'جنت‌آباد جنوبی', 'جنت‌آباد مرکزی',
+        'شهرک نفت', 'چهاردیواری', 'شهرک هما', 'همیلا', 'هما',
+      ].firstWhere(
+        (name) => normalizedAddress.contains(name.replaceAll(RegExp(r'[\\s‌ـ]+'), '')),
+        orElse: () => address.trim(),
+      );
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
         : kind == 'فایل'
@@ -1330,8 +1337,8 @@ class _MainPageState extends State<MainPage> {
               : const Color(0xFF241D12));
       return Card(
         color: cardTint,
-        margin: const EdgeInsets.only(bottom: 9),
-        child: InkWell(onTap: () => openRecordPreview(kind, r, originalIndex), child: Padding(padding: const EdgeInsets.all(10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        margin: const EdgeInsets.only(bottom: 6),
+        child: InkWell(onTap: () => openRecordPreview(kind, r, originalIndex), child: Padding(padding: EdgeInsets.all(kind == 'فایل' ? 8 : 10), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           if (kind == 'پیگیری') Checkbox(
             value: r['completed'] == true,
             onChanged: (v) async {
@@ -1355,18 +1362,26 @@ class _MainPageState extends State<MainPage> {
           if (kind == 'مشتری')
             CircleAvatar(radius: 34, backgroundColor: r['gender'] == 'خانم' ? const Color(0xFFF6DCE8) : const Color(0xFFD9EAF8), child: Icon(r['gender'] == 'خانم' ? Icons.face_3_rounded : Icons.face_6_rounded, size: 38, color: r['gender'] == 'خانم' ? const Color(0xFFB84F83) : const Color(0xFF3976A8))),
           if (photo != null)
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.file(File(photo), width: 68, height: 68, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 68, height: 68, color: Colors.black12, child: const Icon(Icons.broken_image))))
+            ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.file(File(photo), width: 56, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 56, height: 56, color: Colors.black12, child: const Icon(Icons.broken_image, size: 20))))
           else if (kind == 'فایل')
-            Container(width: 68, height: 68, decoration: BoxDecoration(color: tiffany.withOpacity(.35), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.apartment, color: brand)),
+            Container(width: 56, height: 56, decoration: BoxDecoration(color: tiffany.withOpacity(.35), borderRadius: BorderRadius.circular(7)), child: const Icon(Icons.apartment, color: brand, size: 22)),
           if (kind == 'فایل') const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: cardTextColor)),
-            const SizedBox(height: 5),
-            Text(details, style: TextStyle(fontSize: 12.5, height: 1.5, color: cardTextColor)),
+            if (kind == 'فایل' && neighborhoodLabel.isNotEmpty)
+              Align(alignment: Alignment.centerRight, child: Container(
+                margin: const EdgeInsets.only(bottom: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                decoration: BoxDecoration(color: const Color(0xEFFFFFFF), borderRadius: BorderRadius.circular(30)),
+                child: Text(neighborhoodLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFF171717), fontSize: 10.5, fontWeight: FontWeight.w600)),
+              )),
+            Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: kind == 'فایل' ? 13.5 : 15, color: cardTextColor)),
+            SizedBox(height: kind == 'فایل' ? 2 : 5),
+            Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
             if (kind == 'فایل' && (r['ownerPhone'] ?? '').toString().trim().isNotEmpty)
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: cardTextColor),
-                onPressed: () => _callPhone(r['ownerPhone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس با مالک'))),
+                style: TextButton.styleFrom(foregroundColor: cardTextColor, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), visualDensity: VisualDensity.compact, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                onPressed: () => _callPhone(r['ownerPhone'].toString()), icon: const Icon(Icons.call, size: 14), label: const Text('تماس با مالک', style: TextStyle(fontSize: 11)))),
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
