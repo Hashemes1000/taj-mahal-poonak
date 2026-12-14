@@ -1314,16 +1314,20 @@ class _MainPageState extends State<MainPage> {
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
         : kind == 'فایل'
             ? (isPurpleArea
-                ? const Color(0xFF8053A6)
+                ? const Color(0xFF70408F)
                 : isGoldArea
                     ? const Color(0xFFE5BD55)
                     : isJannatArea
-                        ? const Color(0xFF4FA879)
+                        ? const Color(0xFF287A50)
                         : null)
             : null;
-      final cardTextColor = cardTint != null
-          ? const Color(0xFF202820)
-          : Theme.of(context).colorScheme.onSurface;
+      // Keep category colors fixed in light/dark mode and choose readable ink by contrast.
+      // Purple and green use white text; gold and pale customer grades use deep charcoal.
+      final cardTextColor = cardTint == null
+          ? Theme.of(context).colorScheme.onSurface
+          : (cardTint.computeLuminance() < 0.40
+              ? Colors.white
+              : const Color(0xFF241D12));
       return Card(
         color: cardTint,
         margin: const EdgeInsets.only(bottom: 9),
@@ -2157,16 +2161,16 @@ class _RecordFormState extends State<RecordForm> {
             final isPurpleArea = normalized.contains('نفت') ||
                 normalized.contains('چهاردیواری');
             final ribbonColor = isPurpleArea
-                ? const Color(0xFF8053A6)
+                ? const Color(0xFF70408F)
                 : isGoldArea
                     ? const Color(0xFFE5BD55)
                     : isJannatArea
-                        ? const Color(0xFF4FA879)
+                        ? const Color(0xFF287A50)
                         : Theme.of(context).colorScheme.surfaceContainerHighest;
-            final textColor = isGoldArea
-                ? const Color(0xFF35280E)
-                : (isJannatArea || isPurpleArea)
-                    ? Colors.white
+            final textColor = (isPurpleArea || isJannatArea)
+                ? Colors.white
+                : isGoldArea
+                    ? const Color(0xFF241D12)
                     : Theme.of(context).colorScheme.onSurface;
             return Container(
               height: 62,
