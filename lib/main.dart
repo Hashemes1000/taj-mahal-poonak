@@ -1765,6 +1765,38 @@ class _RecordFormState extends State<RecordForm> {
     super.dispose();
   }
 
+  // Persist the complete accumulated speech before parsing structured fields.
+  // Android may omit a final onResult callback on manual stop or auto shutdown.
+  void _persistCompleteVoiceText(String value) {
+    final combined = value.trim();
+    if (combined.isEmpty) return;
+    if (widget.kind == 'مشتری') {
+      for (final key in ['notes', 'request']) {
+        final field = c[key];
+        if (field != null) {
+          field.value = TextEditingValue(
+            text: combined,
+            selection: TextSelection.collapsed(offset: combined.length),
+          );
+        }
+      }
+    } else {
+      voiceTranscriptController.value = TextEditingValue(
+        text: combined,
+        selection: TextSelection.collapsed(offset: combined.length),
+      );
+      final targetKey = widget.kind == 'فایل' ? 'features' : 'description';
+      final field = c[targetKey];
+      if (field != null) {
+        field.value = TextEditingValue(
+          text: combined,
+          selection: TextSelection.collapsed(offset: combined.length),
+        );
+      }
+    }
+    scheduleDraftSave();
+  }
+
   Future<void> voiceInput() async {
     if (listening) {
       await speech.stop();
@@ -1776,6 +1808,7 @@ class _RecordFormState extends State<RecordForm> {
           .join(' ')
           .trim();
       if (finalTranscript.isNotEmpty) {
+        _persistCompleteVoiceText(finalTranscript);
         parseVoice(finalTranscript, finalChunk: true);
       }
       if (mounted) setState(() => listening = false);
@@ -1801,7 +1834,10 @@ class _RecordFormState extends State<RecordForm> {
                   .where((part) => part.trim().isNotEmpty)
                   .join(' ')
                   .trim();
-              if (finalTranscript.isNotEmpty) parseVoice(finalTranscript, finalChunk: true);
+              if (finalTranscript.isNotEmpty) {
+                _persistCompleteVoiceText(finalTranscript);
+                parseVoice(finalTranscript, finalChunk: true);
+              }
               if (mounted) setState(() => listening = false);
             });
           }
@@ -1849,45 +1885,7 @@ class _RecordFormState extends State<RecordForm> {
             if (chunk.isNotEmpty) parseVoice(chunk);
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
-          if (widget.kind == 'مشتری') {
-            // Preserve all spoken words in notes and keep request in sync.
-            for (final key in ['notes', 'request']) {
-              final field = c[key];
-              if (field != null) {
-                field.value = TextEditingValue(
-                  text: combined,
-                  selection: TextSelection.collapsed(offset: combined.length),
-                );
-              }
-            }
-          } else {
-            voiceTranscriptController.value = TextEditingValue(
-              text: combined,
-              selection: TextSelection.collapsed(offset: combined.length),
-            );
-            if (widget.kind == 'پیگیری') {
-              // Keep every spoken word in the actual follow-up description,
-              // while parseVoice independently fills structured fields.
-              final description = c['description'];
-              if (description != null) {
-                description.value = TextEditingValue(
-                  text: combined,
-                  selection: TextSelection.collapsed(offset: combined.length),
-                );
-              }
-            } else if (widget.kind == 'فایل') {
-              // Preserve the complete spoken property description in the
-              // visible saved file details, alongside separately parsed fields.
-              final features = c['features'];
-              if (features != null) {
-                features.value = TextEditingValue(
-                  text: combined,
-                  selection: TextSelection.collapsed(offset: combined.length),
-                );
-              }
-            }
-          }
-          scheduleDraftSave();
+          _persistCompleteVoiceText(combined);
           // Voice-filled fields stay protected from subsequent speech but remain
           // editable manually in their respective text fields.
           if (mounted) setState(() {});
