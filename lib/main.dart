@@ -1851,12 +1851,9 @@ class _RecordFormState extends State<RecordForm> {
     // fields remain protected from later voice chunks.
     String next;
     if (append && (key == 'address' || key == 'preferredArea')) {
-      final existingParts = current
-          .split(RegExp(r'[،,؛]'))
-          .map((part) => _normalizeAreaName(part))
-          .where((part) => part.isNotEmpty)
-          .toSet();
-      if (existingParts.contains(_normalizeAreaName(clean))) return;
+      final normalizedCurrent = _normalizeAreaName(current);
+      final normalizedIncoming = _normalizeAreaName(clean);
+      if (normalizedCurrent.isNotEmpty && normalizedCurrent.contains(normalizedIncoming)) return;
       next = current.isEmpty ? clean : '$current، $clean';
     } else {
       if (current.isNotEmpty) return;
@@ -2144,8 +2141,8 @@ class _RecordFormState extends State<RecordForm> {
         }
       }
       if (voiceTransferredFields.contains('address')) {
-        remove(RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*[^،؛.!؟\n]{3,65}'));
-        remove(RegExp(r'پونک|جنت‌آباد|جنت آباد|سردار جنگل|همیلا|شهرک نفت|شهرک هما|میرزابابایی|گیشا|اشرفی اصفهانی|بلوار فردوس|بنفشه|کمالی'));
+        remove(RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*[^.!؟\n]{3,140}'));
+        remove(RegExp(r'جنت‌آباد شمالی|جنت آباد شمالی|جنت‌آباد جنوبی|جنت آباد جنوبی|جنت‌آباد مرکزی|جنت آباد مرکزی|جنت‌آباد|جنت آباد|پونک|سردار جنگل|همیلا|شهرک نفت|شهرک هما|میرزابابایی|گیشا|اشرفی اصفهانی|بلوار فردوس|بنفشه|کمالی|شهران|باغ فیض|چهاردیواری|چهار دیواری'));
       }
     } else if (widget.kind == 'مشتری') {
       if (voiceTransferredFields.contains('budget')) remove(RegExp(r'(?:بودجه|قیمت|تا سقف)?\s*[0-9][0-9,٬]*(?:\s*(?:میلیارد|میلیون|هزار))?\s*(?:تومان)?'));
