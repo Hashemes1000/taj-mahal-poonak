@@ -2183,7 +2183,7 @@ class _RecordFormState extends State<RecordForm> {
           var requested = explicitArea.group(1)!.trim();
           final stop = RegExp(r'(?:بودجه|قیمت|تا سقف|خرید|فروش|آپارتمان|خانه|تلفن|شماره تماس|[0-9]+\s*متر|[0-9]+\s*خواب)').firstMatch(requested);
           if (stop != null) requested = requested.substring(0, stop.start).trim();
-          requested = requested.replaceFirst(RegExp(r'^[،؛,:：\\s]+'), '').replaceFirst(RegExp(r'[،؛,:：\\s]+
+          requested = requested.trim();
         final areaHits = <MapEntry<int, String>>[];
         for (final area in areas) {
           var from = 0;
