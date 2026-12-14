@@ -1764,6 +1764,7 @@ class _RecordFormState extends State<RecordForm> {
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
     voiceBase = voiceTranscriptController.text.trim();
     recognized = '';
+    voiceTransferredFields.clear();
     try {
       final ok = await speech.initialize(
         onStatus: (status) {
@@ -1794,15 +1795,19 @@ class _RecordFormState extends State<RecordForm> {
         partialResults: true,
         cancelOnError: false,
         onResult: (result) {
+          final chunk = result.recognizedWords.trim();
           if (result.finalResult) {
-            final chunk = result.recognizedWords.trim();
             if (chunk.isNotEmpty) {
               voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
               parseVoice(chunk);
             }
             recognized = '';
           } else {
+            // Transfer complete field phrases while the user is still speaking.
+            // Number-only partial hypotheses (for example "7" before "74 متر")
+            // do not match because every numeric field requires its unit/label.
             recognized = result.recognizedWords;
+            if (chunk.isNotEmpty) parseVoice(chunk);
           }
           if (widget.kind != 'مشتری') {
             final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
@@ -1912,7 +1917,6 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String parseVoice(String s) {
-    voiceTransferredFields.clear();
     final text = _digits(s);
     void match(String key, String pattern) {
       final m = RegExp(pattern).firstMatch(text);
