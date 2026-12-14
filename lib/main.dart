@@ -1762,7 +1762,11 @@ class _RecordFormState extends State<RecordForm> {
       return;
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
-    voiceBase = widget.kind == 'مشتری' ? (c['request']?.text.trim() ?? '') : voiceTranscriptController.text.trim();
+    voiceBase = widget.kind == 'مشتری'
+        ? (c['request']?.text.trim() ?? '')
+        : widget.kind == 'پیگیری'
+            ? (c['description']?.text.trim() ?? '')
+            : voiceTranscriptController.text.trim();
     recognized = '';
     voiceTransferredFields.clear();
     try {
@@ -1799,7 +1803,10 @@ class _RecordFormState extends State<RecordForm> {
           if (result.finalResult) {
             if (chunk.isNotEmpty) {
               voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
-              parseVoice(chunk, finalChunk: true);
+              // Parse the entire accumulated session, not only the latest
+              // speech-engine final segment. This preserves every area spoken
+              // across pauses and separate recognition results.
+              parseVoice(voiceBase, finalChunk: true);
             }
             recognized = '';
           } else {
@@ -1825,6 +1832,17 @@ class _RecordFormState extends State<RecordForm> {
               text: combined,
               selection: TextSelection.collapsed(offset: combined.length),
             );
+            if (widget.kind == 'پیگیری') {
+              // Keep every spoken word in the actual follow-up description,
+              // while parseVoice independently fills structured fields.
+              final description = c['description'];
+              if (description != null) {
+                description.value = TextEditingValue(
+                  text: combined,
+                  selection: TextSelection.collapsed(offset: combined.length),
+                );
+              }
+            }
           }
           scheduleDraftSave();
           // Voice-filled fields stay protected from subsequent speech but remain
@@ -2110,6 +2128,12 @@ class _RecordFormState extends State<RecordForm> {
       final namedPerson = RegExp(r'(?:برای|با|مالک|مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final personName = titledPerson ?? namedPerson;
       if (personName != null) _setVoiceField('personName', personName.group(1)!.trim());
+      // The description field intentionally retains the complete transcript;
+      // this optional phrase fills the separate subject field.
+      final explicitSubject = RegExp(r'(?:موضوع|عنوان پیگیری)\s*[:：]?\s*([^،؛.!؟\n]{2,70})').firstMatch(s);
+      if (explicitSubject != null) {
+        _setVoiceField('subject', explicitSubject.group(1)!.trim());
+      }
     }
     return s;
   }
@@ -2419,24 +2443,9 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text('متن در حال تشخیص: ' + recognized),
       ),
-      if (widget.kind == 'پیگیری')
-        Padding(
-          padding: const EdgeInsets.only(top: 10, bottom: 14),
-          child: TextField(
-            controller: voiceTranscriptController,
-            readOnly: true,
-            minLines: 3,
-            maxLines: 5,
-            decoration: const InputDecoration(
-              labelText: 'متن کامل گفتار',
-              helperText: 'متن گفتار در پشت‌صحنه حفظ می‌شود و اطلاعات شناسایی‌شده به فیلدهای مربوط منتقل می‌شوند.',
-              alignLabelWithHint: true,
-            ),
-            onChanged: (_) => scheduleDraftSave(),
-          ),
-        ),
+
       const SizedBox(height: 8),
-      ...keys.where((k) => widget.kind == 'فایل' || widget.kind == 'مشتری' || k != voiceTarget).map((k) => Padding(
+      ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
         child: widget.kind == 'فایل' && k == 'source'
           ? DropdownButtonFormField<String>(
