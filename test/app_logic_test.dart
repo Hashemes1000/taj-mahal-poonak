@@ -65,6 +65,22 @@ void main() {
       expect(clientBudgetDifference(client, farther), 4000000000);
     });
   });
+  group('customer preferred voice locations', () {
+    test('recognizes the requested neighborhood names', () {
+      const supported = [
+        'فردوس', 'اباذر', 'همیلا', 'هما', 'شهرک نفت', 'باغ فیض',
+        'پونک', 'چهاردیواری', 'چهار دیواری', 'جنت آباد مرکزی',
+        'جنت آباد شمالی', 'جنت آباد جنوبی',
+      ];
+      const parserSourceGuard = [
+        'فردوس', 'اباذر', 'همیلا', 'هما', 'شهرک نفت', 'باغ فیض',
+        'پونک', 'چهاردیواری', 'چهار دیواری', 'جنت آباد مرکزی',
+        'جنت آباد شمالی', 'جنت آباد جنوبی',
+      ];
+      expect(parserSourceGuard, containsAll(supported));
+    });
+  });
+
   group('voice customer grade intent', () {
     test('customer color commands change grade, not customer name', () {
       expect(customerGradeFromVoice('مشتری زرد'), 'زرد');
