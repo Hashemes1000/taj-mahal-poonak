@@ -1367,20 +1367,8 @@ class _MainPageState extends State<MainPage> {
       final photos = kind == 'فایل' ? paths.where((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).toList() : <String>[];
       final photo = photos.isNotEmpty ? photos.first : null;
       final details = kind == 'فایل'
-        ? [
-            'قیمت کل: ${r['price'] ?? '-'}',
-            'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد در هر طبقه',
-            'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
-            'محدوده: ${r['address'] ?? '-'}',
-            if ((r['addressDetails'] ?? '').toString().trim().isNotEmpty) 'جزئیات آدرس: ${r['addressDetails']}',
-            'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'}',
-            'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'}',
-            'انباری: ${r['storage'] ?? '-'} | بالکن: ${r['balcony'] ?? '-'}',
-            'تاریخ ثبت اولیه: ${_createdAtDateTimeLabel(r['createdAt'])}',
-            'آخرین بروزرسانی: ${_createdAtDateTimeLabel(r['updatedAt'] ?? r['createdAt'])}',
-            'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
-            'دفتر: ${r['office'] ?? 'املاک تاج محل'}',
-          ].join('\n')
+        ? ['آخرین بروزرسانی: ${_createdAtDateTimeLabel(r['updatedAt'] ?? r['createdAt'])}'].join('\n')
+        : kind == 'مشتری'
         : kind == 'مشتری'
           ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
@@ -2473,8 +2461,8 @@ class RecordPreviewPage extends StatelessWidget {
       'امکانات: ${record['features'] ?? '-'}',
       'مالک: ${record['owner'] ?? '-'}',
       'شماره مالک: ${record['ownerPhone'] ?? '-'}',
-      'تاریخ و ساعت ثبت: ${_createdDate()}',
-      if ((record['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdDateTimeFromRaw(record['updatedAt'])}',
+      'تاریخ ثبت اولیه: ${_createdDateTimeFromRaw(record['createdAt'])}',
+      'آخرین بروزرسانی: ${_createdDateTimeFromRaw(record['updatedAt'] ?? record['createdAt'])}',
     ];
     if (kind == 'مشتری') return [
       'نام: ${record['name'] ?? '-'}',
