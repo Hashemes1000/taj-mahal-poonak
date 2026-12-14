@@ -235,7 +235,7 @@ String _normalizeAreaName(String value) => value
     .replaceAll('آ', 'ا')
     .replaceAll(RegExp(r'[\s‌ـ\-]+'), '');
 
-String _normalizeVoiceLocation(String value) => value
+String normalizeVoiceLocationText(String value) => value
     .replaceAll('ي', 'ی')
     .replaceAll('ك', 'ک')
     .replaceAll('آ', 'ا')
@@ -243,8 +243,8 @@ String _normalizeVoiceLocation(String value) => value
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
-List<String> _extractVoiceLocations(String source, {required bool customer}) {
-  final text = _normalizeVoiceLocation(source);
+List<String> extractVoiceLocations(String source, {required bool customer}) {
+  final text = normalizeVoiceLocationText(source);
   final prefix = customer
       ? RegExp(r'(?:محدوده(?:\s+(?:درخواستی|درخواست|مورد\s+نظر|مورد\s+درخواست|ملک))?|لوکیشن(?:ی)?|موقعیت(?:ی)?|منطقه(?:های)?)\s*(?:مشتری)?\s*[:：]?\s*')
       : RegExp(r'(?:محدوده(?:\s+(?:ملک|مورد\s+نظر))?|لوکیشن(?:\s+ملک)?|موقعیت(?:\s+ملک)?|آدرس(?:\s+کامل)?)\s*[:：]?\s*');
@@ -2103,7 +2103,7 @@ class _RecordFormState extends State<RecordForm> {
         if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
       if (finalChunk) {
-        for (final location in _extractVoiceLocations(s, customer: false)) {
+        for (final location in extractVoiceLocations(s, customer: false)) {
           _setVoiceField('address', location, append: true);
         }
         const places = [
@@ -2179,7 +2179,7 @@ class _RecordFormState extends State<RecordForm> {
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       if (finalChunk) {
-        for (final location in _extractVoiceLocations(s, customer: true)) {
+        for (final location in extractVoiceLocations(s, customer: true)) {
           _setVoiceField('preferredArea', location, append: true);
         }
         const areas = ['سازمان برنامه شمالی','سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','شهرک غرب','سعادت‌آباد','سعادت آباد','مرزداران','ستارخان','صادقیه','تهرانسر','اکباتان','شهر زیبا','بلوار فردوس','فردوس غرب','فردوس شرق','اشرفی اصفهانی','سازمان برنامه','چهار دیواری','چهاردیواری','سردار جنگل','میرزابابایی','شهرک نفت','شهرک هما','باغ فیض','جنت‌آباد','جنت آباد','پونک','همیلا','گیشا','شهران','اباذر','کمالی','بنفشه'];
@@ -2962,9 +2962,9 @@ class _PreviewMediaState extends State<_PreviewMedia> {
 }
 ), '').trim();
     if (value.length < 2) return;
-    final n = _normalizeVoiceLocation(value);
+    final n = normalizeVoiceLocationText(value);
     if (found.any((x) {
-      final old = _normalizeVoiceLocation(x);
+      final old = normalizeVoiceLocationText(x);
       return old == n || old.contains(n) || n.contains(old);
     })) return;
     found.add(value);
@@ -2984,7 +2984,7 @@ class _PreviewMediaState extends State<_PreviewMedia> {
     'شهران','اباذر','کمالی','بنفشه'
   ];
   for (final place in places) {
-    if (text.contains(_normalizeVoiceLocation(place))) add(place);
+    if (text.contains(normalizeVoiceLocationText(place))) add(place);
   }
   return found;
 }
