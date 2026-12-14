@@ -1698,7 +1698,11 @@ class _RecordFormState extends State<RecordForm> {
     if (draftFinalized) return;
     final p = await SharedPreferences.getInstance();
     if (draftFinalized) return;
-    final d = <String, dynamic>{for (final k in keys) k: c[k]?.text ?? '', 'voiceTranscript': voiceTranscriptController.text, 'media': media};
+    final d = <String, dynamic>{
+      for (final k in keys) k: c[k]?.text ?? '',
+      if (widget.kind != 'مشتری') 'voiceTranscript': voiceTranscriptController.text,
+      'media': media,
+    };
     await p.setString(draftKey, jsonEncode(d));
   }
 
@@ -1759,11 +1763,13 @@ class _RecordFormState extends State<RecordForm> {
           } else {
             recognized = result.recognizedWords;
           }
-          final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
-          voiceTranscriptController.value = TextEditingValue(
-            text: combined,
-            selection: TextSelection.collapsed(offset: combined.length),
-          );
+          if (widget.kind != 'مشتری') {
+            final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+            voiceTranscriptController.value = TextEditingValue(
+              text: combined,
+              selection: TextSelection.collapsed(offset: combined.length),
+            );
+          }
           scheduleDraftSave();
           // Voice-filled fields stay protected from subsequent speech but remain
           // editable manually in their respective text fields.
@@ -2181,7 +2187,9 @@ class _RecordFormState extends State<RecordForm> {
     draftTimer?.cancel();
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
-    data['voiceTranscript'] = voiceTranscriptController.text;
+    if (widget.kind != 'مشتری') {
+      data['voiceTranscript'] = voiceTranscriptController.text;
+    }
     if (widget.kind == 'فایل') {
       data['address'] = mergeFileAddress(data['address'], widget.old?['addressDetails']);
       data.remove('addressDetails');
@@ -2307,7 +2315,7 @@ class _RecordFormState extends State<RecordForm> {
         padding: EdgeInsets.only(top: 8),
         child: Text('برای پایان، دکمه قرمز را بزن.', textAlign: TextAlign.center),
       ),
-      if (recognized.isNotEmpty) Padding(
+      if (widget.kind != 'مشتری' && recognized.isNotEmpty) Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text('متن در حال تشخیص: ' + recognized),
       ),
