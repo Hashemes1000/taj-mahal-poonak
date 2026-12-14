@@ -2111,7 +2111,7 @@ class _RecordFormState extends State<RecordForm> {
           final hit = placeHits[i];
           final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
           final tail = cleanAddressTail(
-            s.substring((hit.key + hit.value.length).clamp(0, end), end)
+            s.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
           );
           addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
         }
