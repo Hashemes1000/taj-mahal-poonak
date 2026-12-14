@@ -66,18 +66,12 @@ void main() {
     });
   });
   group('customer preferred voice locations', () {
-    test('recognizes the requested neighborhood names', () {
-      const supported = [
+    test('recognizes all requested neighborhoods', () {
+      expect(customerPreferredVoiceAreas, containsAll([
         'فردوس', 'اباذر', 'همیلا', 'هما', 'شهرک نفت', 'باغ فیض',
         'پونک', 'چهاردیواری', 'چهار دیواری', 'جنت آباد مرکزی',
         'جنت آباد شمالی', 'جنت آباد جنوبی',
-      ];
-      const parserSourceGuard = [
-        'فردوس', 'اباذر', 'همیلا', 'هما', 'شهرک نفت', 'باغ فیض',
-        'پونک', 'چهاردیواری', 'چهار دیواری', 'جنت آباد مرکزی',
-        'جنت آباد شمالی', 'جنت آباد جنوبی',
-      ];
-      expect(parserSourceGuard, containsAll(supported));
+      ]));
     });
   });
 
