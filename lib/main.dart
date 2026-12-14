@@ -1766,7 +1766,9 @@ class _RecordFormState extends State<RecordForm> {
         ? (c['request']?.text.trim() ?? '')
         : widget.kind == 'پیگیری'
             ? (c['description']?.text.trim() ?? '')
-            : voiceTranscriptController.text.trim();
+            : (voiceTranscriptController.text.trim().isNotEmpty
+                ? voiceTranscriptController.text.trim()
+                : (c['features']?.text.trim() ?? ''));
     recognized = '';
     voiceTransferredFields.clear();
     try {
@@ -1838,6 +1840,16 @@ class _RecordFormState extends State<RecordForm> {
               final description = c['description'];
               if (description != null) {
                 description.value = TextEditingValue(
+                  text: combined,
+                  selection: TextSelection.collapsed(offset: combined.length),
+                );
+              }
+            } else if (widget.kind == 'فایل') {
+              // Preserve the complete spoken property description in the
+              // visible saved file details, alongside separately parsed fields.
+              final features = c['features'];
+              if (features != null) {
+                features.value = TextEditingValue(
                   text: combined,
                   selection: TextSelection.collapsed(offset: combined.length),
                 );
@@ -2043,35 +2055,65 @@ class _RecordFormState extends State<RecordForm> {
         if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
       if (finalChunk) {
-        const places = ['جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','جنت‌آباد','جنت آباد','شهرک هما','شهرک نفت','همیلا','پونک','سردار جنگل','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی','شهران','باغ فیض','چهاردیواری','چهار دیواری'];
+        const places = [
+          'سازمان برنامه شمالی','سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی',
+          'جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی',
+          'شهرک غرب','سعادت‌آباد','سعادت آباد','مرزداران','ستارخان','صادقیه',
+          'تهرانسر','اکباتان','شهر زیبا','بلوار فردوس','فردوس غرب','فردوس شرق',
+          'اشرفی اصفهانی','سازمان برنامه','چهار دیواری','چهاردیواری',
+          'سردار جنگل','میرزابابایی','شهرک هما','شهرک نفت','باغ فیض',
+          'جنت‌آباد','جنت آباد','همیلا','پونک','گیشا','شهران','اباذر',
+          'کمالی','بنفشه'
+        ];
+        void addAddress(String raw) {
+          var value = raw.trim();
+          value = value.replaceFirst(RegExp(r'^(?:در|محدوده|محله|آدرس(?: کامل)?|واقع در|لوکیشن)\s*[:：]?\s*'), '');
+          value = value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '');
+          value = value.replaceFirst(RegExp(r'[،؛,:：\s]+$'), '');
+          if (value.isEmpty || value.length < 3) return;
+          _setVoiceField('address', value, append: true);
+        }
+        String cleanAddressTail(String raw) {
+          var value = raw.trim();
+          final stop = RegExp(
+            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|طبقه\s*[0-9]+|[0-9]+\s*واحد|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری)'
+          ).firstMatch(value);
+          if (stop != null) value = value.substring(0, stop.start);
+          return value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '')
+              .replaceFirst(RegExp(r'[،؛,:：\s]+$'), '').trim();
+        }
+
+        // First capture explicitly spoken address/location phrases, including
+        // streets, alleys and building details not present in the known-area list.
+        final explicitAddresses = RegExp(
+          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر)?|محله|واقع در|لوکیشن)\s*[:：]?\s*([^.!؟\n]+)'
+        ).allMatches(s);
+        for (final match in explicitAddresses) {
+          addAddress(cleanAddressTail(match.group(1) ?? ''));
+        }
+
+        // Also recognize known neighborhoods even when the speaker does not
+        // introduce them with the word "address" or "location".
         final placeHits = <MapEntry<int, String>>[];
         for (final place in places) {
           var from = 0;
           while (from < s.length) {
             final at = s.indexOf(place, from);
             if (at < 0) break;
-            if (!placeHits.any((hit) => hit.key == at)) placeHits.add(MapEntry(at, place));
+            if (!placeHits.any((hit) => hit.key == at)) {
+              placeHits.add(MapEntry(at, place));
+            }
             from = at + place.length;
           }
         }
         placeHits.sort((a, b) => a.key.compareTo(b.key));
-        if (placeHits.isNotEmpty) {
-          for (var i = 0; i < placeHits.length; i++) {
-            final hit = placeHits[i];
-            final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
-            var tail = s.substring((hit.key + hit.value.length).clamp(0, end)).trim();
-            final stop = RegExp(r'(?:[0-9]+ *متر|[0-9]+ *خواب|طبقه *[0-9]+|قیمت|میلیارد|میلیون|فول امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس)').firstMatch(tail);
-            if (stop != null) tail = tail.substring(0, stop.start).trim();
-            tail = tail.replaceFirst(RegExp(r'^[،؛,:： ]+'), '').trim();
-            tail = tail.replaceFirst(RegExp(r'[،؛,:： ]+$'), '').trim();
-            final fullAddress = tail.isEmpty ? hit.value : '${hit.value}، $tail';
-            _setVoiceField('address', fullAddress, append: true);
-          }
-        } else {
-          final addressMatches = RegExp(r'(?:آدرس|واقع در|محدوده|محله) *[:：]? *([^.!؟]{3,140})').allMatches(s);
-          for (final match in addressMatches) {
-            _setVoiceField('address', match.group(1)!.trim(), append: true);
-          }
+        for (var i = 0; i < placeHits.length; i++) {
+          final hit = placeHits[i];
+          final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
+          final tail = cleanAddressTail(
+            s.substring((hit.key + hit.value.length).clamp(0, end), end)
+          );
+          addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
         }
       }
     } else if (widget.kind == 'مشتری') {
