@@ -320,6 +320,7 @@ class _MainPageState extends State<MainPage> {
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
   bool showTaskHistory = false;
+  String? lastAlarmError;
   final TextEditingController fileSearchController = TextEditingController();
 
   Future<void> requestFullScreenAlarmPermission() async {
@@ -683,7 +684,7 @@ class _MainPageState extends State<MainPage> {
       } else {
         taskSaveMessage = alarmScheduled
             ? 'پیگیری ذخیره شد و آلارم در گوشی ثبت شد.'
-            : 'پیگیری ذخیره شد، اما آلارم ثبت نشد. مجوز اعلان و آلارم دقیق را بررسی کن.';
+            : 'پیگیری ذخیره شد، اما آلارم ثبت نشد: ${lastAlarmError ?? 'علت مشخص نشد'}';
       }
     }
     if (kind == 'مشتری' && old != null) {
@@ -713,6 +714,7 @@ class _MainPageState extends State<MainPage> {
 
   Future<bool> scheduleTaskAlarm(Map<String, dynamic> task) async {
     var alarmId = task['alarmId'] is int ? task['alarmId'] as int : 0;
+    lastAlarmError = null;
     try {
       // Keep a stable notification ID so editing replaces the old reminder.
       if (alarmId <= 0) {
@@ -816,6 +818,7 @@ class _MainPageState extends State<MainPage> {
       }
       return true;
     } catch (error) {
+      lastAlarmError = error.toString();
       debugPrint('Taj Mahal alarm scheduling failed: $error');
       return false;
     }
@@ -830,7 +833,7 @@ class _MainPageState extends State<MainPage> {
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(alarmScheduled ? 'پیگیری به فردا منتقل و آلارم آن ثبت شد.' : 'پیگیری به فردا منتقل شد؛ آلارم ثبت نشد و باید مجوزها بررسی شود.'),
+        content: Text(alarmScheduled ? 'پیگیری به فردا منتقل و آلارم آن ثبت شد.' : 'پیگیری به فردا منتقل شد؛ خطای آلارم: ${lastAlarmError ?? 'علت مشخص نشد'}'),
       ));
     }
   }
