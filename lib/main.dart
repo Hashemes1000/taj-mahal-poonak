@@ -1369,7 +1369,6 @@ class _MainPageState extends State<MainPage> {
       final details = kind == 'فایل'
         ? ['آخرین بروزرسانی: ${_createdAtDateTimeLabel(r['updatedAt'] ?? r['createdAt'])}'].join('\n')
         : kind == 'مشتری'
-        : kind == 'مشتری'
           ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
