@@ -35,4 +35,14 @@ void main() {
       expect(clientBudgetDifference(client, farther), 4000000000);
     });
   });
+  group('voice customer grade intent', () {
+    test('customer color commands change grade, not customer name', () {
+      expect(customerGradeFromVoice('مشتری زرد'), 'زرد');
+      expect(customerGradeFromVoice('رنگ مشتری قرمز'), 'قرمز');
+      expect(customerGradeFromVoice('درجه مشتری طلایی'), 'طلایی');
+      expect(customerGradeFromVoice('مشتری خاکستری'), 'خاکستری');
+      expect(customerGradeFromVoice('آقای محمودی'), isNull);
+    });
+  });
+
 }
