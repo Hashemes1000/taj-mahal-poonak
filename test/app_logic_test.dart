@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taj_mahal_poonak/main.dart';
 
@@ -9,23 +10,14 @@ void main() {
       expect(fileNeighborhoodLabel('جنت‌آباد شمالی، کوچه ۱۲'), 'جنت‌آباد شمالی');
     });
 
-    test('summarizes only available unit amenities', () {
-      expect(fileCardAmenities({'parking':'دارد','elevator':'دارد','storage':'ندارد','balcony':'دارد'}),
-          'پارکینگ | آسانسور | بالکن');
-      expect(fileCardAmenities({'parking':'ندارد'}), 'امکانات ثبت نشده');
-    });
-
-    test('merges legacy address details into the single address field', () {
-      expect(mergeFileAddress('همیلا', 'خیابان نمونه، پلاک ۲۱'), 'همیلا، خیابان نمونه، پلاک ۲۱');
-      expect(mergeFileAddress('همیلا، خیابان نمونه', 'خیابان نمونه'), 'همیلا، خیابان نمونه');
-    });
-  });
-
-  group('file card presentation', () {
-    test('shows only the main neighborhood in the card label', () {
-      expect(fileNeighborhoodLabel('همیلا، خیابان نمونه، پلاک ۲۱'), 'همیلا');
-      expect(fileNeighborhoodLabel('شهرک نفت، خیابان اول'), 'شهرک نفت');
-      expect(fileNeighborhoodLabel('جنت‌آباد شمالی، کوچه ۱۲'), 'جنت‌آباد شمالی');
+    test('uses fixed card colors for Poonak and other neighborhood groups', () {
+      expect(fileCardColor('پونک، میرزابابایی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
+      expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
+      expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
+      expect(fileCardColor('شهرک نفت'), const Color(0xFF70408F));
+      expect(fileCardColor('چهار دیواری'), const Color(0xFF70408F));
+      expect(fileCardColor('گیشا'), isNull);
     });
 
     test('summarizes only available unit amenities', () {
