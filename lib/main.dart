@@ -1762,7 +1762,7 @@ class _RecordFormState extends State<RecordForm> {
       return;
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
-    voiceBase = voiceTranscriptController.text.trim();
+    voiceBase = widget.kind == 'مشتری' ? (c['request']?.text.trim() ?? '') : voiceTranscriptController.text.trim();
     recognized = '';
     voiceTransferredFields.clear();
     try {
@@ -1809,8 +1809,18 @@ class _RecordFormState extends State<RecordForm> {
             recognized = result.recognizedWords;
             if (chunk.isNotEmpty) parseVoice(chunk);
           }
-          if (widget.kind != 'مشتری') {
-            final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+          final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+          if (widget.kind == 'مشتری') {
+            // Keep the full spoken request in its own visible field. Partial
+            // hypotheses replace only the current phrase; finalized phrases append.
+            final request = c['request'];
+            if (request != null) {
+              request.value = TextEditingValue(
+                text: combined,
+                selection: TextSelection.collapsed(offset: combined.length),
+              );
+            }
+          } else {
             voiceTranscriptController.value = TextEditingValue(
               text: combined,
               selection: TextSelection.collapsed(offset: combined.length),
@@ -2381,7 +2391,7 @@ class _RecordFormState extends State<RecordForm> {
           ),
         ),
       const SizedBox(height: 8),
-      ...keys.where((k) => widget.kind == 'فایل' || k != voiceTarget).map((k) => Padding(
+      ...keys.where((k) => widget.kind == 'فایل' || widget.kind == 'مشتری' || k != voiceTarget).map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
         child: widget.kind == 'فایل' && k == 'source'
           ? DropdownButtonFormField<String>(
