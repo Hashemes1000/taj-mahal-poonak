@@ -34,7 +34,7 @@ const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
 final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
-const String alarmChannelId = 'taj_mahal_followups_alarm_v2';
+const String alarmChannelId = 'taj_mahal_single_alarm_v3';
 const int testAlarmNotificationId = 2147483000;
 final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -48,33 +48,6 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
   if (response.actionId == 'stop_alarm') {
     await FlutterRingtonePlayer().stop();
     await notifications.cancel(responseId);
-    return;
-  }
-  if (response.actionId == 'snooze_10') {
-    await FlutterRingtonePlayer().stop();
-    final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
-    await notifications.zonedSchedule(
-      responseId,
-      (data['subject'] ?? 'یادآوری پیگیری').toString(),
-      (data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-      when,
-      const NotificationDetails(android: AndroidNotificationDetails(
-        alarmChannelId, 'یادآورهای تاج محل',
-        channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
-        importance: Importance.max, priority: Priority.max, playSound: true,
-        enableVibration: true, category: AndroidNotificationCategory.alarm,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        visibility: NotificationVisibility.public,
-        fullScreenIntent: true, ongoing: true, autoCancel: false,
-        actions: <AndroidNotificationAction>[
-          AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
-          AndroidNotificationAction('snooze_10', '۱۰ دقیقه تعویق', showsUserInterface: true),
-        ],
-      )),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      payload: payload,
-    );
     return;
   }
   if (payload.isNotEmpty) {
@@ -100,42 +73,13 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true));
+      // The scheduled Android notification itself plays one alarm-category sound.
     });
   }
 
   Future<void> _stopAndClose() async {
     await FlutterRingtonePlayer().stop();
     await notifications.cancel(widget.notificationId);
-    if (mounted) Navigator.pop(context);
-  }
-
-  Future<void> _snooze() async {
-    final when = tz.TZDateTime.now(tz.local).add(const Duration(minutes: 10));
-    final payload = jsonEncode(widget.data);
-    await notifications.zonedSchedule(
-      widget.notificationId,
-      (widget.data['subject'] ?? 'یادآوری پیگیری').toString(),
-      (widget.data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-      when,
-      const NotificationDetails(android: AndroidNotificationDetails(
-        alarmChannelId, 'یادآورهای تاج محل',
-        channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
-        importance: Importance.max, priority: Priority.max, playSound: true,
-        enableVibration: true, category: AndroidNotificationCategory.alarm,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        visibility: NotificationVisibility.public,
-        fullScreenIntent: true, ongoing: true, autoCancel: false,
-        actions: <AndroidNotificationAction>[
-          AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
-          AndroidNotificationAction('snooze_10', '۱۰ دقیقه تعویق', showsUserInterface: true),
-        ],
-      )),
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-      payload: payload,
-    );
-    await FlutterRingtonePlayer().stop();
     if (mounted) Navigator.pop(context);
   }
 
@@ -175,12 +119,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             onPressed: _stopAndClose,
             icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
           )),
-          const SizedBox(height: 10),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: _snooze,
-            icon: const Icon(Icons.snooze), label: const Text('تعویق ۱۰ دقیقه‌ای'),
-            style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
-          )),
+
         ]),
       ))),
     ),
@@ -424,8 +363,8 @@ class _MainPageState extends State<MainPage> {
           audioAttributesUsage: AudioAttributesUsage.alarm,
           visibility: NotificationVisibility.public,
           fullScreenIntent: true,
-          ongoing: true,
-          autoCancel: false,
+          ongoing: false,
+          autoCancel: true,
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -2209,7 +2148,14 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> chooseTaskTime() async {
-    final picked = await showTimePicker(context: context, initialTime: TimeOfDay.now());
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.now(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
     if (picked != null) {
       c['time']?.text = '${picked.hour.toString().padLeft(2,'0')}:${picked.minute.toString().padLeft(2,'0')}';
       scheduleDraftSave(); setState(() {});
