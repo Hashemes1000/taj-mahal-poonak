@@ -250,6 +250,22 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
   return firstPart.isEmpty ? address : firstPart;
 }
 
+Color? fileCardColor(String rawAddress) {
+  final address = _normalizeAreaName(rawAddress);
+  // Purple neighborhoods take priority over broader keyword matches.
+  if (address.contains('نفت') || address.contains('چهاردیواری')) {
+    return const Color(0xFF70408F);
+  }
+  if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
+    return const Color(0xFFE5BD55);
+  }
+  if (address.contains('جنتاباد') &&
+      ['شمالی', 'جنوبی', 'مرکزی'].any(address.contains)) {
+    return const Color(0xFF287A50);
+  }
+  return null;
+}
+
 String fileCardAmenities(Map<String, dynamic> record) {
   const labels = <String, String>{
     'parking': 'پارکینگ',
@@ -1364,23 +1380,11 @@ class _MainPageState extends State<MainPage> {
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = mergeFileAddress(r['address'], r['addressDetails']);
-      final normalizedAddress = _normalizeAreaName(address);
-      final isJannatArea = normalizedAddress.contains('جنتاباد') &&
-          ['شمالی', 'جنوبی', 'مرکزی'].any(normalizedAddress.contains);
-      final isGoldArea = ['شهرکهما', 'همیلا', 'هما'].any(normalizedAddress.contains);
-      final isPurpleArea = normalizedAddress.contains('نفت') ||
-          normalizedAddress.contains('چهاردیواری');
       final neighborhoodLabel = fileNeighborhoodLabel(address);
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
         : kind == 'فایل'
-            ? (isPurpleArea
-                ? const Color(0xFF70408F)
-                : isGoldArea
-                    ? const Color(0xFFE5BD55)
-                    : isJannatArea
-                        ? const Color(0xFF287A50)
-                        : null)
+            ? fileCardColor(address)
             : null;
       // Keep category colors fixed in light/dark mode and choose readable ink by contrast.
       // Purple and green use white text; gold and pale customer grades use deep charcoal.
@@ -2234,23 +2238,13 @@ class _RecordFormState extends State<RecordForm> {
                 .replaceAll('ك', 'ک')
                 .replaceAll('آ', 'ا')
                 .replaceAll(RegExp(r'[\s‌ـ]+'), '');
-            final isJannatArea = normalized.contains('جنتاباد') &&
-                ['شمالی', 'جنوبی', 'مرکزی'].any(normalized.contains);
-            final isGoldArea = ['شهرکهما', 'همیلا', 'هما'].any(normalized.contains);
-            final isPurpleArea = normalized.contains('نفت') ||
-                normalized.contains('چهاردیواری');
-            final ribbonColor = isPurpleArea
-                ? const Color(0xFF70408F)
-                : isGoldArea
-                    ? const Color(0xFFE5BD55)
-                    : isJannatArea
-                        ? const Color(0xFF287A50)
-                        : Theme.of(context).colorScheme.surfaceContainerHighest;
-            final textColor = (isPurpleArea || isJannatArea)
-                ? Colors.white
-                : isGoldArea
-                    ? const Color(0xFF241D12)
-                    : Theme.of(context).colorScheme.onSurface;
+            final fixedColor = fileCardColor(address);
+            final ribbonColor = fixedColor ?? Theme.of(context).colorScheme.surfaceContainerHighest;
+            final textColor = fixedColor == null
+                ? Theme.of(context).colorScheme.onSurface
+                : fixedColor.computeLuminance() < 0.40
+                    ? Colors.white
+                    : const Color(0xFF241D12);
             return Container(
               height: 62,
               margin: const EdgeInsets.only(bottom: 12),
@@ -2317,7 +2311,7 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text('متن در حال تشخیص: ' + recognized),
       ),
-      if (widget.kind != 'فایل')
+      if (widget.kind == 'پیگیری')
         Padding(
           padding: const EdgeInsets.only(top: 10, bottom: 14),
           child: TextField(
