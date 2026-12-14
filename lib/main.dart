@@ -1306,7 +1306,7 @@ class _MainPageState extends State<MainPage> {
       // Category colors remain fixed in both themes; use dark ink on these light color surfaces.
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
-        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFFFF1CF) : normalizedAddress.contains('جنت') ? const Color(0xFFE0F0E4) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
+        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFF4D16A) : normalizedAddress.contains('جنت') ? const Color(0xFFB8E5C1) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFFB36B) : null) : null;
       final cardTextColor = cardTint != null
           ? const Color(0xFF202820)
           : Theme.of(context).colorScheme.onSurface;
