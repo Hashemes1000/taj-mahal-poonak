@@ -2,6 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:taj_mahal_poonak/main.dart';
 
 void main() {
+  group('file card presentation', () {
+    test('shows only the main neighborhood in the card label', () {
+      expect(fileNeighborhoodLabel('همیلا، خیابان نمونه، پلاک ۲۱'), 'همیلا');
+      expect(fileNeighborhoodLabel('شهرک نفت، خیابان اول'), 'شهرک نفت');
+      expect(fileNeighborhoodLabel('جنت‌آباد شمالی، کوچه ۱۲'), 'جنت‌آباد شمالی');
+    });
+
+    test('summarizes only available unit amenities', () {
+      expect(fileCardAmenities({'parking':'دارد','elevator':'دارد','storage':'ندارد','balcony':'دارد'}),
+          'پارکینگ | آسانسور | بالکن');
+      expect(fileCardAmenities({'parking':'ندارد'}), 'امکانات ثبت نشده');
+    });
+
+    test('merges legacy address details into the single address field', () {
+      expect(mergeFileAddress('همیلا', 'خیابان نمونه، پلاک ۲۱'), 'همیلا، خیابان نمونه، پلاک ۲۱');
+      expect(mergeFileAddress('همیلا، خیابان نمونه', 'خیابان نمونه'), 'همیلا، خیابان نمونه');
+    });
+  });
+
   group('money parsing', () {
     test('parses Persian digits and separators', () {
       expect(money('۱,۲۵۰,۰۰۰ تومان'), 1250000);
