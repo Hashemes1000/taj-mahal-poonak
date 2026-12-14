@@ -1303,9 +1303,13 @@ class _MainPageState extends State<MainPage> {
       final normalizedAddress = address
           .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
           .replaceAll(RegExp(r'[\s‌ـ]+'), '');
+      // Category colors remain fixed in both themes; use dark ink on these light color surfaces.
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
-        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFFFF1CF) : normalizedAddress.contains('جنت') ? const Color(0xFFE0F0E4) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
+        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFFFF1CF) : normalizedAddress.contains('جنت') ? const Color(0xFFE0F0E4) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFFE8D6) : null) : null;
+      final cardTextColor = cardTint != null
+          ? const Color(0xFF202820)
+          : Theme.of(context).colorScheme.onSurface;
       return Card(
         color: cardTint,
         margin: const EdgeInsets.only(bottom: 9),
@@ -1338,13 +1342,17 @@ class _MainPageState extends State<MainPage> {
             Container(width: 68, height: 68, decoration: BoxDecoration(color: tiffany.withOpacity(.35), borderRadius: BorderRadius.circular(8)), child: const Icon(Icons.apartment, color: brand)),
           if (kind == 'فایل') const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: cardTextColor)),
             const SizedBox(height: 5),
-            Text(details, style: const TextStyle(fontSize: 12.5, height: 1.5)),
+            Text(details, style: TextStyle(fontSize: 12.5, height: 1.5, color: cardTextColor)),
             if (kind == 'فایل' && (r['ownerPhone'] ?? '').toString().trim().isNotEmpty)
-              Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => _callPhone(r['ownerPhone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس با مالک'))),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cardTextColor),
+                onPressed: () => _callPhone(r['ownerPhone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس با مالک'))),
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
-              Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cardTextColor),
+                onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
             Row(children: [
               const Spacer(),
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
@@ -1403,7 +1411,7 @@ class _MainPageState extends State<MainPage> {
                             : client['grade'] == 'زرد'
                                 ? const Color(0xFFFFF2BD)
                                 : const Color(0xFFE5E8EB),
-                    child: const Icon(Icons.person, size: 19),
+                    child: const Icon(Icons.person, size: 19, color: Color(0xFF202820)),
                   ),
                   const SizedBox(width: 8),
                   Expanded(child: Text(clientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
