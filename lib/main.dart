@@ -23,6 +23,8 @@ const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
 final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
+const String alarmChannelId = 'taj_mahal_followups_alarm_v2';
+const int testAlarmNotificationId = 2147483000;
 final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -46,10 +48,12 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
       (data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
       when,
       const NotificationDetails(android: AndroidNotificationDetails(
-        'taj_mahal_followups', 'یادآورهای تاج محل',
+        alarmChannelId, 'یادآورهای تاج محل',
         channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
         importance: Importance.max, priority: Priority.max, playSound: true,
         enableVibration: true, category: AndroidNotificationCategory.alarm,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        visibility: NotificationVisibility.public,
         fullScreenIntent: true, ongoing: true, autoCancel: false,
         actions: <AndroidNotificationAction>[
           AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
@@ -104,10 +108,12 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
       (widget.data['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
       when,
       const NotificationDetails(android: AndroidNotificationDetails(
-        'taj_mahal_followups', 'یادآورهای تاج محل',
+        alarmChannelId, 'یادآورهای تاج محل',
         channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
         importance: Importance.max, priority: Priority.max, playSound: true,
         enableVibration: true, category: AndroidNotificationCategory.alarm,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        visibility: NotificationVisibility.public,
         fullScreenIntent: true, ongoing: true, autoCancel: false,
         actions: <AndroidNotificationAction>[
           AndroidNotificationAction('stop_alarm', 'توقف', cancelNotification: true),
@@ -179,11 +185,13 @@ Future<void> main() async {
   final launchDetails = await notifications.getNotificationAppLaunchDetails();
   final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   const channel = AndroidNotificationChannel(
-    'taj_mahal_followups',
+    alarmChannelId,
     'یادآورهای تاج محل',
     description: 'هشدار زمان پیگیری مشتریان و مالکین',
     importance: Importance.max,
     playSound: true,
+    enableVibration: true,
+    audioAttributesUsage: AudioAttributesUsage.alarm,
   );
   await android?.createNotificationChannel(channel);
   await android?.requestNotificationsPermission();
@@ -324,6 +332,67 @@ class _MainPageState extends State<MainPage> {
     } catch (error) {
       debugPrint('Full-screen alarm permission request failed: $error');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن تنظیمات مجوز تمام‌صفحه ممکن نشد.')));
+    }
+  }
+
+  Future<void> scheduleTestAlarm() async {
+    final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    try {
+      if (!(await android?.areNotificationsEnabled() ?? false)) {
+        await android?.requestNotificationsPermission();
+      }
+      if (!(await android?.canScheduleExactNotifications() ?? false)) {
+        await android?.requestExactAlarmsPermission();
+      }
+      if (!(await android?.areNotificationsEnabled() ?? false)) {
+        throw StateError('مجوز اعلان‌ها فعال نیست.');
+      }
+      if (!(await android?.canScheduleExactNotifications() ?? false)) {
+        throw StateError('مجوز «آلارم و یادآور دقیق» فعال نیست.');
+      }
+      await notifications.cancel(testAlarmNotificationId);
+      final when = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 30));
+      await notifications.zonedSchedule(
+        testAlarmNotificationId,
+        'آزمایش آلارم تاج محل',
+        'اگر صدا و صفحه هشدار فعال شد، آلارم پیگیری آماده است.',
+        when,
+        const NotificationDetails(android: AndroidNotificationDetails(
+          alarmChannelId, 'آلارم پیگیری تاج محل',
+          channelDescription: 'هشدارهای دقیق و صوتی پیگیری‌ها',
+          importance: Importance.max,
+          priority: Priority.max,
+          playSound: true,
+          enableVibration: true,
+          category: AndroidNotificationCategory.alarm,
+          audioAttributesUsage: AudioAttributesUsage.alarm,
+          visibility: NotificationVisibility.public,
+          fullScreenIntent: true,
+          ongoing: true,
+          autoCancel: false,
+        )),
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        payload: jsonEncode({
+          'subject': 'آزمایش آلارم تاج محل',
+          'description': 'اگر این صفحه باز شده و صدای هشدار را می‌شنوی، عملکرد آلارم فعال است.',
+          'type': 'آزمایش',
+        }),
+      );
+      final pending = await notifications.pendingNotificationRequests();
+      if (!pending.any((item) => item.id == testAlarmNotificationId)) {
+        throw StateError('آلارم آزمایشی در فهرست زمان‌بندی اندروید پیدا نشد.');
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('آلارم آزمایشی برای ۳۰ ثانیه دیگر تنظیم شد؛ گوشی را قفل کن و منتظر بمان.'),
+        duration: Duration(seconds: 6),
+      ));
+    } catch (error) {
+      debugPrint('Taj Mahal test alarm failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('آزمایش آلارم انجام نشد: $error'),
+        duration: const Duration(seconds: 7),
+      ));
     }
   }
 
@@ -713,13 +782,15 @@ class _MainPageState extends State<MainPage> {
         (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
         when,
         const NotificationDetails(android: AndroidNotificationDetails(
-          'taj_mahal_followups', 'یادآورهای تاج محل',
+          alarmChannelId, 'یادآورهای تاج محل',
           channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
           enableVibration: true,
           category: AndroidNotificationCategory.alarm,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        visibility: NotificationVisibility.public,
           fullScreenIntent: true,
           ongoing: true,
           autoCancel: false,
@@ -1169,6 +1240,8 @@ class _MainPageState extends State<MainPage> {
       const Text('۴. صدای هشدار گوشی را بالا نگه دار؛ صدای آلارم از تنظیم صدای هشدار گوشی پیروی می‌کند.'),
       const SizedBox(height: 12),
       OutlinedButton.icon(onPressed: requestFullScreenAlarmPermission, icon: const Icon(Icons.lock_open), label: const Text('فعال‌سازی نمایش تمام‌صفحه آلارم')),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: scheduleTestAlarm, icon: const Icon(Icons.notifications_active), label: const Text('آزمایش صدای آلارم (۳۰ ثانیه‌ای)')),
     ]))),
     const SizedBox(height: 10),
     Card(child: ListTile(
