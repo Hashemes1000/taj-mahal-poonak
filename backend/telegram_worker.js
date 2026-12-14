@@ -59,15 +59,21 @@ export default {
           const name = typeof photo.name === "string" ? photo.name.replace(/[^a-zA-Z0-9._-]/g, "_") : `photo_${i + 1}.jpg`;
           const field = `photo_${i}`;
           form.set(field, new File([binary], name, { type: mime }));
-          const item = { type: "photo", media: `attach://${field}` };
-          if (i === 0 && text.length <= 1024) {
-            item.caption = text;
-            item.parse_mode = "HTML";
+          if (photos.length === 1) {
+            form.set("photo", new File([binary], name, { type: mime }));
+            if (text.length <= 1024) form.set("caption", text);
+          } else {
+            const item = { type: "photo", media: `attach://${field}` };
+            if (i === 0 && text.length <= 1024) item.caption = text;
+            media.push(item);
           }
-          media.push(item);
         }
-        form.set("media", JSON.stringify(media));
-        await telegram("sendMediaGroup", form);
+        if (photos.length === 1) {
+          await telegram("sendPhoto", form);
+        } else {
+          form.set("media", JSON.stringify(media));
+          await telegram("sendMediaGroup", form);
+        }
         if (text.length > 1024) {
           const message = new FormData();
           message.set("chat_id", env.TELEGRAM_CHAT_ID);
