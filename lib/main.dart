@@ -4,15 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
-String? customerGradeFromVoice(String input) {
-  final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
-  if (!RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)').hasMatch(text)) return null;
-  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:طلایی|نزدیک\\s*معامله)').hasMatch(text)) return 'طلایی';
-  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:قرمز|داغ)').hasMatch(text)) return 'قرمز';
-  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:زرد|گرم)').hasMatch(text)) return 'زرد';
-  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:خاکستری|سرد)').hasMatch(text)) return 'خاکستری';
-  return null;
-}
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
@@ -27,6 +18,16 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+String? customerGradeFromVoice(String input) {
+  final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+  if (!RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)').hasMatch(text)) return null;
+  if (RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)\s*(?:به\s*)?(?:طلایی|نزدیک\s*معامله)').hasMatch(text)) return 'طلایی';
+  if (RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)\s*(?:به\s*)?(?:قرمز|داغ)').hasMatch(text)) return 'قرمز';
+  if (RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)\s*(?:به\s*)?(?:زرد|گرم)').hasMatch(text)) return 'زرد';
+  if (RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)\s*(?:به\s*)?(?:خاکستری|سرد)').hasMatch(text)) return 'خاکستری';
+  return null;
+}
 
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
@@ -1973,12 +1974,12 @@ class _RecordFormState extends State<RecordForm> {
       const places = ['جنت‌آباد شمالی','جنت‌آباد جنوبی','جنت‌آباد مرکزی','جنت آباد شمالی','جنت آباد جنوبی','جنت آباد مرکزی','شهرک هما','شهرک نفت','همیلا','پونک','سردار جنگل','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی'];
       String? selectedPlace;
       for (final place in places) { if (s.contains(place)) { selectedPlace = place; break; } }
-      final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\\s*[:：]?\\s*([^،؛.!؟\\n]{3,100})').firstMatch(s);
+      final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^،؛.!؟\n]{3,100})').firstMatch(s);
       if (selectedPlace != null) {
         _setVoiceField('address', selectedPlace);
         final at = s.indexOf(selectedPlace);
         var tail = s.substring((at + selectedPlace.length).clamp(0, s.length)).trim();
-        tail = tail.replaceFirst(RegExp(r'^[،؛,:：\\s]+'), '').trim();
+        tail = tail.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '').trim();
         if (tail.isNotEmpty) _setVoiceField('addressDetails', tail);
       } else if (addressMatch != null) {
         final pieces = addressMatch.group(1)!.trim().split(RegExp(r'[،؛]'));
@@ -2005,8 +2006,8 @@ class _RecordFormState extends State<RecordForm> {
       if (selectedAreas.isNotEmpty) _setVoiceField('preferredArea', selectedAreas.join('، '), append: true);
       final spokenGrade = customerGradeFromVoice(s);
       if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
-      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\\s*([آ-یءئ\\u200c]{2,20}(?:\\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\\u200c]{2,20})?)').firstMatch(s);
-      final explicitName = RegExp(r'(?:اسمش|نامش|نام\\s*مشتری|اسم\\s*مشتری)\\s*([آ-یءئ\\u200c]{2,20}(?:\\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\\u200c]{2,20})?)').firstMatch(s);
+      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
+      final explicitName = RegExp(r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final name = titledName ?? explicitName;
       if (name != null) _setVoiceField('name', name.group(1)!);
     } else if (widget.kind == 'پیگیری') {
