@@ -34,7 +34,7 @@ const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
 final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
-const String alarmChannelId = 'taj_mahal_single_alarm_v3';
+const String alarmChannelId = 'taj_mahal_single_alarm_v4';
 const int testAlarmNotificationId = 2147483000;
 final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -140,6 +140,7 @@ Future<void> main() async {
     description: 'هشدار زمان پیگیری مشتریان و مالکین',
     importance: Importance.max,
     playSound: true,
+    sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
     enableVibration: true,
     audioAttributesUsage: AudioAttributesUsage.alarm,
   );
@@ -375,6 +376,7 @@ class _MainPageState extends State<MainPage> {
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
+          sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
           enableVibration: true,
           category: AndroidNotificationCategory.alarm,
           audioAttributesUsage: AudioAttributesUsage.alarm,
@@ -798,6 +800,7 @@ class _MainPageState extends State<MainPage> {
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
+          sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
           enableVibration: true,
           category: AndroidNotificationCategory.alarm,
         audioAttributesUsage: AudioAttributesUsage.alarm,
@@ -1555,7 +1558,7 @@ class _MainPageState extends State<MainPage> {
       'personName': name,
       'phone': (customer['phone'] ?? '').toString(),
       'date': dateKey,
-      'time': timeKey,
+      'time': '',
       'description': 'پیگیری فوری ثبت شد؛ همین حالا با مشتری تماس بگیر.',
       'completed': false,
     };
