@@ -2066,7 +2066,16 @@ class _RecordFormState extends State<RecordForm> {
             final stop = RegExp(r'(?:[0-9]+ *متر|[0-9]+ *خواب|طبقه *[0-9]+|قیمت|میلیارد|میلیون|فول امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس)').firstMatch(tail);
             if (stop != null) tail = tail.substring(0, stop.start).trim();
             tail = tail.replaceFirst(RegExp(r'^[،؛,:： ]+'), '').trim();
-            tail = tail.replaceFirst(RegExp(r'[،؛,:： ]+
+            tail = tail.replaceFirst(RegExp(r'[،؛,:： ]+$'), '').trim();
+            final fullAddress = tail.isEmpty ? hit.value : '${hit.value}، $tail';
+            _setVoiceField('address', fullAddress, append: true);
+          }
+        } else {
+          final addressMatches = RegExp(r'(?:آدرس|واقع در|محدوده|محله) *[:：]? *([^.!؟]{3,140})').allMatches(s);
+          for (final match in addressMatches) {
+            _setVoiceField('address', match.group(1)!.trim(), append: true);
+          }
+        }
       }
     } else if (widget.kind == 'مشتری') {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
