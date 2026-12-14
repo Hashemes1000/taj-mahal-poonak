@@ -1799,7 +1799,7 @@ class _RecordFormState extends State<RecordForm> {
           if (result.finalResult) {
             if (chunk.isNotEmpty) {
               voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
-              parseVoice(chunk);
+              parseVoice(chunk, finalChunk: true);
             }
             recognized = '';
           } else {
@@ -1935,7 +1935,7 @@ class _RecordFormState extends State<RecordForm> {
     return chosen.toSet().join('، ');
   }
 
-  String parseVoice(String s) {
+  String parseVoice(String s, {bool finalChunk = false}) {
     final text = _digits(s);
     void match(String key, String pattern) {
       final m = RegExp(pattern).firstMatch(text);
@@ -2020,33 +2020,35 @@ class _RecordFormState extends State<RecordForm> {
         final found = entry.value.where((v) => s.contains(v)).toList();
         if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
-      const places = ['جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','جنت‌آباد','جنت آباد','شهرک هما','شهرک نفت','همیلا','پونک','سردار جنگل','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی','شهران','باغ فیض','چهاردیواری','چهار دیواری'];
-      final placeHits = <MapEntry<int, String>>[];
-      for (final place in places) {
-        var from = 0;
-        while (from < s.length) {
-          final at = s.indexOf(place, from);
-          if (at < 0) break;
-          if (!placeHits.any((hit) => hit.key == at)) placeHits.add(MapEntry(at, place));
-          from = at + place.length;
+      if (finalChunk) {
+        const places = ['جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','جنت‌آباد','جنت آباد','شهرک هما','شهرک نفت','همیلا','پونک','سردار جنگل','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی','شهران','باغ فیض','چهاردیواری','چهار دیواری'];
+        final placeHits = <MapEntry<int, String>>[];
+        for (final place in places) {
+          var from = 0;
+          while (from < s.length) {
+            final at = s.indexOf(place, from);
+            if (at < 0) break;
+            if (!placeHits.any((hit) => hit.key == at)) placeHits.add(MapEntry(at, place));
+            from = at + place.length;
+          }
         }
-      }
-      placeHits.sort((a, b) => a.key.compareTo(b.key));
-      if (placeHits.isNotEmpty) {
-        for (var i = 0; i < placeHits.length; i++) {
-          final hit = placeHits[i];
-          final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
-          var tail = s.substring((hit.key + hit.value.length).clamp(0, end)).trim();
-          tail = tail.replaceFirst(RegExp(r'^[،؛,:：\\s]+'), '').trim();
-          tail = tail.replaceFirst(RegExp(r'[،؛,:：\\s]+$'), '').trim();
-          final fullAddress = tail.isEmpty ? hit.value : '${hit.value}، $tail';
-          _setVoiceField('address', fullAddress, append: true);
-        }
-      } else {
-        final addressMatches = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\\s*[:：]?\\s*([^.!؟\\n]{3,140})')
-            .allMatches(s);
-        for (final match in addressMatches) {
-          _setVoiceField('address', match.group(1)!.trim(), append: true);
+        placeHits.sort((a, b) => a.key.compareTo(b.key));
+        if (placeHits.isNotEmpty) {
+          for (var i = 0; i < placeHits.length; i++) {
+            final hit = placeHits[i];
+            final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
+            var tail = s.substring((hit.key + hit.value.length).clamp(0, end)).trim();
+            tail = tail.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '').trim();
+            tail = tail.replaceFirst(RegExp(r'[،؛,:：\s]+$'), '').trim();
+            final fullAddress = tail.isEmpty ? hit.value : '${hit.value}، $tail';
+            _setVoiceField('address', fullAddress, append: true);
+          }
+        } else {
+          final addressMatches = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^.!؟\n]{3,140})')
+              .allMatches(s);
+          for (final match in addressMatches) {
+            _setVoiceField('address', match.group(1)!.trim(), append: true);
+          }
         }
       }
     } else if (widget.kind == 'مشتری') {
@@ -2059,24 +2061,26 @@ class _RecordFormState extends State<RecordForm> {
       }
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
-      const areas = ['جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','جنت‌آباد','جنت آباد','پونک','همیلا','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران','باغ فیض','چهاردیواری','چهار دیواری'];
-      final areaHits = <MapEntry<int, String>>[];
-      for (final area in areas) {
-        var from = 0;
-        while (from < s.length) {
-          final at = s.indexOf(area, from);
-          if (at < 0) break;
-          if (!areaHits.any((hit) => hit.key == at)) areaHits.add(MapEntry(at, area));
-          from = at + area.length;
+      if (finalChunk) {
+        const areas = ['جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','جنت‌آباد','جنت آباد','پونک','همیلا','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران','باغ فیض','چهاردیواری','چهار دیواری'];
+        final areaHits = <MapEntry<int, String>>[];
+        for (final area in areas) {
+          var from = 0;
+          while (from < s.length) {
+            final at = s.indexOf(area, from);
+            if (at < 0) break;
+            if (!areaHits.any((hit) => hit.key == at)) areaHits.add(MapEntry(at, area));
+            from = at + area.length;
+          }
         }
+        areaHits.sort((a, b) => a.key.compareTo(b.key));
+        for (var i = 0; i < areaHits.length; i++) {
+          final hit = areaHits[i];
+          final end = i + 1 < areaHits.length ? areaHits[i + 1].key : s.length;
+          var tail = s.substring((hit.key + hit.value.length).clamp(0, end)).trim();
+          tail = tail.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '').trim();
+          tail = tail.replaceFirst(RegExp(r'[،؛,:：\s]+
       }
-      areaHits.sort((a, b) => a.key.compareTo(b.key));
-      for (var i = 0; i < areaHits.length; i++) {
-        final hit = areaHits[i];
-        final end = i + 1 < areaHits.length ? areaHits[i + 1].key : s.length;
-        var tail = s.substring((hit.key + hit.value.length).clamp(0, end)).trim();
-        tail = tail.replaceFirst(RegExp(r'^[،؛,:：\\s]+'), '').trim();
-        tail = tail.replaceFirst(RegExp(r'[،؛,:：\\s]+
       final spokenGrade = customerGradeFromVoice(s);
       if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
       final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
