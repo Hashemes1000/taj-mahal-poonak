@@ -1763,7 +1763,7 @@ class _RecordFormState extends State<RecordForm> {
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
     voiceBase = widget.kind == 'مشتری'
-        ? (c['request']?.text.trim() ?? '')
+        ? ((c['notes']?.text.trim().isNotEmpty == true) ? c['notes']!.text.trim() : (c['request']?.text.trim() ?? ''))
         : widget.kind == 'پیگیری'
             ? (c['description']?.text.trim() ?? '')
             : (voiceTranscriptController.text.trim().isNotEmpty
@@ -1820,14 +1820,15 @@ class _RecordFormState extends State<RecordForm> {
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
           if (widget.kind == 'مشتری') {
-            // Keep the full spoken request in its own visible field. Partial
-            // hypotheses replace only the current phrase; finalized phrases append.
-            final request = c['request'];
-            if (request != null) {
-              request.value = TextEditingValue(
-                text: combined,
-                selection: TextSelection.collapsed(offset: combined.length),
-              );
+            // Preserve all spoken words in notes and keep request in sync.
+            for (final key in ['notes', 'request']) {
+              final field = c[key];
+              if (field != null) {
+                field.value = TextEditingValue(
+                  text: combined,
+                  selection: TextSelection.collapsed(offset: combined.length),
+                );
+              }
             }
           } else {
             voiceTranscriptController.value = TextEditingValue(
@@ -2127,7 +2128,7 @@ class _RecordFormState extends State<RecordForm> {
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       if (finalChunk) {
-        const areas = ['جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','جنت‌آباد','جنت آباد','پونک','همیلا','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران','باغ فیض','چهاردیواری','چهار دیواری'];
+        const areas = ['سازمان برنامه شمالی','سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی','جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی','شهرک غرب','سعادت‌آباد','سعادت آباد','مرزداران','ستارخان','صادقیه','تهرانسر','اکباتان','شهر زیبا','بلوار فردوس','فردوس غرب','فردوس شرق','اشرفی اصفهانی','سازمان برنامه','چهار دیواری','چهاردیواری','سردار جنگل','میرزابابایی','شهرک نفت','شهرک هما','باغ فیض','جنت‌آباد','جنت آباد','پونک','همیلا','گیشا','شهران','اباذر','کمالی','بنفشه'];
         final areaHits = <MapEntry<int, String>>[];
         for (final area in areas) {
           var from = 0;
@@ -2143,7 +2144,7 @@ class _RecordFormState extends State<RecordForm> {
           final hit = areaHits[i];
           final end = i + 1 < areaHits.length ? areaHits[i + 1].key : s.length;
           var tail = s.substring((hit.key + hit.value.length).clamp(0, end)).trim();
-          final stop = RegExp(r'(?:[0-9]+ *متر|[0-9]+ *خواب|قیمت|بودجه|میلیارد|میلیون|تلفن|شماره تماس|خرید|فروش)').firstMatch(tail);
+          final stop = RegExp(r'(?:[0-9]+ *متر|[0-9]+ *خواب|قیمت|بودجه|میلیارد|میلیون|تلفن|شماره تماس|خرید|فروش|آپارتمان|خانه|تا سقف)').firstMatch(tail);
           if (stop != null) tail = tail.substring(0, stop.start).trim();
           tail = tail.replaceFirst(RegExp(r'^[،؛,:： ]+'), '').trim();
           tail = tail.replaceFirst(RegExp(r'[،؛,:： ]+$'), '').trim();
