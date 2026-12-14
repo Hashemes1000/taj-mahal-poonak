@@ -1363,33 +1363,21 @@ class _MainPageState extends State<MainPage> {
       final title = kind == 'فایل'
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? (r['name'] ?? 'مشتری').toString() : (r['subject'] ?? 'پیگیری').toString();
-      final paths = List<String>.from(r['media'] ?? []);
-      final photos = kind == 'فایل' ? paths.where((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).toList() : <String>[];
-      final photo = photos.isNotEmpty ? photos.first : null;
       final details = kind == 'فایل'
-        ? ['آخرین بروزرسانی: ${_createdAtDateTimeLabel(r['updatedAt'] ?? r['createdAt'])}'].join('\n')
+        ? fileCardAmenities(r)
+        : kind == 'مشتری'
         : kind == 'مشتری'
           ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
-      final address = (r['address'] ?? '').toString();
-      final normalizedAddress = address
-          .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
-          .replaceAll('آ', 'ا')
-          .replaceAll(RegExp(r'[\s‌ـ]+'), '');
-      // Category colors remain fixed in both themes; use dark ink on these light color surfaces.
+      final address = mergeFileAddress(r['address'], r['addressDetails']);
+      final normalizedAddress = _normalizeAreaName(address);
       final isJannatArea = normalizedAddress.contains('جنتاباد') &&
           ['شمالی', 'جنوبی', 'مرکزی'].any(normalizedAddress.contains);
       final isGoldArea = ['شهرکهما', 'همیلا', 'هما'].any(normalizedAddress.contains);
       final isPurpleArea = normalizedAddress.contains('نفت') ||
           normalizedAddress.contains('چهاردیواری');
-      final neighborhoodLabel = <String>[
-        'جنت‌آباد شمالی', 'جنت‌آباد جنوبی', 'جنت‌آباد مرکزی',
-        'شهرک نفت', 'چهاردیواری', 'شهرک هما', 'همیلا', 'هما',
-      ].firstWhere(
-        (name) => normalizedAddress.contains(name.replaceAll(RegExp(r'[\\s‌ـ]+'), '')),
-        orElse: () => address.trim(),
-      );
+      final neighborhoodLabel = fileNeighborhoodLabel(address);
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
         : kind == 'فایل'
@@ -1434,11 +1422,7 @@ class _MainPageState extends State<MainPage> {
           ),
           if (kind == 'مشتری')
             CircleAvatar(radius: 34, backgroundColor: r['gender'] == 'خانم' ? const Color(0xFFF6DCE8) : const Color(0xFFD9EAF8), child: Icon(r['gender'] == 'خانم' ? Icons.face_3_rounded : Icons.face_6_rounded, size: 38, color: r['gender'] == 'خانم' ? const Color(0xFFB84F83) : const Color(0xFF3976A8))),
-          if (photo != null)
-            ClipRRect(borderRadius: BorderRadius.circular(7), child: Image.file(File(photo), width: 56, height: 56, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 56, height: 56, color: Colors.black12, child: const Icon(Icons.broken_image, size: 20))))
-          else if (kind == 'فایل')
-            Container(width: 56, height: 56, decoration: BoxDecoration(color: tiffany.withOpacity(.35), borderRadius: BorderRadius.circular(7)), child: const Icon(Icons.apartment, color: brand, size: 22)),
-          if (kind == 'فایل') const SizedBox(width: 10),
+          if (kind == 'فایل') const SizedBox(width: 2),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (kind == 'فایل' && neighborhoodLabel.isNotEmpty)
               Align(alignment: Alignment.centerRight, child: Container(
@@ -1451,6 +1435,14 @@ class _MainPageState extends State<MainPage> {
             Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: kind == 'فایل' ? 13.5 : 15, color: cardTextColor)),
             SizedBox(height: kind == 'فایل' ? 2 : 5),
             Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
+            if (kind == 'فایل') ...[
+              const SizedBox(height: 3),
+              Text('قیمت کل: ${r['price'] ?? '-'} تومان',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: cardTextColor)),
+              if ((r['pricePerMeter'] ?? '').toString().trim().isNotEmpty)
+                Text('متری ${r['pricePerMeter']} تومان',
+                  style: TextStyle(fontSize: 10.5, color: cardTextColor)),
+            ],
 
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
@@ -2186,6 +2178,10 @@ class _RecordFormState extends State<RecordForm> {
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
     data['voiceTranscript'] = voiceTranscriptController.text;
     if (widget.kind == 'فایل') {
+      data['address'] = mergeFileAddress(data['address'], widget.old?['addressDetails']);
+      data.remove('addressDetails');
+    }
+    if (widget.kind == 'فایل') {
       final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
       final totalPrice = money(data['price']);
       if (totalPrice > 0) data['price'] = _toman(totalPrice);
@@ -2453,8 +2449,7 @@ class RecordPreviewPage extends StatelessWidget {
       'قیمت کل: ${record['price'] ?? '-'}',
       'قیمت هر متر: ${record['pricePerMeter'] ?? '-'}',
       'محل فایل‌یابی / منبع استخراج: ${record['source'] ?? '-'}',
-      'محدوده اصلی: ${record['address'] ?? '-'}',
-      if ((record['addressDetails'] ?? '').toString().trim().isNotEmpty) 'جزئیات آدرس: ${record['addressDetails']}',
+      'آدرس کامل: ${mergeFileAddress(record['address'], record['addressDetails'])}',
       'پارکینگ: ${record['parking'] ?? '-'} | آسانسور: ${record['elevator'] ?? '-'}',
       'انباری: ${record['storage'] ?? '-'} | بالکن: ${record['balcony'] ?? '-'}',
       'امکانات: ${record['features'] ?? '-'}',
