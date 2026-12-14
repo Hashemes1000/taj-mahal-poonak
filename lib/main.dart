@@ -2126,6 +2126,73 @@ class _RecordFormState extends State<RecordForm> {
     child: Scaffold(
     appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
+      if (widget.kind == 'فایل')
+        AnimatedBuilder(
+          animation: c['address']!,
+          builder: (context, _) {
+            final address = c['address']!.text.trim();
+            if (address.isEmpty) return const SizedBox.shrink();
+            final normalized = address.replaceAll('‌', ' ').replaceAll('آ', 'ا');
+            final isJannat = normalized.contains('جنت');
+            final isGoldArea = ['پونک', 'همیلا', 'هما'].any(normalized.contains);
+            final ribbonColor = isJannat
+                ? const Color(0xFF4FA879)
+                : isGoldArea
+                    ? const Color(0xFFE5BD55)
+                    : const Color(0xFF8053A6);
+            final textColor = isGoldArea ? const Color(0xFF35280E) : Colors.white;
+            return Container(
+              height: 62,
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Theme.of(context).dividerColor.withOpacity(.45)),
+              ),
+              child: Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  Positioned(
+                    top: 8,
+                    right: 12,
+                    child: Transform.rotate(
+                      angle: -0.075,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 280),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: ribbonColor,
+                          borderRadius: const BorderRadius.only(
+                            topRight: Radius.circular(12),
+                            bottomLeft: Radius.circular(12),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(.16),
+                              blurRadius: 5,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: Text(
+                          address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.rtl,
+                          style: TextStyle(
+                            color: textColor,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
         onPressed: voiceInput,
