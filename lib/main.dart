@@ -238,9 +238,10 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
   final address = (rawAddress ?? '').toString().trim();
   final normalized = _normalizeAreaName(address);
   const known = <String>[
-    'جنت‌آباد شمالی', 'جنت‌آباد جنوبی', 'جنت‌آباد مرکزی',
-    'شهرک نفت', 'چهاردیواری', 'شهرک هما', 'همیلا', 'پونک',
-    'سردار جنگل', 'میرزابابایی', 'گیشا',
+    'سازمان برنامه شمالی', 'جنت‌آباد شمالی', 'جنت‌آباد جنوبی',
+    'جنت‌آباد مرکزی', 'چهار دیواری', 'سردار جنگل', 'شهرک نفت',
+    'شهرک هما', 'باغ فیض', 'سازمان برنامه', 'المهدی', 'شهر زیبا',
+    'شهران', 'فردوس', 'همیلا', 'پونک', 'میرزابابایی', 'گیشا',
   ];
   for (final name in known) {
     if (normalized.contains(_normalizeAreaName(name))) return name;
@@ -1277,7 +1278,21 @@ class _MainPageState extends State<MainPage> {
       ordered = ordered.where((r) {
         final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
         if (q.isNotEmpty && !hay.contains(q)) return false;
-        if (fileNeighborhood != 'همه محله‌ها' && !(r['address'] ?? '').toString().contains(fileNeighborhood)) return false;
+        if (fileNeighborhood != 'همه محله‌ها') {
+          final fullAddress = mergeFileAddress(r['address'], r['addressDetails']);
+          final normalizedAddress = _normalizeAreaName(fullAddress);
+          final normalizedFilter = _normalizeAreaName(fileNeighborhood);
+          final aliases = <String, List<String>>{
+            'شهرک هما': ['شهرک هما', 'هما'],
+            'چهار دیواری': ['چهار دیواری', 'چهاردیواری'],
+            'جنت‌آباد مرکزی': ['جنت‌آباد مرکزی', 'جنتاباد مرکزی'],
+            'جنت‌آباد جنوبی': ['جنت‌آباد جنوبی', 'جنتاباد جنوبی'],
+            'جنت‌آباد شمالی': ['جنت‌آباد شمالی', 'جنتاباد شمالی'],
+            'سازمان برنامه شمالی': ['سازمان برنامه شمالی'],
+          };
+          final candidates = aliases[fileNeighborhood] ?? [fileNeighborhood];
+          if (!candidates.any((name) => normalizedAddress.contains(_normalizeAreaName(name)))) return false;
+        }
         if (fileBedrooms != 'همه خواب‌ها' && (r['bedrooms'] ?? '').toString() != fileBedrooms) return false;
         final area = _areaValue(r['area']);
         final price = money(r['price']);
