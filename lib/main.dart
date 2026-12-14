@@ -1304,9 +1304,22 @@ class _MainPageState extends State<MainPage> {
           .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
           .replaceAll(RegExp(r'[\s‌ـ]+'), '');
       // Category colors remain fixed in both themes; use dark ink on these light color surfaces.
+      final isJannatArea = normalizedAddress.contains('جنتاباد') &&
+          ['شمالی', 'جنوبی', 'مرکزی'].any(normalizedAddress.contains);
+      final isGoldArea = ['شهرکهما', 'همیلا', 'هما'].any(normalizedAddress.contains);
+      final isPurpleArea = normalizedAddress.contains('نفت') ||
+          normalizedAddress.contains('چهاردیواری');
       final cardTint = kind == 'مشتری'
         ? (clientGrade == 'طلایی' ? const Color(0xFFFFF0C2) : clientGrade == 'قرمز' ? const Color(0xFFFBE0E0) : clientGrade == 'زرد' ? const Color(0xFFFFF8D8) : const Color(0xFFE9ECEF))
-        : kind == 'فایل' ? (['پونک','همیلا','هما'].any(normalizedAddress.contains) ? const Color(0xFFE7B92F) : normalizedAddress.contains('جنت') ? const Color(0xFF65C987) : (normalizedAddress.contains('نفت') || normalizedAddress.contains('چهاردیواری')) ? const Color(0xFFFF8500) : null) : null;
+        : kind == 'فایل'
+            ? (isPurpleArea
+                ? const Color(0xFF8053A6)
+                : isGoldArea
+                    ? const Color(0xFFE5BD55)
+                    : isJannatArea
+                        ? const Color(0xFF4FA879)
+                        : null)
+            : null;
       final cardTextColor = cardTint != null
           ? const Color(0xFF202820)
           : Theme.of(context).colorScheme.onSurface;
@@ -2132,15 +2145,28 @@ class _RecordFormState extends State<RecordForm> {
           builder: (context, _) {
             final address = c['address']!.text.trim();
             if (address.isEmpty) return const SizedBox.shrink();
-            final normalized = address.replaceAll('‌', ' ').replaceAll('آ', 'ا');
-            final isJannat = normalized.contains('جنت');
-            final isGoldArea = ['پونک', 'همیلا', 'هما'].any(normalized.contains);
-            final ribbonColor = isJannat
-                ? const Color(0xFF4FA879)
+            final normalized = address
+                .replaceAll('ي', 'ی')
+                .replaceAll('ك', 'ک')
+                .replaceAll('آ', 'ا')
+                .replaceAll(RegExp(r'[\s‌ـ]+'), '');
+            final isJannatArea = normalized.contains('جنتاباد') &&
+                ['شمالی', 'جنوبی', 'مرکزی'].any(normalized.contains);
+            final isGoldArea = ['شهرکهما', 'همیلا', 'هما'].any(normalized.contains);
+            final isPurpleArea = normalized.contains('نفت') ||
+                normalized.contains('چهاردیواری');
+            final ribbonColor = isPurpleArea
+                ? const Color(0xFF8053A6)
                 : isGoldArea
                     ? const Color(0xFFE5BD55)
-                    : const Color(0xFF8053A6);
-            final textColor = isGoldArea ? const Color(0xFF35280E) : Colors.white;
+                    : isJannatArea
+                        ? const Color(0xFF4FA879)
+                        : Theme.of(context).colorScheme.surfaceContainerHighest;
+            final textColor = isGoldArea
+                ? const Color(0xFF35280E)
+                : (isJannatArea || isPurpleArea)
+                    ? Colors.white
+                    : Theme.of(context).colorScheme.onSurface;
             return Container(
               height: 62,
               margin: const EdgeInsets.only(bottom: 12),
