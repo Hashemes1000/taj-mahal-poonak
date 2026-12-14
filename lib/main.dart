@@ -1758,6 +1758,16 @@ class _RecordFormState extends State<RecordForm> {
   Future<void> voiceInput() async {
     if (listening) {
       await speech.stop();
+      // Some Android speech services do not emit a finalResult when the user
+      // manually stops the microphone. Parse the accumulated transcript here
+      // as a final pass so location fields are populated reliably.
+      final finalTranscript = [voiceBase, recognized]
+          .where((part) => part.trim().isNotEmpty)
+          .join(' ')
+          .trim();
+      if (finalTranscript.isNotEmpty) {
+        parseVoice(finalTranscript, finalChunk: true);
+      }
       if (mounted) setState(() => listening = false);
       return;
     }
@@ -2068,7 +2078,8 @@ class _RecordFormState extends State<RecordForm> {
         ];
         void addAddress(String raw) {
           var value = raw.trim();
-          value = value.replaceFirst(RegExp(r'^(?:در|محدوده|محله|آدرس(?: کامل)?|واقع در|لوکیشن)\s*[:：]?\s*'), '');
+          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: درخواستی| مورد نظر)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک)?|موقعیت(?: ملک)?)\s*[:：]?\s*'), '');
+          value = value.replaceFirst(RegExp(r'^ملک\s+'), '');
           value = value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '');
           value = value.replaceFirst(RegExp(r'[،؛,:：\s]+$'), '');
           if (value.isEmpty || value.length < 3) return;
@@ -2077,7 +2088,7 @@ class _RecordFormState extends State<RecordForm> {
         String cleanAddressTail(String raw) {
           var value = raw.trim();
           final stop = RegExp(
-            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|طبقه\s*[0-9]+|[0-9]+\s*واحد|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری)'
+            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|طبقه\s*[0-9]+|[0-9]+\s*واحد|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری|تعداد خواب|قیمت کل|قیمت هر متر)'
           ).firstMatch(value);
           if (stop != null) value = value.substring(0, stop.start);
           return value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '')
@@ -2087,7 +2098,7 @@ class _RecordFormState extends State<RecordForm> {
         // First capture explicitly spoken address/location phrases, including
         // streets, alleys and building details not present in the known-area list.
         final explicitAddresses = RegExp(
-          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر)?|محله|واقع در|لوکیشن)\s*[:：]?\s*([^.!؟\n]+)'
+          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر)?|محله|واقع در|لوکیشن(?: ملک)?|موقعیت(?: ملک)?)\s*[:：]?\s*([^.!؟\n]+)'
         ).allMatches(s);
         for (final match in explicitAddresses) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
