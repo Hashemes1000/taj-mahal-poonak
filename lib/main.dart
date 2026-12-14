@@ -3,6 +3,16 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+
+String? customerGradeFromVoice(String input) {
+  final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+  if (!RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)').hasMatch(text)) return null;
+  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:طلایی|نزدیک\\s*معامله)').hasMatch(text)) return 'طلایی';
+  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:قرمز|داغ)').hasMatch(text)) return 'قرمز';
+  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:زرد|گرم)').hasMatch(text)) return 'زرد';
+  if (RegExp(r'(?:مشتری|رنگ\\s*مشتری|درجه\\s*مشتری)\\s*(?:به\\s*)?(?:خاکستری|سرد)').hasMatch(text)) return 'خاکستری';
+  return null;
+}
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
@@ -726,14 +736,10 @@ class _MainPageState extends State<MainPage> {
         alarmId = hash == 0 ? 1 : hash;
         task['alarmId'] = alarmId;
       }
-      // Cancel any previous alarm first; otherwise clearing its date/time leaves a stale alert.
-      await notifications.cancel(alarmId);
-      if (task['completed'] == true) return false;
-
+      if (task['completed'] == true) { await notifications.cancel(alarmId); return false; }
       final rawDate = (task['date'] ?? '').toString().trim();
       final rawTime = (task['time'] ?? '').toString().trim();
-      // An intentionally unscheduled task has no active alarm.
-      if (rawDate.isEmpty || rawTime.isEmpty) return false;
+      if (rawDate.isEmpty || rawTime.isEmpty) { await notifications.cancel(alarmId); return false; }
       final dateParts = rawDate.split('-');
       final timeParts = rawTime.split(':');
       if (dateParts.length != 3 || timeParts.length != 2) {
@@ -778,6 +784,8 @@ class _MainPageState extends State<MainPage> {
         throw StateError('مجوز آلارم دقیق فعال نیست؛ اجازه آلارم و یادآور را برای برنامه روشن کن.');
       }
 
+      // Reusing the stable ID replaces the previous reminder after validation.
+      // Invalid edits must not silently cancel a working alarm.
       await notifications.zonedSchedule(
         alarmId,
         (task['subject'] ?? 'یادآوری پیگیری').toString(),
@@ -1073,7 +1081,7 @@ class _MainPageState extends State<MainPage> {
                           ? (item['name'] ?? 'مشتری').toString()
                           : (item['subject'] ?? item['type'] ?? 'پیگیری').toString();
                       final subtitle = kind == 'فایل'
-                        ? 'قیمت کل: ${item['price'] ?? '-'} | ${item['address'] ?? '-'}\nمالک: ${item['owner'] ?? '-'} | ثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
+                        ? 'آخرین بروزرسانی: ${_createdAtDateTimeLabel(item['updatedAt'] ?? item['createdAt'])}'
                         : kind == 'مشتری'
                           ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
                           : '${item['type'] ?? 'سایر'} | ${item['person'] ?? ''} ${item['personName'] ?? ''}\nساعت: ${item['time'] ?? '-'} | شرح: ${item['description'] ?? '-'}\nوضعیت: ${item['completed'] == true ? 'انجام‌شده' : 'در انتظار'}';
@@ -1362,12 +1370,13 @@ class _MainPageState extends State<MainPage> {
             'قیمت کل: ${r['price'] ?? '-'}',
             'ساختمان: ${r['buildingFloors'] ?? '-'} طبقه | ${r['unitCount'] ?? '-'} واحد در هر طبقه',
             'قیمت هر متر: ${r['pricePerMeter'] ?? '-'}',
-            'آدرس: ${r['address'] ?? '-'}',
+            'محدوده: ${r['address'] ?? '-'}',
+            if ((r['addressDetails'] ?? '').toString().trim().isNotEmpty) 'جزئیات آدرس: ${r['addressDetails']}',
             'سن بنا: ${r['buildingAge'] ?? '-'} | نما: ${r['facade'] ?? '-'}',
             'پارکینگ: ${r['parking'] ?? '-'} | آسانسور: ${r['elevator'] ?? '-'}',
             'انباری: ${r['storage'] ?? '-'} | بالکن: ${r['balcony'] ?? '-'}',
-            'تاریخ و ساعت ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}',
-            if ((r['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdAtDateTimeLabel(r['updatedAt'])}',
+            'تاریخ ثبت اولیه: ${_createdAtDateTimeLabel(r['createdAt'])}',
+            'آخرین بروزرسانی: ${_createdAtDateTimeLabel(r['updatedAt'] ?? r['createdAt'])}',
             'مالک: ${r['owner'] ?? ''} | تماس: ${r['ownerPhone'] ?? '-'}',
             'دفتر: ${r['office'] ?? 'املاک تاج محل'}',
           ].join('\n')
@@ -1454,10 +1463,7 @@ class _MainPageState extends State<MainPage> {
             Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: kind == 'فایل' ? 13.5 : 15, color: cardTextColor)),
             SizedBox(height: kind == 'فایل' ? 2 : 5),
             Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
-            if (kind == 'فایل' && (r['ownerPhone'] ?? '').toString().trim().isNotEmpty)
-              Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: cardTextColor, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), visualDensity: VisualDensity.compact, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                onPressed: () => _callPhone(r['ownerPhone'].toString()), icon: const Icon(Icons.call, size: 14), label: const Text('تماس با مالک', style: TextStyle(fontSize: 11)))),
+
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
@@ -1604,15 +1610,15 @@ class _RecordFormState extends State<RecordForm> {
   final Map<String, String> voiceFieldValues = <String, String>{};
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','heating','cooling','renovation','features','owner','ownerPhone']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','addressDetails','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
-    'address':'آدرس و محله','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
-    'storage':'انباری','balcony':'بالکن','heating':'گرمایش','cooling':'سرمایش','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده',
+    'address':'محدوده اصلی / محله','addressDetails':'جزئیات آدرس (خیابان، کوچه، پلاک، ساختمان)','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
+    'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
@@ -1764,15 +1770,14 @@ class _RecordFormState extends State<RecordForm> {
         cancelOnError: false,
         onResult: (result) {
           if (result.finalResult) {
-            voiceBase = [voiceBase, result.recognizedWords].where((x) => x.trim().isNotEmpty).join(' ');
+            final chunk = result.recognizedWords.trim();
+            if (chunk.isNotEmpty) {
+              voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
+              parseVoice(chunk);
+            }
             recognized = '';
-            // Parse the final chunk and preserve only unclassified text below.
-            voiceBase = parseVoice(voiceBase);
           } else {
             recognized = result.recognizedWords;
-            // Fill fields while the user is still speaking; partial phrases can
-            // be refined by later results without overwriting manual entries.
-            parseVoice([voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' '));
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
           voiceTranscriptController.value = TextEditingValue(
@@ -1800,14 +1805,9 @@ class _RecordFormState extends State<RecordForm> {
     final clean = value.trim();
     if (controller == null || clean.isEmpty) return;
     final current = controller.text.trim();
-    final previousVoiceValue = voiceFieldValues[key];
-    final isPreviousVoiceValue = voiceLockedFields.contains(key) && previousVoiceValue != null && current == previousVoiceValue;
-    // Never replace a manually typed value. A value previously filled by voice
-    // may be refined as speech recognition returns a more complete phrase.
-    if (current.isNotEmpty && !append && !isPreviousVoiceValue) return;
-    final next = append && current.isNotEmpty
-        ? <String>{...current.split(RegExp(r'[،,؛]+')).map((x) => x.trim()), ...clean.split(RegExp(r'[،,؛]+')).map((x) => x.trim())}.where((x) => x.isNotEmpty).join('، ')
-        : clean;
+    // A filled field is immutable to later voice commands. Manual editing remains available.
+    if (current.isNotEmpty) return;
+    final next = clean;
     if (next == current) return;
     controller.text = next;
     voiceLockedFields.add(key);
@@ -1970,17 +1970,20 @@ class _RecordFormState extends State<RecordForm> {
         final found = entry.value.where((v) => s.contains(v)).toList();
         if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
-      final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^،؛.!؟\n]{3,65})').firstMatch(s);
-      if (addressMatch != null) _setVoiceField('address', addressMatch.group(1)!.trim());
-      else {
-        const places = ['پونک','جنت آباد','سردار جنگل','همیلا','شهرک نفت','شهرک هما','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی'];
-        for (final place in places) {
-          final at = s.indexOf(place);
-          if (at >= 0) {
-            _setVoiceField('address', s.substring(at, (at + 65).clamp(0, s.length)).split(RegExp(r'[.!؟\\n]')).first.trim());
-            break;
-          }
-        }
+      const places = ['جنت‌آباد شمالی','جنت‌آباد جنوبی','جنت‌آباد مرکزی','جنت آباد شمالی','جنت آباد جنوبی','جنت آباد مرکزی','شهرک هما','شهرک نفت','همیلا','پونک','سردار جنگل','میرزابابایی','گیشا','اشرفی اصفهانی','بلوار فردوس','بنفشه','کمالی'];
+      String? selectedPlace;
+      for (final place in places) { if (s.contains(place)) { selectedPlace = place; break; } }
+      final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\\s*[:：]?\\s*([^،؛.!؟\\n]{3,100})').firstMatch(s);
+      if (selectedPlace != null) {
+        _setVoiceField('address', selectedPlace);
+        final at = s.indexOf(selectedPlace);
+        var tail = s.substring((at + selectedPlace.length).clamp(0, s.length)).trim();
+        tail = tail.replaceFirst(RegExp(r'^[،؛,:：\\s]+'), '').trim();
+        if (tail.isNotEmpty) _setVoiceField('addressDetails', tail);
+      } else if (addressMatch != null) {
+        final pieces = addressMatch.group(1)!.trim().split(RegExp(r'[،؛]'));
+        _setVoiceField('address', pieces.first.trim());
+        if (pieces.length > 1) _setVoiceField('addressDetails', pieces.skip(1).join('،').trim());
       }
       _recalculatePricePerMeter();
       final highlights = _voiceHighlights(s);
@@ -2000,12 +2003,11 @@ class _RecordFormState extends State<RecordForm> {
       const areas = ['پونک','همیلا','جنت‌آباد','جنت آباد','سردار جنگل','شهرک نفت','شهرک هما','گیشا','کمالی','بنفشه','میرزابابایی','اشرفی اصفهانی','بلوار فردوس','شهران'];
       final selectedAreas = areas.where((area) => s.contains(area)).toSet().toList();
       if (selectedAreas.isNotEmpty) _setVoiceField('preferredArea', selectedAreas.join('، '), append: true);
-      if (s.contains('طلایی') || s.contains('نزدیک معامله')) _setVoiceField('grade', 'طلایی');
-      else if (s.contains('قرمز') || s.contains('مشتری داغ') || s.contains('داغ')) _setVoiceField('grade', 'قرمز');
-      else if (s.contains('زرد') || s.contains('مشتری گرم') || s.contains('گرم')) _setVoiceField('grade', 'زرد');
-      else if (s.contains('خاکستری') || s.contains('مشتری سرد') || s.contains('سرد')) _setVoiceField('grade', 'خاکستری');
-      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
-      final name = titledName ?? RegExp(r'(?:مشتری|اسمش|نامش)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
+      final spokenGrade = customerGradeFromVoice(s);
+      if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
+      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\\s*([آ-یءئ\\u200c]{2,20}(?:\\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\\u200c]{2,20})?)').firstMatch(s);
+      final explicitName = RegExp(r'(?:اسمش|نامش|نام\\s*مشتری|اسم\\s*مشتری)\\s*([آ-یءئ\\u200c]{2,20}(?:\\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\\u200c]{2,20})?)').firstMatch(s);
+      final name = titledName ?? explicitName;
       if (name != null) _setVoiceField('name', name.group(1)!);
     } else if (widget.kind == 'پیگیری') {
       match('phone', r'(09[0-9]{9})');
@@ -2021,7 +2023,7 @@ class _RecordFormState extends State<RecordForm> {
       final personName = titledPerson ?? namedPerson;
       if (personName != null) _setVoiceField('personName', personName.group(1)!.trim());
     }
-    return _removeTransferredVoiceParts(s);
+    return s;
   }
 
   String _removeTransferredVoiceParts(String source) {
@@ -2194,12 +2196,7 @@ class _RecordFormState extends State<RecordForm> {
     draftTimer?.cancel();
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
-    final remainingVoice = voiceTranscriptController.text.trim();
-    if (remainingVoice.isNotEmpty) {
-      final target = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
-      final existing = (data[target] ?? '').toString().trim();
-      data[target] = existing.isEmpty ? remainingVoice : '$existing، $remainingVoice';
-    }
+    data['voiceTranscript'] = voiceTranscriptController.text;
     if (widget.kind == 'فایل') {
       final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
       final totalPrice = money(data['price']);
@@ -2210,6 +2207,8 @@ class _RecordFormState extends State<RecordForm> {
       if (n > 0) data['pricePerMeter'] = _toman(n);
     }
     if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
+    data.remove('heating');
+    data.remove('cooling');
     data['media'] = media;
     data['_recordKind'] = widget.kind;
     final now = DateTime.now();
@@ -2333,6 +2332,7 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.only(top: 10, bottom: 14),
         child: TextField(
           controller: voiceTranscriptController,
+          readOnly: true,
           minLines: 3,
           maxLines: 5,
           decoration: const InputDecoration(
@@ -2465,7 +2465,8 @@ class RecordPreviewPage extends StatelessWidget {
       'قیمت کل: ${record['price'] ?? '-'}',
       'قیمت هر متر: ${record['pricePerMeter'] ?? '-'}',
       'محل فایل‌یابی / منبع استخراج: ${record['source'] ?? '-'}',
-      'آدرس و محله: ${record['address'] ?? '-'}',
+      'محدوده اصلی: ${record['address'] ?? '-'}',
+      if ((record['addressDetails'] ?? '').toString().trim().isNotEmpty) 'جزئیات آدرس: ${record['addressDetails']}',
       'پارکینگ: ${record['parking'] ?? '-'} | آسانسور: ${record['elevator'] ?? '-'}',
       'انباری: ${record['storage'] ?? '-'} | بالکن: ${record['balcony'] ?? '-'}',
       'امکانات: ${record['features'] ?? '-'}',
