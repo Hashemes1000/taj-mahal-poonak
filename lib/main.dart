@@ -1302,6 +1302,7 @@ class _MainPageState extends State<MainPage> {
       final address = (r['address'] ?? '').toString();
       final normalizedAddress = address
           .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+          .replaceAll('آ', 'ا')
           .replaceAll(RegExp(r'[\s‌ـ]+'), '');
       // Category colors remain fixed in both themes; use dark ink on these light color surfaces.
       final isJannatArea = normalizedAddress.contains('جنتاباد') &&
