@@ -289,6 +289,50 @@ int money(dynamic v) {
 // or above the customer's budget. Location, area and features are not filters.
 const int clientBudgetMatchRangeToman = 3000000000;
 
+String _normalizeAreaName(String value) => value
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll('آ', 'ا')
+    .replaceAll(RegExp(r'[\s‌ـ\-]+'), '');
+
+String fileNeighborhoodLabel(dynamic rawAddress) {
+  final address = (rawAddress ?? '').toString().trim();
+  final normalized = _normalizeAreaName(address);
+  const known = <String>[
+    'جنت‌آباد شمالی', 'جنت‌آباد جنوبی', 'جنت‌آباد مرکزی',
+    'شهرک نفت', 'چهاردیواری', 'شهرک هما', 'همیلا', 'پونک',
+    'سردار جنگل', 'میرزابابایی', 'گیشا',
+  ];
+  for (final name in known) {
+    if (normalized.contains(_normalizeAreaName(name))) return name;
+  }
+  final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
+  return firstPart.isEmpty ? address : firstPart;
+}
+
+String fileCardAmenities(Map<String, dynamic> record) {
+  const labels = <String, String>{
+    'parking': 'پارکینگ',
+    'elevator': 'آسانسور',
+    'storage': 'انباری',
+    'balcony': 'بالکن',
+  };
+  final available = labels.entries
+      .where((entry) => (record[entry.key] ?? '').toString().trim() == 'دارد')
+      .map((entry) => entry.value)
+      .toList();
+  return available.isEmpty ? 'امکانات ثبت نشده' : available.join(' | ');
+}
+
+String mergeFileAddress(dynamic address, dynamic legacyDetails) {
+  final main = (address ?? '').toString().trim();
+  final details = (legacyDetails ?? '').toString().trim();
+  if (details.isEmpty) return main;
+  if (main.isEmpty) return details;
+  if (_normalizeAreaName(main).contains(_normalizeAreaName(details))) return main;
+  return '$main، $details';
+}
+
 int clientBudgetDifference(Map<String, dynamic> client, Map<String, dynamic> file) {
   final budget = money(client['budget']);
   final totalPrice = money(file['price']);
@@ -1590,15 +1634,15 @@ class _RecordFormState extends State<RecordForm> {
   final Map<String, String> voiceFieldValues = <String, String>{};
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','addressDetails','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
-    'address':'محدوده اصلی / محله','addressDetails':'جزئیات آدرس (خیابان، کوچه، پلاک، ساختمان)','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
-    'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'امکانات و جزئیات گفته‌شده',
+    'address':'محدوده / آدرس کامل','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
+    'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'توضیحات تکمیلی',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
     'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
@@ -1612,6 +1656,9 @@ class _RecordFormState extends State<RecordForm> {
       c['area']?.addListener(_recalculatePricePerMeter);
       c['price']?.addListener(_recalculatePricePerMeter);
       _recalculatePricePerMeter();
+    }
+    if (widget.kind == 'فایل' && widget.old != null) {
+      c['address']?.text = mergeFileAddress(widget.old?['address'], widget.old?['addressDetails']);
     }
     media.addAll(List<String>.from(widget.old?['media'] ?? []));
     if (widget.old == null) {
@@ -1955,15 +2002,13 @@ class _RecordFormState extends State<RecordForm> {
       for (final place in places) { if (s.contains(place)) { selectedPlace = place; break; } }
       final addressMatch = RegExp(r'(?:آدرس|واقع در|محدوده|محله)\s*[:：]?\s*([^،؛.!؟\n]{3,100})').firstMatch(s);
       if (selectedPlace != null) {
-        _setVoiceField('address', selectedPlace);
         final at = s.indexOf(selectedPlace);
         var tail = s.substring((at + selectedPlace.length).clamp(0, s.length)).trim();
         tail = tail.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '').trim();
-        if (tail.isNotEmpty) _setVoiceField('addressDetails', tail);
+        final fullAddress = tail.isEmpty ? selectedPlace : '$selectedPlace، $tail';
+        _setVoiceField('address', fullAddress);
       } else if (addressMatch != null) {
-        final pieces = addressMatch.group(1)!.trim().split(RegExp(r'[،؛]'));
-        _setVoiceField('address', pieces.first.trim());
-        if (pieces.length > 1) _setVoiceField('addressDetails', pieces.skip(1).join('،').trim());
+        _setVoiceField('address', addressMatch.group(1)!.trim());
       }
       _recalculatePricePerMeter();
       final highlights = _voiceHighlights(s);
@@ -2182,6 +2227,10 @@ class _RecordFormState extends State<RecordForm> {
       data.remove('addressDetails');
     }
     if (widget.kind == 'فایل') {
+      data['address'] = mergeFileAddress(data['address'], widget.old?['addressDetails']);
+      data.remove('addressDetails');
+    }
+    if (widget.kind == 'فایل') {
       final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
       final totalPrice = money(data['price']);
       if (totalPrice > 0) data['price'] = _toman(totalPrice);
@@ -2312,23 +2361,24 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text('متن در حال تشخیص: ' + recognized),
       ),
-      Padding(
-        padding: const EdgeInsets.only(top: 10, bottom: 14),
-        child: TextField(
-          controller: voiceTranscriptController,
-          readOnly: true,
-          minLines: 3,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'متن کامل گفتار و توضیحات باقی‌مانده',
-            helperText: 'اطلاعات شناسایی‌شده خودکار به فیلدها منتقل می‌شوند؛ متن آزاد اینجا باقی می‌ماند.',
-            alignLabelWithHint: true,
+      if (widget.kind != 'فایل')
+        Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 14),
+          child: TextField(
+            controller: voiceTranscriptController,
+            readOnly: true,
+            minLines: 3,
+            maxLines: 5,
+            decoration: const InputDecoration(
+              labelText: 'متن کامل گفتار',
+              helperText: 'متن گفتار در پشت‌صحنه حفظ می‌شود و اطلاعات شناسایی‌شده به فیلدهای مربوط منتقل می‌شوند.',
+              alignLabelWithHint: true,
+            ),
+            onChanged: (_) => scheduleDraftSave(),
           ),
-          onChanged: (_) => scheduleDraftSave(),
         ),
-      ),
       const SizedBox(height: 8),
-      ...keys.where((k) => k != voiceTarget).map((k) => Padding(
+      ...keys.where((k) => widget.kind == 'فایل' || k != voiceTarget).map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
         child: widget.kind == 'فایل' && k == 'source'
           ? DropdownButtonFormField<String>(
