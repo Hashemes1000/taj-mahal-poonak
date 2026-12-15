@@ -630,7 +630,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   // base64-encoded in chunks so a large photo/video collection is never loaded
   // into one giant in-memory Map<String, String>.
   Future<void> _writeBackupFile(File target) async {
-    // Snapshot the small record metadata before asynchronous media reads begin.
+    // Snapshot record metadata so the exported database and media paths belong
+    // to one consistent point in time while files are streamed to disk.
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
@@ -642,7 +643,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
 
-    final sink = target.openWrite();
+    final temp = File('${target.path}.partial_${DateTime.now().microsecondsSinceEpoch}');
+    final sink = temp.openWrite();
     try {
       sink.write('{"format":"taj-mahal-poonak-backup","version":1,');
       sink.write('"createdAt":');
@@ -654,7 +656,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       var first = true;
       for (final path in mediaPaths) {
         final mediaFile = File(path);
-        if (!await mediaFile.exists()) continue;
+        if (!await mediaFile.exists()) {
+          throw FileSystemException('رسانه ثبت‌شده پیدا نشد؛ پشتیبان کامل ساخته نشد.', path);
+        }
         if (!first) sink.write(',');
         first = false;
         sink.write(jsonEncode(path));
@@ -670,12 +674,44 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       sink.write('}}');
       await sink.flush();
+      await sink.close();
+
+      final check = await temp.open();
+      try {
+        final length = await check.length();
+        if (length < 80) throw const FormatException('فایل پشتیبان خروجی ناقص است.');
+        final header = await check.read(48);
+        await check.setPosition(length - 2);
+        final tail = await check.read(2);
+        final headerText = utf8.decode(header, allowMalformed: true);
+        final tailText = utf8.decode(tail, allowMalformed: true);
+        if (!headerText.contains('taj-mahal-poonak-backup') || tailText != '}}') {
+          throw const FormatException('بررسی سلامت فایل پشتیبان خروجی ناموفق بود.');
+        }
+      } finally {
+        await check.close();
+      }
+
+      // Preserve the previous backup until the complete replacement is ready.
+      File? previous;
+      if (await target.exists()) {
+        previous = File('${target.path}.previous_${DateTime.now().microsecondsSinceEpoch}');
+        await target.rename(previous.path);
+      }
+      try {
+        await temp.rename(target.path);
+        if (previous != null && await previous.exists()) await previous.delete();
+      } catch (_) {
+        if (previous != null && await previous.exists() && !await target.exists()) {
+          await previous.rename(target.path);
+        }
+        rethrow;
+      }
     } catch (_) {
       await sink.close();
-      if (await target.exists()) await target.delete();
+      if (await temp.exists()) await temp.delete();
       rethrow;
     }
-    await sink.close();
   }
 
   Future<void> _writeDailyLocalBackup() async {
