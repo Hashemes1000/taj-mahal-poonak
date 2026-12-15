@@ -72,8 +72,9 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   @override
   void initState() {
     super.initState();
+    // Ring continuously while the alarm screen is active; stop only on user action.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // The scheduled Android notification itself plays one alarm-category sound.
+      FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
     });
   }
 
@@ -429,8 +430,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           audioAttributesUsage: AudioAttributesUsage.alarm,
           visibility: NotificationVisibility.public,
           fullScreenIntent: true,
-          ongoing: false,
-          autoCancel: true,
+          ongoing: true,
+          autoCancel: false,
+          actions: <AndroidNotificationAction>[
+            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
+          ],
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -856,8 +860,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         audioAttributesUsage: AudioAttributesUsage.alarm,
         visibility: NotificationVisibility.public,
           fullScreenIntent: true,
-          ongoing: false,
-          autoCancel: true,
+          ongoing: true,
+          autoCancel: false,
+          actions: <AndroidNotificationAction>[
+            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
+          ],
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
