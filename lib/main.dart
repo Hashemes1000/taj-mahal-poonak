@@ -2083,7 +2083,9 @@ class _RecordFormState extends State<RecordForm> {
         final found = entry.value.where((v) => s.contains(v)).toList();
         if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
-      if (finalChunk) {
+      {
+        // Parse addresses on partial and final results; Android speech engines
+        // may stop without returning a final recognition callback.
         const places = [
           'سازمان برنامه شمالی','سازمان برنامه جنوبی','جنت‌آباد شمالی','جنت آباد شمالی',
           'جنت‌آباد جنوبی','جنت آباد جنوبی','جنت‌آباد مرکزی','جنت آباد مرکزی',
@@ -2096,7 +2098,7 @@ class _RecordFormState extends State<RecordForm> {
         ];
         void addAddress(String raw) {
           var value = raw.trim();
-          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?)\s*[:：]?\s*'), '');
+          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*'), '');
           value = value.replaceFirst(RegExp(r'^ملک\s+'), '');
           value = value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '');
           value = value.replaceFirst(RegExp(r'[،؛,:：\s]+$'), '');
@@ -2116,7 +2118,7 @@ class _RecordFormState extends State<RecordForm> {
         // First capture explicitly spoken address/location phrases, including
         // streets, alleys and building details not present in the known-area list.
         final explicitAddresses = RegExp(
-          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?)\s*[:：]?\s*([^.!؟\n]+)'
+          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*([^.!؟\n]+)'
         ).allMatches(s);
         for (final match in explicitAddresses) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
