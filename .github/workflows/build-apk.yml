@@ -2,6 +2,8 @@ name: Build Taj Mahal Poonak APK
 
 on:
   push:
+    branches: [main, fix/large-backup-restore]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 

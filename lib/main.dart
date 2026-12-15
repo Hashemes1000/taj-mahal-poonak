@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'backup_stream_restore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -18,87 +19,6 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
-
-Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
-  final backupPath = args['backupPath'] as String;
-  final rootPath = args['rootPath'] as String;
-  // Release the original 326MB-class JSON text as soon as it has been
-  // decoded; keeping both the source string and decoded media map alive
-  // needlessly doubles peak memory during legacy backup restoration.
-  var sourceJson = await File(backupPath).readAsString();
-  final payload = jsonDecode(sourceJson) as Map<String, dynamic>;
-  sourceJson = '';
-  if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
-    throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
-  }
-  final data = Map<String, dynamic>.from(payload['data'] as Map);
-  final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
-  payload.clear();
-  final mediaDirPath = '$rootPath/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}';
-  final mediaDir = Directory(mediaDirPath);
-  await mediaDir.create(recursive: true);
-  try {
-    final restoredPaths = <String, String>{};
-    final mediaKeys = mediaMap.keys.toList(growable: false);
-    var mediaIndex = 0;
-    for (final rawKey in mediaKeys) {
-      final oldKey = rawKey.toString();
-      final encodedMedia = mediaMap.remove(rawKey);
-      final oldName = oldKey.split(RegExp(r'[/\\\\]')).last;
-      final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final target = '${mediaDir.path}/${mediaIndex.toString().padLeft(5, '0')}_$safeName';
-      final encodedText = encodedMedia.toString();
-      final output = File(target).openWrite();
-      try {
-        final decoder = base64.decoder.startChunkedConversion(output);
-        const chunkSize = 64 * 1024;
-        for (var offset = 0; offset < encodedText.length; offset += chunkSize) {
-          final end = (offset + chunkSize < encodedText.length) ? offset + chunkSize : encodedText.length;
-          decoder.add(encodedText.substring(offset, end));
-        }
-        decoder.close();
-        await output.flush();
-      } finally {
-        await output.close();
-      }
-      restoredPaths[oldKey] = target;
-      mediaIndex++;
-    }
-    List<Map<String, dynamic>> restoreList(String key) {
-      final raw = data[key];
-      if (raw is! List) throw FormatException('بخش $key در نسخه پشتیبان معتبر نیست.');
-      return raw.map((item) {
-        final record = Map<String, dynamic>.from(item as Map);
-        final media = record['media'];
-        if (media is List) {
-          final restoredRecordMedia = <String>[];
-          for (final rawPath in media) {
-            final oldPath = rawPath.toString();
-            final restoredPath = restoredPaths[oldPath];
-            if (restoredPath == null) {
-              throw FormatException('رسانه یکی از رکوردها در نسخه پشتیبان موجود نیست: $oldPath');
-            }
-            restoredRecordMedia.add(restoredPath);
-          }
-          record['media'] = restoredRecordMedia;
-        } else {
-          record['media'] = <String>[];
-        }
-        return record;
-      }).toList();
-    }
-    return <String, dynamic>{
-      'files': restoreList('files'),
-      'clients': restoreList('clients'),
-      'tasks': restoreList('tasks'),
-      'mediaDirPath': mediaDir.path,
-      'mediaCount': mediaIndex,
-    };
-  } catch (_) {
-    if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
-    rethrow;
-  }
-}
 
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
@@ -810,7 +730,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       // Parsing the large JSON and extracting base64 media happens in a worker
       // isolate. The current live records remain untouched until all files have
       // been restored and the new database payload has been verified.
-      final restored = await compute(_restoreBackupSnapshot, <String, dynamic>{
+      final restored = await compute(restoreBackupSnapshotStreaming, <String, dynamic>{
         'backupPath': backupPath,
         'rootPath': root.path,
       });
