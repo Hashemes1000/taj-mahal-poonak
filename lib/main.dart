@@ -1016,7 +1016,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         records('مشتری', clients),
         ownersPage(),
         records('پیگیری', tasks),
-        matchingPage(),
+        // Matching every client against every file is intentionally lazy:
+        // do not run the full matching calculation during unrelated rebuilds
+        // (for example immediately after saving a file on the filing tab).
+        if (tab == 5) matchingPage() else const SizedBox.shrink(),
         settingsPage(),
       ]),
       floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
