@@ -69,6 +69,8 @@ class AlarmLandingPage extends StatefulWidget {
 }
 
 class _AlarmLandingPageState extends State<AlarmLandingPage> {
+  bool _allowPop = false;
+
   @override
   void initState() {
     super.initState();
@@ -81,12 +83,15 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   Future<void> _stopAndClose() async {
     await FlutterRingtonePlayer().stop();
     await notifications.cancel(widget.notificationId);
-    if (mounted) Navigator.pop(context);
+    if (mounted) {
+      setState(() => _allowPop = true);
+      Navigator.pop(context);
+    }
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: false,
+    canPop: _allowPop,
     child: Scaffold(
       backgroundColor: const Color(0xFF263B34),
       body: SafeArea(child: Center(child: Padding(
