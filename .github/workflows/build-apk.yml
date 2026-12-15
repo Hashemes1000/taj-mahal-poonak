@@ -40,9 +40,9 @@ jobs:
                   continue
               source = p.read_text()
               if name.endswith(".kts"):
-                  source, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.tajmahal.poonak.taj_mahal_poonak.test"', source, count=1)
+                  source, count = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.tajmahal.poonak.taj_mahal_poonak.test"', source, count=1)
               else:
-                  source, count = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.tajmahal.poonak.taj_mahal_poonak.test"', source, count=1)
+                  source, count = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.tajmahal.poonak.taj_mahal_poonak.test"', source, count=1)
               if count != 1:
                   raise SystemExit("Could not isolate the experimental Android applicationId")
               p.write_text(source)
