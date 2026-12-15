@@ -380,6 +380,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   // first opened; subsequent saves update only the newly saved record.
   bool _matchingCacheReady = false;
   final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
+  final Map<String, Map<String, dynamic>> _matchingFilesById = <String, Map<String, dynamic>>{};
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -592,6 +593,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         _matchingCacheReady = false;
         _matchingFileIdsByClient.clear();
+        _matchingFilesById.clear();
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
       }
@@ -731,6 +733,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         tasks = restoreList('tasks');
         _matchingCacheReady = false;
         _matchingFileIdsByClient.clear();
+        _matchingFilesById.clear();
       });
       await persist();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازیابی اطلاعات و رسانه‌ها انجام شد.')));
@@ -1005,6 +1008,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       for (final ids in _matchingFileIdsByClient.values) {
         ids.remove(removedKey);
       }
+      _matchingFilesById.remove(removedKey);
     } else if (_matchingCacheReady && kind == 'مشتری') {
       _matchingFileIdsByClient.remove(_matchRecordKey(removed));
     }
@@ -1034,6 +1038,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   void _ensureMatchingCache() {
     if (_matchingCacheReady) return;
     _matchingFileIdsByClient.clear();
+    _matchingFilesById
+      ..clear()
+      ..addEntries(files.map((file) => MapEntry(_matchRecordKey(file), file)));
     for (final client in clients) {
       final matches = files.where((file) => _matchesClientBudget(client, file)).toList()
         ..sort((a, b) => _compareFilesForClient(client, a, b));
@@ -1058,10 +1065,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (!_matchingCacheReady) return;
     final fileKey = _matchRecordKey(file);
     final previousKey = previousFile == null ? null : _matchRecordKey(previousFile);
-    final filesById = <String, Map<String, dynamic>>{
-      for (final item in files) _matchRecordKey(item): item,
-    };
-    final candidate = filesById[fileKey];
+    if (previousKey != null && previousKey != fileKey) {
+      _matchingFilesById.remove(previousKey);
+    }
+    _matchingFilesById[fileKey] = file;
+    final candidate = _matchingFilesById[fileKey];
     if (candidate == null) return;
     final clientsByKey = <String, Map<String, dynamic>>{
       for (final client in clients) _matchRecordKey(client): client,
@@ -1076,7 +1084,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       var high = ids.length;
       while (low < high) {
         final mid = (low + high) >> 1;
-        final midFile = filesById[ids[mid]];
+        final midFile = _matchingFilesById[ids[mid]];
         if (midFile == null || _compareFilesForClient(client, midFile, candidate) <= 0) {
           low = mid + 1;
         } else {
@@ -1090,10 +1098,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
     _ensureMatchingCache();
     final ids = _matchingFileIdsByClient[_matchRecordKey(client)] ?? const <String>[];
-    final byId = <String, Map<String, dynamic>>{
-      for (final file in files) _matchRecordKey(file): file,
-    };
-    return ids.map((id) => byId[id]).whereType<Map<String, dynamic>>().toList(growable: false);
+    return ids.map((id) => _matchingFilesById[id]).whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
   @override
