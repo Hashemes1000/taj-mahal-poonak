@@ -13,7 +13,7 @@ Future<Map<String, dynamic>> restoreBackupSnapshotStreaming(
         DateTime.now().microsecondsSinceEpoch.toString(),
   );
   await mediaDir.create(recursive: true);
-  final reader = _JsonByteReader(await File(backupPath).open(mode: FileMode.read));
+  _JsonByteReader? reader;
   final restoredPaths = <String, String>{};
   Map<String, dynamic>? data;
   String? format;
@@ -21,6 +21,7 @@ Future<Map<String, dynamic>> restoreBackupSnapshotStreaming(
   var mediaCount = 0;
 
   try {
+    reader = _JsonByteReader(await File(backupPath).open(mode: FileMode.read));
     await reader.expectByte(0x7B);
     while (true) {
       await reader.skipWhitespace();
@@ -118,7 +119,7 @@ Future<Map<String, dynamic>> restoreBackupSnapshotStreaming(
     if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
     rethrow;
   } finally {
-    await reader.close();
+    await reader?.close();
   }
 }
 
@@ -149,12 +150,15 @@ Future<int> _readMediaObject(
         count.toString().padLeft(5, '0') + '_' + safeName;
     final output = File(target).openWrite();
     try {
+      // The Base64 decoder owns and closes its output sink when decoder.close()
+      // is called. Await IOSink.done rather than closing the same sink twice.
       final decoder = base64.decoder.startChunkedConversion(output);
       await reader.readBase64JsonString(decoder);
       decoder.close();
-      await output.flush();
-    } finally {
+      await output.done;
+    } catch (_) {
       await output.close();
+      rethrow;
     }
     restoredPaths[oldKey] = target;
     count++;
