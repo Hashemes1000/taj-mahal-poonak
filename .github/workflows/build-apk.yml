@@ -2,7 +2,7 @@ name: Build Taj Mahal Poonak APK
 
 on:
   push:
-    branches: [main, 'fix/form-anr-performance']
+    branches: [main, 'fix/form-anr-performance', 'fix/anr-file-list-background-backup']
   workflow_dispatch:
 
 permissions:
