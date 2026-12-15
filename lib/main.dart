@@ -378,6 +378,7 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
+  bool _dailyBackupInProgress = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
   final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
@@ -630,8 +631,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   // base64-encoded in chunks so a large photo/video collection is never loaded
   // into one giant in-memory Map<String, String>.
   Future<void> _writeBackupFile(File target) async {
+    // Snapshot the small record metadata before asynchronous media reads begin.
+    final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
+    final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
+    final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
     final mediaPaths = <String>{};
-    for (final record in <Map<String, dynamic>>[...files, ...clients, ...tasks]) {
+    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
         final path = rawPath.trim();
         if (path.isNotEmpty) mediaPaths.add(path);
@@ -644,7 +649,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': files, 'clients': clients, 'tasks': tasks}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -675,13 +680,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> _writeDailyLocalBackup() async {
-    final root = await getApplicationDocumentsDirectory();
-    final dir = Directory('${root.path}/taj_mahal_backups');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final now = tz.TZDateTime.now(tz.local);
-    final day = Jalali.fromDateTime(now);
-    final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
-    await _writeBackupFile(File('${dir.path}/$name'));
+    if (_dailyBackupInProgress) return;
+    _dailyBackupInProgress = true;
+    try {
+      final root = await getApplicationDocumentsDirectory();
+      final dir = Directory('${root.path}/taj_mahal_backups');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final now = tz.TZDateTime.now(tz.local);
+      final day = Jalali.fromDateTime(now);
+      final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
+      await _writeBackupFile(File('${dir.path}/$name'));
+    } finally {
+      _dailyBackupInProgress = false;
+    }
   }
 
   Future<void> exportBackup() async {
