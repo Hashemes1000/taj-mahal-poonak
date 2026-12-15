@@ -23,16 +23,22 @@ import 'package:url_launcher/url_launcher.dart';
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupPath = args['backupPath'] as String;
   final rootPath = args['rootPath'] as String;
-  final payload = jsonDecode(await File(backupPath).readAsString()) as Map<String, dynamic>;
+  // Release the original 326MB-class JSON text as soon as it has been
+  // decoded; keeping both the source string and decoded media map alive
+  // needlessly doubles peak memory during legacy backup restoration.
+  var sourceJson = await File(backupPath).readAsString();
+  final payload = jsonDecode(sourceJson) as Map<String, dynamic>;
+  sourceJson = '';
   if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
     throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
   }
   final data = Map<String, dynamic>.from(payload['data'] as Map);
+  final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
+  payload.clear();
   final mediaDirPath = '$rootPath/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}';
   final mediaDir = Directory(mediaDirPath);
   await mediaDir.create(recursive: true);
   try {
-    final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
     final restoredPaths = <String, String>{};
     final mediaKeys = mediaMap.keys.toList(growable: false);
     var mediaIndex = 0;
