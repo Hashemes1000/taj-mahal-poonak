@@ -613,13 +613,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (readBack != encoded) {
       throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
     }
-    // A rolling on-device daily snapshot is refreshed after each successful save.
-    // User-exported backups below can be placed in Google Drive or another location.
-    try {
-      await _writeDailyLocalBackup();
-    } catch (error) {
+    // Keep the interactive save path short. The full daily snapshot is written
+    // asynchronously so large media collections cannot block the filing screen.
+    unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
       debugPrint('Automatic local backup failed: $error');
-    }
+    }));
   }
 
   // Write the existing v1 JSON backup format incrementally. Media bytes are
@@ -652,7 +650,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         sink.write(jsonEncode(path));
         sink.write(':"');
         final encoder = base64.encoder.startChunkedConversion(
-          StringConversionSink.from(sink),
+          StringConversionSink.fromStringSink(sink),
         );
         await for (final chunk in mediaFile.openRead()) {
           encoder.add(chunk);
