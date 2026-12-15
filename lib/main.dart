@@ -556,8 +556,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (readBack != encoded) {
       throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
     }
-    // A rolling on-device daily snapshot is refreshed after each successful save.
-    // User-exported backups below can be placed in Google Drive or another location.
+    // Create at most one automatic snapshot per Jalali day. Re-encoding every
+    // photo/video after every small edit caused avoidable CPU, memory and I/O load.
     try {
       await _writeDailyLocalBackup();
     } catch (error) {
@@ -593,8 +593,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final now = tz.TZDateTime.now(tz.local);
     final day = Jalali.fromDateTime(now);
     final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
+    final backupFile = File('${dir.path}/$name');
+    if (await backupFile.exists() && await backupFile.length() > 0) return;
     final payload = await _buildBackupPayload();
-    await File('${dir.path}/$name').writeAsString(jsonEncode(payload), flush: true);
+    await backupFile.writeAsString(jsonEncode(payload), flush: true);
   }
 
   Future<void> exportBackup() async {
@@ -708,17 +710,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       files = nextFiles;
       try {
+        // persist() already verifies that the exact serialized payload was
+        // written and can be read back. Avoid decoding the entire database again.
         await persist();
-        final prefs = await SharedPreferences.getInstance();
-        final saved = prefs.getString(dataKey);
-        final decoded = saved == null ? <String, dynamic>{} : jsonDecode(saved) as Map<String, dynamic>;
-        final savedFiles = (decoded['files'] as List? ?? []);
-        final expectedRecordId = (result['recordId'] ?? '').toString();
-        final confirmed = expectedRecordId.isNotEmpty && savedFiles.any((item) {
-          if (item is! Map) return false;
-          return (item['recordId'] ?? '').toString() == expectedRecordId;
-        });
-        if (!confirmed) throw StateError('تأیید ذخیره فایل در حافظه گوشی انجام نشد.');
         if (mounted) {
           setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -775,7 +769,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         });
       }
     }
-    await persist();
+    // File records were persisted and verified in their dedicated branch.
+    // Customers and tasks are persisted here exactly once.
+    if (kind != 'فایل') await persist();
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -2663,8 +2659,15 @@ class _RecordFormState extends State<RecordForm> {
             final isImage = RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(e.value);
             return SizedBox(width: 145, child: Column(children: [
               if (isImage)
-                Image.file(File(e.value), width: 140, height: 100, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image))
+                Image.file(
+                  File(e.value),
+                  width: 140,
+                  height: 100,
+                  fit: BoxFit.cover,
+                  cacheWidth: 280,
+                  cacheHeight: 200,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
+                )
               else
                 Container(width: 140, height: 100, color: Colors.black12,
                   child: const Icon(Icons.play_circle, size: 42)),
