@@ -20,6 +20,20 @@ void main() {
       expect(fileCardColor('گیشا'), isNull);
     });
 
+    test('search does not stringify media collections or nested data', () {
+      final record = <String, dynamic>{
+        'owner': 'علی رضایی',
+        'ownerPhone': '09120000000',
+        'media': <String>['/very/large/photo/path.jpg'],
+        'metadata': <String, dynamic>{'internal': 'not searchable'},
+      };
+      expect(fileRecordMatchesSearch(record, ''), isTrue);
+      expect(fileRecordMatchesSearch(record, 'رضایی'), isTrue);
+      expect(fileRecordMatchesSearch(record, '0912'), isTrue);
+      expect(fileRecordMatchesSearch(record, 'photo'), isFalse);
+      expect(fileRecordMatchesSearch(record, 'internal'), isFalse);
+    });
+
     test('summarizes only available unit amenities', () {
       expect(fileCardAmenities({'parking':'دارد','elevator':'دارد','storage':'ندارد','balcony':'دارد'}),
           'پارکینگ | آسانسور | بالکن');
