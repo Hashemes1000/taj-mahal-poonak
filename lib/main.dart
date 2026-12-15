@@ -622,25 +622,52 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<Map<String, dynamic>> _buildBackupPayload() async {
-    final mediaBytes = <String, String>{};
-    final allRecords = <Map<String, dynamic>>[...files, ...clients, ...tasks];
-    for (final record in allRecords) {
-      for (final path in List<String>.from(record['media'] ?? const [])) {
-        if (mediaBytes.containsKey(path)) continue;
-        final file = File(path);
-        if (await file.exists()) {
-          mediaBytes[path] = base64Encode(await file.readAsBytes());
-        }
+  // Write the existing v1 JSON backup format incrementally. Media bytes are
+  // base64-encoded in chunks so a large photo/video collection is never loaded
+  // into one giant in-memory Map<String, String>.
+  Future<void> _writeBackupFile(File target) async {
+    final mediaPaths = <String>{};
+    for (final record in <Map<String, dynamic>>[...files, ...clients, ...tasks]) {
+      for (final rawPath in List<String>.from(record['media'] ?? const [])) {
+        final path = rawPath.trim();
+        if (path.isNotEmpty) mediaPaths.add(path);
       }
     }
-    return {
-      'format': 'taj-mahal-poonak-backup',
-      'version': 1,
-      'createdAt': DateTime.now().toIso8601String(),
-      'data': {'files': files, 'clients': clients, 'tasks': tasks},
-      'media': mediaBytes,
-    };
+
+    final sink = target.openWrite();
+    try {
+      sink.write('{"format":"taj-mahal-poonak-backup","version":1,');
+      sink.write('"createdAt":');
+      sink.write(jsonEncode(DateTime.now().toIso8601String()));
+      sink.write(',"data":');
+      sink.write(jsonEncode({'files': files, 'clients': clients, 'tasks': tasks}));
+      sink.write(',"media":{');
+
+      var first = true;
+      for (final path in mediaPaths) {
+        final mediaFile = File(path);
+        if (!await mediaFile.exists()) continue;
+        if (!first) sink.write(',');
+        first = false;
+        sink.write(jsonEncode(path));
+        sink.write(':"');
+        final encoder = base64.encoder.startChunkedConversion(
+          StringConversionSink.from(sink),
+        );
+        await for (final chunk in mediaFile.openRead()) {
+          encoder.add(chunk);
+        }
+        encoder.close();
+        sink.write('"');
+      }
+      sink.write('}}');
+      await sink.flush();
+    } catch (_) {
+      await sink.close();
+      if (await target.exists()) await target.delete();
+      rethrow;
+    }
+    await sink.close();
   }
 
   Future<void> _writeDailyLocalBackup() async {
@@ -650,24 +677,22 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final now = tz.TZDateTime.now(tz.local);
     final day = Jalali.fromDateTime(now);
     final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
-    final payload = await _buildBackupPayload();
-    await File('${dir.path}/$name').writeAsString(jsonEncode(payload), flush: true);
+    await _writeBackupFile(File('${dir.path}/$name'));
   }
 
   Future<void> exportBackup() async {
     try {
-      final payload = await _buildBackupPayload();
-      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(payload)));
       final now = DateTime.now();
       final path = await FilePicker.platform.saveFile(
         dialogTitle: 'ذخیره نسخه پشتیبان تاج محل',
         fileName: 'taj_mahal_backup_${now.year}_${now.month}_${now.day}.json',
         type: FileType.custom,
         allowedExtensions: ['json'],
-        bytes: bytes,
       );
+      if (path == null) return;
+      await _writeBackupFile(File(path));
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(path == null ? 'ذخیره نسخه پشتیبان لغو شد.' : 'نسخه پشتیبان آماده و ذخیره شد. می‌توانی محل Google Drive را هم انتخاب کنی.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نسخه پشتیبان کامل و مرحله‌ای ذخیره شد.')));
     } catch (error) {
       debugPrint('Backup export failed: $error');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ساخت نسخه پشتیبان ناموفق بود: $error')));
