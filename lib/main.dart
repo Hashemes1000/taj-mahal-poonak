@@ -376,6 +376,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
   bool _dailyBackupInProgress = false;
+  // Cached budget matches: full indexing happens only when the matching tab is
+  // first opened; subsequent saves update only the newly saved record.
+  bool _matchingCacheReady = false;
+  final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -586,6 +590,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        _matchingCacheReady = false;
+        _matchingFileIdsByClient.clear();
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
       }
@@ -723,6 +729,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         files = restoreList('files');
         clients = restoreList('clients');
         tasks = restoreList('tasks');
+        _matchingCacheReady = false;
+        _matchingFileIdsByClient.clear();
       });
       await persist();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازیابی اطلاعات و رسانه‌ها انجام شد.')));
@@ -770,6 +778,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       // SharedPreferences write before showing the new card in the UI.
       final previousFiles = files;
       final nextFiles = List<Map<String, dynamic>>.from(files);
+      Map<String, dynamic>? replacedFile;
       if (index == null) {
         nextFiles.insert(0, Map<String, dynamic>.from(result));
       } else {
@@ -778,6 +787,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         if (targetIndex < 0 || targetIndex >= nextFiles.length) {
           throw RangeError('فایل برای ویرایش در دفتر فایل‌ها پیدا نشد.');
         }
+        replacedFile = nextFiles[targetIndex];
         nextFiles[targetIndex] = Map<String, dynamic>.from(result);
       }
       files = nextFiles;
@@ -785,6 +795,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         // persist() already verifies that the exact serialized payload was
         // written and can be read back. Avoid decoding the entire database again.
         await persist();
+        _updateMatchesForSavedFile(result, previousFile: replacedFile);
         if (mounted) {
           setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -844,6 +855,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     // File records were persisted and verified in their dedicated branch.
     // Customers and tasks are persisted here exactly once.
     if (kind != 'فایل') await persist();
+    if (kind == 'مشتری') _refreshOneClientMatches(result);
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -988,6 +1000,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     setState(() => list.removeAt(index));
+    if (_matchingCacheReady && kind == 'فایل') {
+      final removedKey = _matchRecordKey(removed);
+      for (final ids in _matchingFileIdsByClient.values) {
+        ids.remove(removedKey);
+      }
+    } else if (_matchingCacheReady && kind == 'مشتری') {
+      _matchingFileIdsByClient.remove(_matchRecordKey(removed));
+    }
     await persist();
   }
 
@@ -995,14 +1015,85 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
+  String _matchRecordKey(Map<String, dynamic> record) {
+    final id = (record['recordId'] ?? '').toString().trim();
+    return id.isNotEmpty ? id : 'legacy_' + identityHashCode(record).toString();
+  }
+
+  int _compareFilesForClient(
+    Map<String, dynamic> client,
+    Map<String, dynamic> first,
+    Map<String, dynamic> second,
+  ) {
+    final difference = clientBudgetDifference(client, first)
+        .compareTo(clientBudgetDifference(client, second));
+    if (difference != 0) return difference;
+    return money(first['price']).compareTo(money(second['price']));
+  }
+
+  void _ensureMatchingCache() {
+    if (_matchingCacheReady) return;
+    _matchingFileIdsByClient.clear();
+    for (final client in clients) {
+      final matches = files.where((file) => _matchesClientBudget(client, file)).toList()
+        ..sort((a, b) => _compareFilesForClient(client, a, b));
+      _matchingFileIdsByClient[_matchRecordKey(client)] =
+          matches.map(_matchRecordKey).toList(growable: true);
+    }
+    _matchingCacheReady = true;
+  }
+
+  void _refreshOneClientMatches(Map<String, dynamic> client) {
+    if (!_matchingCacheReady) return;
+    final matches = files.where((file) => _matchesClientBudget(client, file)).toList()
+      ..sort((a, b) => _compareFilesForClient(client, a, b));
+    _matchingFileIdsByClient[_matchRecordKey(client)] =
+        matches.map(_matchRecordKey).toList(growable: true);
+  }
+
+  void _updateMatchesForSavedFile(
+    Map<String, dynamic> file, {
+    Map<String, dynamic>? previousFile,
+  }) {
+    if (!_matchingCacheReady) return;
+    final fileKey = _matchRecordKey(file);
+    final previousKey = previousFile == null ? null : _matchRecordKey(previousFile);
+    final filesById = <String, Map<String, dynamic>>{
+      for (final item in files) _matchRecordKey(item): item,
+    };
+    final candidate = filesById[fileKey];
+    if (candidate == null) return;
+    final clientsByKey = <String, Map<String, dynamic>>{
+      for (final client in clients) _matchRecordKey(client): client,
+    };
+    for (final entry in _matchingFileIdsByClient.entries) {
+      final ids = entry.value;
+      if (previousKey != null) ids.remove(previousKey);
+      ids.remove(fileKey);
+      final client = clientsByKey[entry.key];
+      if (client == null || !_matchesClientBudget(client, candidate)) continue;
+      var low = 0;
+      var high = ids.length;
+      while (low < high) {
+        final mid = (low + high) >> 1;
+        final midFile = filesById[ids[mid]];
+        if (midFile == null || _compareFilesForClient(client, midFile, candidate) <= 0) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      ids.insert(low, fileKey);
+    }
+  }
+
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
-    matches.sort((a, b) {
-      final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
-      if (difference != 0) return difference;
-      return money(a['price']).compareTo(money(b['price']));
-    });
-    return matches;
+    _ensureMatchingCache();
+    final ids = _matchingFileIdsByClient[_matchRecordKey(client)] ?? const <String>[];
+    final byId = <String, Map<String, dynamic>>{
+      for (final file in files) _matchRecordKey(file): file,
+    };
+    return ids.map((id) => byId[id]).whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
   @override
@@ -1614,6 +1705,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Widget matchingPage() {
+    // Full comparison runs once, only when this tab is first opened.
+    // Rebuilds read cached matches instead of repeating all client/file checks.
+    _ensureMatchingCache();
     final grouped = <Map<String, dynamic>>[];
     for (final client in clients) {
       final matches = clientFiles(client);
