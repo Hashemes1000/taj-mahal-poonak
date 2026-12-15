@@ -2084,6 +2084,12 @@ class _RecordFormState extends State<RecordForm> {
         if (found.isNotEmpty) _setVoiceField(entry.key, found.first);
       }
       {
+        // Normalize Persian/Arabic letter variants and spacing before matching locations.
+        final addressSpeech = s
+            .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+            .replaceAll('ۀ', 'ه').replaceAll('ة', 'ه')
+            .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+            .replaceAll(RegExp(r'\s+'), ' ').trim();
         // Parse addresses on partial and final results; Android speech engines
         // may stop without returning a final recognition callback.
         const places = [
@@ -2098,7 +2104,7 @@ class _RecordFormState extends State<RecordForm> {
         ];
         void addAddress(String raw) {
           var value = raw.trim();
-          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*'), '');
+          value = value.replaceFirst(RegExp(r'^(?:در|محدوده(?: آدرس| درخواستی| مورد نظر| ملک| فایل)?|محله|آدرس(?: کامل)?|واقع در|لوکیشن(?: ملک| فایل| آدرس)?|موقعیت(?: ملک| فایل| آدرس)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*'), '');
           value = value.replaceFirst(RegExp(r'^ملک\s+'), '');
           value = value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '');
           value = value.replaceFirst(RegExp(r'[،؛,:：\s]+$'), '');
@@ -2118,8 +2124,8 @@ class _RecordFormState extends State<RecordForm> {
         // First capture explicitly spoken address/location phrases, including
         // streets, alleys and building details not present in the known-area list.
         final explicitAddresses = RegExp(
-          r'(?:آدرس(?: کامل)?|محدوده(?: درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: ملک| فایل)?|موقعیت(?: ملک| فایل)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*([^.!؟\n]+)'
-        ).allMatches(s);
+          r'(?:آدرس(?: کامل)?|محدوده(?: آدرس| درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: ملک| فایل| آدرس)?|موقعیت(?: ملک| فایل| آدرس)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*([^.!؟\n]+)'
+        ).allMatches(addressSpeech);
         for (final match in explicitAddresses) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
         }
@@ -2129,8 +2135,8 @@ class _RecordFormState extends State<RecordForm> {
         final placeHits = <MapEntry<int, String>>[];
         for (final place in places) {
           var from = 0;
-          while (from < s.length) {
-            final at = s.indexOf(place, from);
+          while (from < addressSpeech.length) {
+            final at = addressSpeech.indexOf(place, from);
             if (at < 0) break;
             if (!placeHits.any((hit) => hit.key == at)) {
               placeHits.add(MapEntry(at, place));
@@ -2143,7 +2149,7 @@ class _RecordFormState extends State<RecordForm> {
           final hit = placeHits[i];
           final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
           final tail = cleanAddressTail(
-            s.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
+            addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
           );
           addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
         }
