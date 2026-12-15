@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -18,6 +19,47 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+/// Writes the daily backup in a worker isolate. This keeps media file reads,
+/// base64 conversion and JSON encoding away from Flutter's UI thread.
+Future<void> _writeDailyBackupSnapshot(Map<String, dynamic> args) async {
+  final rootPath = args['rootPath'] as String;
+  final fileName = args['fileName'] as String;
+  final data = Map<String, dynamic>.from(args['data'] as Map);
+  final directory = Directory('$rootPath/taj_mahal_backups');
+  if (!await directory.exists()) await directory.create(recursive: true);
+  final output = File('${directory.path}/$fileName');
+  if (await output.exists() && await output.length() > 0) return;
+
+  final mediaBytes = <String, String>{};
+  final allRecords = <Map<String, dynamic>>[];
+  for (final key in const ['files', 'clients', 'tasks']) {
+    final rows = data[key];
+    if (rows is List) {
+      allRecords.addAll(rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)));
+    }
+  }
+  for (final record in allRecords) {
+    final rawMedia = record['media'];
+    if (rawMedia is! List) continue;
+    for (final rawPath in rawMedia) {
+      final path = rawPath.toString();
+      if (path.isEmpty || mediaBytes.containsKey(path)) continue;
+      final file = File(path);
+      if (await file.exists()) {
+        mediaBytes[path] = base64Encode(await file.readAsBytes());
+      }
+    }
+  }
+  final payload = <String, dynamic>{
+    'format': 'taj-mahal-poonak-backup',
+    'version': 1,
+    'createdAt': DateTime.now().toIso8601String(),
+    'data': data,
+    'media': mediaBytes,
+  };
+  await output.writeAsString(jsonEncode(payload), flush: true);
+}
 
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
@@ -273,6 +315,20 @@ Color? fileCardColor(String rawAddress) {
   return null;
 }
 
+/// Searches only scalar record fields. Media paths and nested collections are
+/// intentionally excluded: they are not useful search text and can be large.
+bool fileRecordMatchesSearch(Map<String, dynamic> record, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+  for (final entry in record.entries) {
+    if (entry.key == 'media') continue;
+    final value = entry.value;
+    if (value == null || value is Map || value is Iterable) continue;
+    if (value.toString().toLowerCase().contains(q)) return true;
+  }
+  return false;
+}
+
 String fileCardAmenities(Map<String, dynamic> record) {
   const labels = <String, String>{
     'parking': 'پارکینگ',
@@ -319,6 +375,7 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
+  bool _dailyBackupInProgress = false;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -556,13 +613,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (readBack != encoded) {
       throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
     }
-    // Create at most one automatic snapshot per Jalali day. Re-encoding every
-    // photo/video after every small edit caused avoidable CPU, memory and I/O load.
-    try {
-      await _writeDailyLocalBackup();
-    } catch (error) {
+    // The primary data is already saved and verified. Do not block the UI while
+    // the daily snapshot reads and encodes media from every existing record.
+    // The snapshot runs in a background isolate and remains best-effort.
+    unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
       debugPrint('Automatic local backup failed: $error');
-    }
+    }));
   }
 
   Future<Map<String, dynamic>> _buildBackupPayload() async {
@@ -587,16 +643,32 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> _writeDailyLocalBackup() async {
-    final root = await getApplicationDocumentsDirectory();
-    final dir = Directory('${root.path}/taj_mahal_backups');
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final now = tz.TZDateTime.now(tz.local);
-    final day = Jalali.fromDateTime(now);
-    final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
-    final backupFile = File('${dir.path}/$name');
-    if (await backupFile.exists() && await backupFile.length() > 0) return;
-    final payload = await _buildBackupPayload();
-    await backupFile.writeAsString(jsonEncode(payload), flush: true);
+    if (_dailyBackupInProgress) return;
+    _dailyBackupInProgress = true;
+    try {
+      final root = await getApplicationDocumentsDirectory();
+      final now = tz.TZDateTime.now(tz.local);
+      final day = Jalali.fromDateTime(now);
+      final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
+      final backupFile = File('${root.path}/taj_mahal_backups/$name');
+      if (await backupFile.exists() && await backupFile.length() > 0) return;
+
+      // Copy the current record collections before handing them to the isolate.
+      // Media reads, base64 encoding and backup JSON generation happen off the UI
+      // isolate so a large filing cabinet cannot freeze the app after saving.
+      final snapshot = <String, dynamic>{
+        'files': files.map((item) => Map<String, dynamic>.from(item)).toList(),
+        'clients': clients.map((item) => Map<String, dynamic>.from(item)).toList(),
+        'tasks': tasks.map((item) => Map<String, dynamic>.from(item)).toList(),
+      };
+      await compute(_writeDailyBackupSnapshot, <String, dynamic>{
+        'rootPath': root.path,
+        'fileName': name,
+        'data': snapshot,
+      });
+    } finally {
+      _dailyBackupInProgress = false;
+    }
   }
 
   Future<void> exportBackup() async {
@@ -1352,31 +1424,37 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     var ordered = List<Map<String, dynamic>>.from(list);
     if (kind == 'فایل') {
       final q = fileSearch.trim().toLowerCase();
+      final minArea = fileMinArea.isEmpty ? null : _areaValue(fileMinArea);
+      final maxArea = fileMaxArea.isEmpty ? null : _areaValue(fileMaxArea);
+      final minPrice = fileMinPrice.isEmpty ? null : money(fileMinPrice);
+      final maxPrice = fileMaxPrice.isEmpty ? null : money(fileMaxPrice);
+      const aliases = <String, List<String>>{
+        'شهرک هما': ['شهرک هما', 'هما'],
+        'چهار دیواری': ['چهار دیواری', 'چهاردیواری'],
+        'جنت‌آباد مرکزی': ['جنت‌آباد مرکزی', 'جنتاباد مرکزی'],
+        'جنت‌آباد جنوبی': ['جنت‌آباد جنوبی', 'جنتاباد جنوبی'],
+        'جنت‌آباد شمالی': ['جنت‌آباد شمالی', 'جنتاباد شمالی'],
+        'سازمان برنامه شمالی': ['سازمان برنامه شمالی'],
+      };
+      final neighborhoodCandidates = fileNeighborhood == 'همه محله‌ها'
+          ? const <String>[]
+          : (aliases[fileNeighborhood] ?? [fileNeighborhood])
+              .map(_normalizeAreaName)
+              .toList(growable: false);
       ordered = ordered.where((r) {
-        final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
-        if (q.isNotEmpty && !hay.contains(q)) return false;
-        if (fileNeighborhood != 'همه محله‌ها') {
+        if (!fileRecordMatchesSearch(r, q)) return false;
+        if (neighborhoodCandidates.isNotEmpty) {
           final fullAddress = mergeFileAddress(r['address'], r['addressDetails']);
           final normalizedAddress = _normalizeAreaName(fullAddress);
-          final normalizedFilter = _normalizeAreaName(fileNeighborhood);
-          final aliases = <String, List<String>>{
-            'شهرک هما': ['شهرک هما', 'هما'],
-            'چهار دیواری': ['چهار دیواری', 'چهاردیواری'],
-            'جنت‌آباد مرکزی': ['جنت‌آباد مرکزی', 'جنتاباد مرکزی'],
-            'جنت‌آباد جنوبی': ['جنت‌آباد جنوبی', 'جنتاباد جنوبی'],
-            'جنت‌آباد شمالی': ['جنت‌آباد شمالی', 'جنتاباد شمالی'],
-            'سازمان برنامه شمالی': ['سازمان برنامه شمالی'],
-          };
-          final candidates = aliases[fileNeighborhood] ?? [fileNeighborhood];
-          if (!candidates.any((name) => normalizedAddress.contains(_normalizeAreaName(name)))) return false;
+          if (!neighborhoodCandidates.any(normalizedAddress.contains)) return false;
         }
         if (fileBedrooms != 'همه خواب‌ها' && (r['bedrooms'] ?? '').toString() != fileBedrooms) return false;
         final area = _areaValue(r['area']);
         final price = money(r['price']);
-        if (fileMinArea.isNotEmpty && area < _areaValue(fileMinArea)) return false;
-        if (fileMaxArea.isNotEmpty && area > _areaValue(fileMaxArea)) return false;
-        if (fileMinPrice.isNotEmpty && price < money(fileMinPrice)) return false;
-        if (fileMaxPrice.isNotEmpty && price > money(fileMaxPrice)) return false;
+        if (minArea != null && area < minArea) return false;
+        if (maxArea != null && area > maxArea) return false;
+        if (minPrice != null && price < minPrice) return false;
+        if (maxPrice != null && price > maxPrice) return false;
         if (fileFloor.isNotEmpty && (r['floor'] ?? '').toString() != fileFloor) return false;
         if (fileYear.isNotEmpty && (r['buildingAge'] ?? '').toString() != fileYear) return false;
         if (fileParking != 'همه' && (r['parking'] ?? '').toString() != fileParking) return false;
