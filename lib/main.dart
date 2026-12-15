@@ -76,16 +76,19 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
   final mediaDir = Directory(mediaDirPath);
   await mediaDir.create(recursive: true);
   try {
-    final mediaMap = Map<String, dynamic>.from(payload['media'] as Map? ?? {});
+    final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
     final restoredPaths = <String, String>{};
+    final mediaKeys = mediaMap.keys.toList(growable: false);
     var mediaIndex = 0;
-    for (final entry in mediaMap.entries) {
-      final oldName = entry.key.toString().split(RegExp(r'[/\\\\]')).last;
+    for (final rawKey in mediaKeys) {
+      final oldKey = rawKey.toString();
+      final encodedMedia = mediaMap.remove(rawKey);
+      final oldName = oldKey.split(RegExp(r'[/\\\\]')).last;
       final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
       final target = '${mediaDir.path}/${mediaIndex.toString().padLeft(5, '0')}_$safeName';
-      final bytes = base64Decode(entry.value.toString());
+      final bytes = base64Decode(encodedMedia.toString());
       await File(target).writeAsBytes(bytes, flush: false);
-      restoredPaths[entry.key.toString()] = target;
+      restoredPaths[oldKey] = target;
       mediaIndex++;
     }
     List<Map<String, dynamic>> restoreList(String key) {
@@ -814,19 +817,20 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         throw StateError('بررسی اطلاعات بازیابی‌شده ناموفق بود؛ اطلاعات قبلی حفظ شد.');
       }
 
-      if (!mounted) return;
-      setState(() {
-        files = nextFiles;
-        clients = nextClients;
-        tasks = nextTasks;
-        _matchingCacheReady = false;
-        _matchingFileIdsByClient.clear();
-        _matchingFilesById.clear();
-      });
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
-        duration: const Duration(seconds: 6),
-      ));
+      if (mounted) {
+        setState(() {
+          files = nextFiles;
+          clients = nextClients;
+          tasks = nextTasks;
+          _matchingCacheReady = false;
+          _matchingFileIdsByClient.clear();
+          _matchingFilesById.clear();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
+          duration: const Duration(seconds: 6),
+        ));
+      }
     } catch (error, stack) {
       debugPrint('Backup restore failed: $error\n$stack');
       if (restoredMediaDir != null) {
