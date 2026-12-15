@@ -310,7 +310,54 @@ class MainPage extends StatefulWidget {
   State<MainPage> createState() => _MainPageState();
 }
 
-class _MainPageState extends State<MainPage> {
+class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
+  static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
+  bool _contactWatcherStarted = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _importPendingContactDrafts();
+  }
+
+  Future<void> _startContactWatcher() async {
+    if (_contactWatcherStarted) return;
+    try {
+      final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
+      _contactWatcherStarted = started;
+      if (started) await _importPendingContactDrafts();
+    } catch (e) { debugPrint('Contact watcher start failed: $e'); }
+  }
+
+  Future<void> _importPendingContactDrafts() async {
+    try {
+      final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
+      if (rows.isEmpty || !mounted) return;
+      var changed = false;
+      for (final rawContact in rows) {
+        if (rawContact is! Map) continue;
+        final phone = (rawContact['phone'] ?? '').toString().trim();
+        final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+        if (normalized.length < 7) continue;
+        final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+        if (alreadyExists) continue;
+        clients.insert(0, {
+          'name': (rawContact['name'] ?? '').toString(),
+          'phone': phone,
+          'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
+          'sourceContactId': (rawContact['contactId'] ?? '').toString(),
+          'recordId': 'contact_$normalized',
+          'createdAt': DateTime.now().toIso8601String(),
+          'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
+        });
+        changed = true;
+      }
+      if (changed) {
+        await persist();
+        if (mounted) setState(() {});
+      }
+    } catch (e) { debugPrint('Pending contact import failed: $e'); }
+  }
+
   int tab = 0;
   bool busy = true;
   List<Map<String, dynamic>> files = [];
@@ -431,11 +478,12 @@ class _MainPageState extends State<MainPage> {
   }
 
   @override
-  void initState() { super.initState(); load(); }
+  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); }
 
   @override
   void dispose() {
     fileSearchController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -487,6 +535,7 @@ class _MainPageState extends State<MainPage> {
     }
     if (remindersChanged) await persist();
     if (mounted) setState(() => busy = false);
+    await _startContactWatcher();
   }
 
   Future<void> persist() async {
@@ -701,6 +750,7 @@ class _MainPageState extends State<MainPage> {
       }
     }
     if (kind == 'مشتری' && old != null) {
+      result.remove('isDraft'); result.remove('draftSource'); result.remove('sourceContactId');
       const rank = {'خاکستری': 0, 'زرد': 1, 'قرمز': 2, 'طلایی': 3};
       final before = rank[(old['grade'] ?? 'خاکستری').toString()] ?? 0;
       final after = rank[(result['grade'] ?? 'خاکستری').toString()] ?? 0;
@@ -1375,11 +1425,11 @@ class _MainPageState extends State<MainPage> {
       final originalIndex = list.indexOf(r);
       final title = kind == 'فایل'
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
-        : kind == 'مشتری' ? (r['name'] ?? 'مشتری').toString() : (r['subject'] ?? 'پیگیری').toString();
+        : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
       final String details = kind == 'فایل'
         ? fileCardAmenities(r)
         : kind == 'مشتری'
-          ? ['درجه: ${r['grade'] ?? 'خاکستری'}', 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
+          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = mergeFileAddress(r['address'], r['addressDetails']);
