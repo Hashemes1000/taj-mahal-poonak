@@ -61,6 +61,58 @@ Future<void> _writeDailyBackupSnapshot(Map<String, dynamic> args) async {
   await output.writeAsString(jsonEncode(payload), flush: true);
 }
 
+/// Restores a version-1 JSON backup off the UI isolate. The selected file is
+/// read by path (not copied into FilePickerResult.bytes), and media is written
+/// into a unique directory so the active records are never touched mid-restore.
+Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
+  final backupPath = args['backupPath'] as String;
+  final rootPath = args['rootPath'] as String;
+  final payload = jsonDecode(await File(backupPath).readAsString()) as Map<String, dynamic>;
+  if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
+    throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
+  }
+  final data = Map<String, dynamic>.from(payload['data'] as Map);
+  final mediaDirPath = '$rootPath/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}';
+  final mediaDir = Directory(mediaDirPath);
+  await mediaDir.create(recursive: true);
+  try {
+    final mediaMap = Map<String, dynamic>.from(payload['media'] as Map? ?? {});
+    final restoredPaths = <String, String>{};
+    var mediaIndex = 0;
+    for (final entry in mediaMap.entries) {
+      final oldName = entry.key.toString().split(RegExp(r'[/\\\\]')).last;
+      final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final target = '${mediaDir.path}/${mediaIndex.toString().padLeft(5, '0')}_$safeName';
+      final bytes = base64Decode(entry.value.toString());
+      await File(target).writeAsBytes(bytes, flush: false);
+      restoredPaths[entry.key.toString()] = target;
+      mediaIndex++;
+    }
+    List<Map<String, dynamic>> restoreList(String key) {
+      final raw = data[key];
+      if (raw is! List) throw FormatException('بخش $key در نسخه پشتیبان معتبر نیست.');
+      return raw.map((item) {
+        final record = Map<String, dynamic>.from(item as Map);
+        final media = record['media'];
+        record['media'] = media is List
+            ? media.map((path) => restoredPaths[path.toString()] ?? path.toString()).toList()
+            : <String>[];
+        return record;
+      }).toList();
+    }
+    return <String, dynamic>{
+      'files': restoreList('files'),
+      'clients': restoreList('clients'),
+      'tasks': restoreList('tasks'),
+      'mediaDirPath': mediaDir.path,
+      'mediaCount': mediaIndex,
+    };
+  } catch (_) {
+    if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
+    rethrow;
+  }
+}
+
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
   if (!RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)').hasMatch(text)) return null;
@@ -700,46 +752,101 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> importBackup() async {
+    String? restoredMediaDir;
+    var progressDialogShown = false;
     try {
-      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        withData: false,
+      );
       if (picked == null || picked.files.isEmpty) return;
-      final bytes = picked.files.single.bytes;
-      if (bytes == null) throw StateError('خواندن فایل پشتیبان ممکن نشد.');
-      final payload = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-      if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
-        throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
+      final backupPath = picked.files.single.path;
+      if (backupPath == null || backupPath.isEmpty) {
+        throw StateError('مسیر فایل پشتیبان در دسترس نیست؛ فایل را ابتدا در حافظه گوشی ذخیره کن.');
       }
-      final data = Map<String, dynamic>.from(payload['data'] as Map);
+
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => const AlertDialog(
+          content: Row(
+            children: [
+              SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3)),
+              SizedBox(width: 16),
+              Expanded(child: Text('در حال بررسی و بازیابی نسخه پشتیبان...\nلطفاً برنامه را نبند.')),
+            ],
+          ),
+        ),
+      );
+      progressDialogShown = true;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+
       final root = await getApplicationDocumentsDirectory();
-      final mediaDir = Directory('${root.path}/taj_mahal_media');
-      if (!await mediaDir.exists()) await mediaDir.create(recursive: true);
-      final mediaMap = Map<String, dynamic>.from(payload['media'] as Map? ?? {});
-      final restoredPaths = <String, String>{};
-      for (final entry in mediaMap.entries) {
-        final oldName = entry.key.split('/').last;
-        final target = '${mediaDir.path}/restored_${DateTime.now().microsecondsSinceEpoch}_$oldName';
-        await File(target).writeAsBytes(base64Decode(entry.value.toString()), flush: true);
-        restoredPaths[entry.key] = target;
+      // Parsing the large JSON and extracting base64 media happens in a worker
+      // isolate. The current live records remain untouched until all files have
+      // been restored and the new database payload has been verified.
+      final restored = await compute(_restoreBackupSnapshot, <String, dynamic>{
+        'backupPath': backupPath,
+        'rootPath': root.path,
+      });
+      restoredMediaDir = restored['mediaDirPath'] as String;
+      final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
+      final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
+      final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
+      final encoded = jsonEncode({
+        'files': nextFiles,
+        'clients': nextClients,
+        'tasks': nextTasks,
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      final previousStoredData = prefs.getString(dataKey);
+      final written = await prefs.setString(dataKey, encoded);
+      if (!written || prefs.getString(dataKey) != encoded) {
+        // Roll back the persisted database if verification fails.
+        if (previousStoredData == null) {
+          await prefs.remove(dataKey);
+        } else {
+          await prefs.setString(dataKey, previousStoredData);
+        }
+        throw StateError('بررسی اطلاعات بازیابی‌شده ناموفق بود؛ اطلاعات قبلی حفظ شد.');
       }
-      List<Map<String, dynamic>> restoreList(String key) =>
-        (data[key] as List? ?? []).map((item) {
-          final record = Map<String, dynamic>.from(item as Map);
-          record['media'] = List<String>.from(record['media'] ?? const []).map((path) => restoredPaths[path] ?? path).toList();
-          return record;
-        }).toList();
+
+      if (!mounted) return;
       setState(() {
-        files = restoreList('files');
-        clients = restoreList('clients');
-        tasks = restoreList('tasks');
+        files = nextFiles;
+        clients = nextClients;
+        tasks = nextTasks;
         _matchingCacheReady = false;
         _matchingFileIdsByClient.clear();
         _matchingFilesById.clear();
       });
-      await persist();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازیابی اطلاعات و رسانه‌ها انجام شد.')));
-    } catch (error) {
-      debugPrint('Backup restore failed: $error');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازیابی نسخه پشتیبان ناموفق بود: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
+        duration: const Duration(seconds: 6),
+      ));
+    } catch (error, stack) {
+      debugPrint('Backup restore failed: $error\n$stack');
+      if (restoredMediaDir != null) {
+        try {
+          final directory = Directory(restoredMediaDir);
+          if (await directory.exists()) await directory.delete(recursive: true);
+        } catch (cleanupError) {
+          debugPrint('Restore staging cleanup failed: $cleanupError');
+        }
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('بازیابی ناموفق بود؛ اطلاعات قبلی دست‌نخورده ماند. علت: $error'),
+          duration: const Duration(seconds: 8),
+        ));
+      }
+    } finally {
+      if (progressDialogShown && mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
     }
   }
 
