@@ -372,6 +372,10 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
+  // Resettable cache state referenced by restore; empty until matching is indexed.
+  bool _matchingCacheReady = false;
+  final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
+  final Map<String, Map<String, dynamic>> _matchingFilesById = <String, Map<String, dynamic>>{};
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
