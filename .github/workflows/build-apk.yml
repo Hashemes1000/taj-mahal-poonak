@@ -29,6 +29,27 @@ jobs:
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
           rm -f test/widget_test.dart
+      - name: Isolate experimental APK from production app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for name in ("android/app/build.gradle.kts", "android/app/build.gradle"):
+              p = Path(name)
+              if not p.exists():
+                  continue
+              source = p.read_text()
+              if name.endswith(".kts"):
+                  source, count = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.tajmahal.poonak.taj_mahal_poonak.test"', source, count=1)
+              else:
+                  source, count = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.tajmahal.poonak.taj_mahal_poonak.test"', source, count=1)
+              if count != 1:
+                  raise SystemExit("Could not isolate the experimental Android applicationId")
+              p.write_text(source)
+              break
+          else:
+              raise SystemExit("Generated Android Gradle file not found")
+          PY
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
@@ -66,7 +87,7 @@ jobs:
               <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
               <application
-                  android:label="تاج محل پونک"
+                  android:label="تاج محل پونک آزمایشی"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher">
                   <activity
