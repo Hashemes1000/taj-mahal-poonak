@@ -2124,7 +2124,7 @@ class _RecordFormState extends State<RecordForm> {
         // First capture explicitly spoken address/location phrases, including
         // streets, alleys and building details not present in the known-area list.
         final explicitAddresses = RegExp(
-          r'(?:آدرس(?: کامل)?|محدوده(?: آدرس| درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: ملک| فایل| آدرس)?|موقعیت(?: ملک| فایل| آدرس)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*([^.!؟\n]+)'
+          r'(?:آدرس(?: کامل| اصلی| ملک| کاری)?|محدوده(?: آدرس(?: کامل| ملک)?| درخواستی| مورد نظر| ملک| فایل)?|محله|واقع در|لوکیشن(?: اصلی| ملک| فایل| آدرس)?|موقعیت(?: اصلی| ملک| فایل| آدرس)?|خیابان|خیابون|کوچه|بلوار|میدان|بزرگراه|اتوبان|پلاک|ساختمان|فاز)\s*[:：]?\s*([^.!؟\n]+)'
         ).allMatches(addressSpeech);
         for (final match in explicitAddresses) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
@@ -2147,7 +2147,7 @@ class _RecordFormState extends State<RecordForm> {
         placeHits.sort((a, b) => a.key.compareTo(b.key));
         for (var i = 0; i < placeHits.length; i++) {
           final hit = placeHits[i];
-          final end = i + 1 < placeHits.length ? placeHits[i + 1].key : s.length;
+          final end = i + 1 < placeHits.length ? placeHits[i + 1].key : addressSpeech.length;
           final tail = cleanAddressTail(
             addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
           );
