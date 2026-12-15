@@ -759,8 +759,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     var progressDialogShown = false;
     try {
       final picked = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['json'],
+        // Android document providers can report large JSON backups as octet-stream
+        // and dim or hide them when a strict JSON MIME filter is applied. Let the
+        // user select the backup, then validate its contents in the restore isolate.
+        type: FileType.any,
         withData: false,
       );
       if (picked == null || picked.files.isEmpty) return;
