@@ -47,8 +47,20 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       final oldName = oldKey.split(RegExp(r'[/\\\\]')).last;
       final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
       final target = '${mediaDir.path}/${mediaIndex.toString().padLeft(5, '0')}_$safeName';
-      final bytes = base64Decode(encodedMedia.toString());
-      await File(target).writeAsBytes(bytes, flush: false);
+      final encodedText = encodedMedia.toString();
+      final output = File(target).openWrite();
+      try {
+        final decoder = base64.decoder.startChunkedConversion(output);
+        const chunkSize = 64 * 1024;
+        for (var offset = 0; offset < encodedText.length; offset += chunkSize) {
+          final end = (offset + chunkSize < encodedText.length) ? offset + chunkSize : encodedText.length;
+          decoder.add(encodedText.substring(offset, end));
+        }
+        decoder.close();
+        await output.flush();
+      } finally {
+        await output.close();
+      }
       restoredPaths[oldKey] = target;
       mediaIndex++;
     }
@@ -58,9 +70,20 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       return raw.map((item) {
         final record = Map<String, dynamic>.from(item as Map);
         final media = record['media'];
-        record['media'] = media is List
-            ? media.map((path) => restoredPaths[path.toString()] ?? path.toString()).toList()
-            : <String>[];
+        if (media is List) {
+          final restoredRecordMedia = <String>[];
+          for (final rawPath in media) {
+            final oldPath = rawPath.toString();
+            final restoredPath = restoredPaths[oldPath];
+            if (restoredPath == null) {
+              throw FormatException('رسانه یکی از رکوردها در نسخه پشتیبان موجود نیست: $oldPath');
+            }
+            restoredRecordMedia.add(restoredPath);
+          }
+          record['media'] = restoredRecordMedia;
+        } else {
+          record['media'] = <String>[];
+        }
         return record;
       }).toList();
     }
