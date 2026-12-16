@@ -171,16 +171,22 @@ jobs:
           cat > "android/app/src/main/kotlin/$PKG/MainActivity.kt" <<'KOTLIN'
           package com.tajmahal.poonak.taj_mahal_poonak
           import android.Manifest
+          import android.app.Activity
           import android.content.Intent
           import android.content.pm.PackageManager
+          import android.net.Uri
           import android.os.Build
           import androidx.core.app.ActivityCompat
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
           import org.json.JSONArray
+          import java.io.File
+          import java.io.FileInputStream
           class MainActivity: FlutterActivity() {
             private var pendingResult: MethodChannel.Result? = null
+            private var pendingBackupResult: MethodChannel.Result? = null
+            private val createBackupRequest = 8273
             override fun configureFlutterEngine(engine: FlutterEngine) {
               super.configureFlutterEngine(engine)
               MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/contacts").setMethodCallHandler { call, result ->
@@ -201,6 +207,64 @@ jobs:
                   }
                   else -> result.notImplemented()
                 }
+              }
+              MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/backup").setMethodCallHandler { call, result ->
+                when(call.method) {
+                  "createBackupDocument" -> {
+                    if (pendingBackupResult != null) {
+                      result.error("BACKUP_BUSY", "A backup document picker is already open.", null)
+                    } else {
+                      pendingBackupResult = result
+                      val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, call.argument<String>("fileName") ?: "taj_mahal_backup.json")
+                      }
+                      try { startActivityForResult(intent, createBackupRequest) }
+                      catch (error: Exception) {
+                        pendingBackupResult = null
+                        result.error("BACKUP_PICKER_FAILED", error.message, null)
+                      }
+                    }
+                  }
+                  "copyBackupToUri" -> {
+                    try {
+                      val sourcePath = call.argument<String>("sourcePath") ?: throw IllegalArgumentException("Missing sourcePath")
+                      val rawUri = call.argument<String>("uri") ?: throw IllegalArgumentException("Missing destination URI")
+                      val source = File(sourcePath)
+                      if (!source.isFile) throw IllegalStateException("Staged backup file does not exist")
+                      val destination = Uri.parse(rawUri)
+                      val output = contentResolver.openOutputStream(destination, "wt")
+                        ?: throw IllegalStateException("Cannot open selected backup destination")
+                      var total = 0L
+                      FileInputStream(source).use { input ->
+                        output.use { out ->
+                          val buffer = ByteArray(1024 * 1024)
+                          while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            out.write(buffer, 0, count)
+                            total += count
+                          }
+                          out.flush()
+                        }
+                      }
+                      result.success(total)
+                    } catch (error: Exception) {
+                      result.error("BACKUP_COPY_FAILED", error.message, null)
+                    }
+                  }
+                  else -> result.notImplemented()
+                }
+              }
+            }
+            override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+              super.onActivityResult(requestCode, resultCode, data)
+              if (requestCode == createBackupRequest) {
+                val callback = pendingBackupResult
+                pendingBackupResult = null
+                if (resultCode == Activity.RESULT_OK && data?.data != null) callback?.success(data.data.toString())
+                else callback?.success(null)
               }
             }
             private fun startWatcher() {
