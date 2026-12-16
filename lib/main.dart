@@ -1834,7 +1834,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 Text('شماره تماس: ${clientPhone.isEmpty ? '-' : clientPhone}'),
                 const SizedBox(height: 10),
                 Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
-                  onPressed: () => showMatches('فایل‌های منطبق با $clientName', matches, true),
+                  onPressed: () => showMatches('فایل‌های منطبق با $clientName', matches, true, showLocation: true),
                   icon: const Icon(Icons.list_alt),
                   label: Text('${matches.length} فایل منطبق - نمایش فهرست'),
                 )),
@@ -1896,13 +1896,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
   }
 
-  void showMatches(String title, List<Map<String, dynamic>> matches, bool showFile) {
+  void showMatches(String title, List<Map<String, dynamic>> matches, bool showFile, {bool showLocation = false}) {
     showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => SafeArea(child: SizedBox(height: MediaQuery.of(context).size.height * .65, child: Column(children: [
       Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       Expanded(child: matches.isEmpty ? const Center(child: Text('مورد متناسبی پیدا نشد.')) : ListView(children: matches.map((m) => ListTile(
         leading: Icon(showFile ? Icons.apartment : Icons.person_outline, color: brand),
         title: Text(showFile ? ((m['area'] ?? '-') .toString() + ' متر | ' + (m['bedrooms'] ?? '-') .toString() + ' خواب | طبقه ' + (m['floor'] ?? '-').toString()) : (m['name'] ?? 'مشتری').toString()),
-        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
+        subtitle: Text((showFile ? (showLocation ? 'لوکیشن: ' + (mergeFileAddress(m['address'], m['addressDetails']).trim().isEmpty ? '-' : mergeFileAddress(m['address'], m['addressDetails'])) + ' | ' : '') + 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           if (showFile && (m['ownerPhone'] ?? '').toString().trim().isNotEmpty)
             IconButton(tooltip: 'تماس با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(m['ownerPhone'].toString())),
