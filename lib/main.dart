@@ -19,6 +19,8 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
+
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupPath = args['backupPath'] as String;
   final rootPath = args['rootPath'] as String;
@@ -754,21 +756,52 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> exportBackup() async {
+    File? stagedBackup;
     try {
       final now = DateTime.now();
-      final path = await FilePicker.platform.saveFile(
-        dialogTitle: 'ذخیره نسخه پشتیبان تاج محل',
-        fileName: 'taj_mahal_backup_${now.year}_${now.month}_${now.day}.json',
-        type: FileType.custom,
-        allowedExtensions: ['json'],
+      final fileName = 'taj_mahal_backup_${now.year}_${now.month}_${now.day}.json';
+      // Build and verify the complete backup inside app-private temporary storage
+      // before opening Android's document picker. This keeps incomplete exports
+      // away from the destination selected by the user.
+      final tempDir = await getTemporaryDirectory();
+      stagedBackup = File('${tempDir.path}/$fileName');
+      await _writeBackupFile(stagedBackup);
+
+      final uri = await _backupStorageChannel.invokeMethod<String>(
+        'createBackupDocument',
+        <String, dynamic>{'fileName': fileName},
       );
-      if (path == null) return;
-      await _writeBackupFile(File(path));
+      if (uri == null || uri.isEmpty) return;
+
+      final copiedBytes = await _backupStorageChannel.invokeMethod<int>(
+        'copyBackupToUri',
+        <String, dynamic>{'sourcePath': stagedBackup.path, 'uri': uri},
+      );
+      final expectedBytes = await stagedBackup.length();
+      if (copiedBytes == null || copiedBytes != expectedBytes) {
+        throw StateError('تطبیق حجم فایل پشتیبان با مقصد ناموفق بود.');
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نسخه پشتیبان کامل و مرحله‌ای ذخیره شد.')));
-    } catch (error) {
-      debugPrint('Backup export failed: $error');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ساخت نسخه پشتیبان ناموفق بود: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('نسخه پشتیبان کامل ذخیره شد.'),
+        duration: Duration(seconds: 5),
+      ));
+    } catch (error, stack) {
+      debugPrint('Backup export failed: $error\\n$stack');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('ساخت نسخه پشتیبان ناموفق بود: $error'),
+          duration: const Duration(seconds: 8),
+        ));
+      }
+    } finally {
+      if (stagedBackup != null) {
+        try {
+          if (await stagedBackup.exists()) await stagedBackup.delete();
+        } catch (cleanupError) {
+          debugPrint('Backup staging cleanup failed: $cleanupError');
+        }
+      }
     }
   }
 
