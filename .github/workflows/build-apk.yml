@@ -29,6 +29,23 @@ jobs:
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak.next --project-name taj_mahal_poonak_next .
           rm -f test/widget_test.dart
+      - name: Set exact Android application ID
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("Expected Android Kotlin Gradle file was not generated")
+          s = p.read_text()
+          for field in ("namespace", "applicationId"):
+              pattern = rf'(?m)^(\\s*{field}\\s*=\\s*)"[^"]+"'
+              s, count = re.subn(pattern, rf'\\1"com.tajmahal.poonak.next"', s, count=1)
+              if count != 1:
+                  raise SystemExit(f"Could not set exactly one Android {field}")
+          p.write_text(s)
+          print("Android namespace and applicationId set to com.tajmahal.poonak.next")
+          PY
       - name: Set Android compile SDK required by plugins
         run: |
           python3 - <<'PY'
@@ -109,10 +126,11 @@ jobs:
 
       - name: Install contact watcher native service
         run: |
-          PKG="com/tajmahal/poonak/next/taj_mahal_poonak_next"
+          rm -rf android/app/src/main/kotlin/com/tajmahal/poonak/next/taj_mahal_poonak_next
+          PKG="com/tajmahal/poonak/next"
           mkdir -p "android/app/src/main/kotlin/$PKG"
           cat > "android/app/src/main/kotlin/$PKG/ContactWatcherService.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.next.taj_mahal_poonak_next
+          package com.tajmahal.poonak.next
           import android.app.*
           import android.content.*
           import android.database.ContentObserver
@@ -174,7 +192,7 @@ jobs:
           }
           KOTLIN
           cat > "android/app/src/main/kotlin/$PKG/MainActivity.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.next.taj_mahal_poonak_next
+          package com.tajmahal.poonak.next
           import android.Manifest
           import android.app.Activity
           import android.content.Intent
