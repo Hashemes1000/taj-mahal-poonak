@@ -39,8 +39,8 @@ jobs:
               raise SystemExit("Expected Android Kotlin Gradle file was not generated")
           s = p.read_text()
           for field in ("namespace", "applicationId"):
-              pattern = rf'(?m)^(\\s*{field}\\s*=\\s*)"[^"]+"'
-              s, count = re.subn(pattern, rf'\\1"com.tajmahal.poonak.next"', s, count=1)
+              pattern = rf'(?m)^(\s*{field}\s*=\s*)"[^"]+"'
+              s, count = re.subn(pattern, rf'\1"com.tajmahal.poonak.next"', s, count=1)
               if count != 1:
                   raise SystemExit(f"Could not set exactly one Android {field}")
           p.write_text(s)
