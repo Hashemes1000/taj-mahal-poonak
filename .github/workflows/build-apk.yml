@@ -51,20 +51,6 @@ jobs:
           p.write_text(s2)
           print(f"Configured {p} to compile against Android API 36")
           PY
-      - name: Set Android plugin modules compile SDK
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("android/build.gradle.kts")
-          if not p.exists():
-              raise SystemExit("Generated root Kotlin Gradle file was not found")
-          s = p.read_text()
-          marker = "// TAJ_MAHAL_PLUGIN_COMPILE_SDK_FIX"
-          if marker not in s:
-              s += '''\n\n// TAJ_MAHAL_PLUGIN_COMPILE_SDK_FIX\nsubprojects {\n    plugins.withId("com.android.library") {\n        val androidExtension = extensions.findByName("android")\n        if (androidExtension != null) {\n            val setter = androidExtension.javaClass.methods.firstOrNull {\n                it.name == "setCompileSdk" && it.parameterCount == 1\n            }\n            if (setter != null) {\n                setter.invoke(androidExtension, 36)\n            } else {\n                throw GradleException("Could not configure Android library compileSdk")\n            }\n        } else {\n            throw GradleException("Android library plugin has no android extension")\n        }\n    }\n}\n'''
-              p.write_text(s)
-          print("Configured Android library/plugin modules to compile against API 36 when Android library plugin is applied")
-          PY
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
@@ -354,6 +340,39 @@ jobs:
           PY
       - name: Install packages
         run: flutter pub get
+      - name: Set Android plugin dependencies compile SDK to 36
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          if not root.exists():
+              raise SystemExit("Pub cache directory was not found")
+          changed = []
+          patterns = [
+              (re.compile(r"(\\bcompileSdkVersion\\s+)(?:flutter\\.compileSdkVersion|\\d+)"), r"\\g<1>36"),
+              (re.compile(r"(\\bcompileSdk\\s*=\\s*)(?:flutter\\.compileSdkVersion|\\d+)"), r"\\g<1>36"),
+              (re.compile(r"(\\bcompileSdk\\s+)(?:flutter\\.compileSdkVersion|\\d+)"), r"\\g<1>36"),
+          ]
+          for gradle in root.glob("*/android/build.gradle*"):
+              if not gradle.is_file():
+                  continue
+              original = gradle.read_text()
+              updated = original
+              for pattern, replacement in patterns:
+                  updated = pattern.sub(replacement, updated)
+              if updated != original:
+                  gradle.write_text(updated)
+                  changed.append(str(gradle))
+          picker = list(root.glob("file_picker-*/android/build.gradle*"))
+          if not picker:
+              raise SystemExit("file_picker Android Gradle file was not found in pub cache")
+          picker_text = "\\n".join(p.read_text() for p in picker)
+          if not re.search(r"compileSdk(?:Version)?\\s*(?:=\\s*)?36\\b", picker_text):
+              raise SystemExit("file_picker compileSdk was not updated to API 36")
+          print(f"Updated {len(changed)} Android plugin Gradle files to compileSdk 36")
+          print("\\n".join(changed))
+          PY
       - name: Run regression tests
         run: flutter test
       - name: Analyze
