@@ -10,13 +10,14 @@ void main() {
       expect(fileNeighborhoodLabel('جنت‌آباد شمالی، کوچه ۱۲'), 'جنت‌آباد شمالی');
     });
 
-    test('uses fixed card colors for Poonak and other neighborhood groups', () {
-      expect(fileCardColor('پونک، میرزابابایی'), const Color(0xFFE5BD55));
+    test('uses the requested colors only for the specified neighborhood groups', () {
+      expect(fileCardColor('پونک، میرزابابایی'), isNull);
       expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
-      expect(fileCardColor('شهرک نفت'), const Color(0xFF70408F));
-      expect(fileCardColor('چهار دیواری'), const Color(0xFF70408F));
+      expect(fileCardColor('جنت‌آباد مرکزی'), const Color(0xFF287A50));
+      expect(fileCardColor('شهرک نفت'), const Color(0xFFE58A2B));
+      expect(fileCardColor('چهار دیواری'), const Color(0xFFE58A2B));
       expect(fileCardColor('گیشا'), isNull);
     });
 
