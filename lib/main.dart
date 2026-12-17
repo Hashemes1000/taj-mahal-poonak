@@ -41,7 +41,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
     final lengthBytes = await handle.read(4);
     if (lengthBytes.length != 4) throw const FormatException('سربرگ نسخه پشتیبان ناقص است.');
     final metadataLength = ByteData.sublistView(Uint8List.fromList(lengthBytes)).getUint32(0, Endian.big);
-    if (metadataLength == 0 || metadataLength > 128 * 1024 * 1024) {
+    if (metadataLength == 0) {
       throw const FormatException('اندازه اطلاعات اصلی نسخه پشتیبان معتبر نیست.');
     }
     final metadataBytes = await handle.read(metadataLength);
@@ -745,9 +745,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       'media': mediaEntries,
     };
     final metadataBytes = utf8.encode(jsonEncode(metadata));
-    if (metadataBytes.length > 128 * 1024 * 1024) {
-      throw StateError('حجم اطلاعات پرونده‌ها برای ساخت پشتیبان بیش از حد مجاز است.');
-    }
 
     final temp = File('${target.path}.partial_${DateTime.now().microsecondsSinceEpoch}');
     final sink = temp.openWrite();
