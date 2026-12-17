@@ -264,6 +264,7 @@ jobs:
           }
           KOTLIN
       - name: Configure permanent Android release signing
+        id: signing
         env:
           TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64: ${{ secrets.TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64 }}
           TAJ_MAHAL_KEYSTORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
@@ -281,20 +282,19 @@ jobs:
           ]
           missing = [name for name in required if not os.environ.get(name)]
           if missing:
-              raise SystemExit(
-                  "Permanent signing is not configured. Add these GitHub Actions repository secrets: "
-                  + ", ".join(missing)
-              )
+              print("Permanent signing is not configured; running tests and debug validation only.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("ready=false\\n")
+              raise SystemExit(0)
           key = base64.b64decode(os.environ["TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64"], validate=True)
           if len(key) < 1000:
               raise SystemExit("The configured upload keystore secret is invalid or incomplete.")
           Path("android/app/upload-keystore.jks").write_bytes(key)
-          kts = Path("android/app/build.gradle.kts")
-          groovy = Path("android/app/build.gradle")
-          if kts.exists():
-              p = kts
-              s = p.read_text()
-              signing = '''
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("Expected Kotlin Gradle file android/app/build.gradle.kts was not generated.")
+          s = p.read_text()
+          signing = '''
           signingConfigs {
               create("tajMahalRelease") {
                   storeFile = file("upload-keystore.jks")
@@ -304,31 +304,16 @@ jobs:
               }
           }
           '''
-              s = s.replace("buildTypes {", signing + "\nbuildTypes {", 1)
-              if 'signingConfig = signingConfigs.getByName("debug")' in s:
-                  s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("tajMahalRelease")')
-              else:
-                  s = s.replace('getByName("release") {', 'getByName("release") {\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
-              p.write_text(s)
+          if "signingConfigs {" in s:
+              raise SystemExit("Unexpected existing signingConfigs block; refusing unsafe automatic merge.")
+          s = s.replace("buildTypes {", signing + "\\nbuildTypes {", 1)
+          if 'signingConfig = signingConfigs.getByName("debug")' in s:
+              s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("tajMahalRelease")')
           else:
-              p = groovy
-              s = p.read_text()
-              signing = '''
-          signingConfigs {
-              tajMahalRelease {
-                  storeFile file("upload-keystore.jks")
-                  storePassword System.getenv("TAJ_MAHAL_KEYSTORE_PASSWORD")
-                  keyAlias System.getenv("TAJ_MAHAL_KEY_ALIAS")
-                  keyPassword System.getenv("TAJ_MAHAL_KEY_PASSWORD")
-              }
-          }
-          '''
-              s = s.replace("buildTypes {", signing + "\nbuildTypes {", 1)
-              if "signingConfig signingConfigs.debug" in s:
-                  s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.tajMahalRelease")
-              else:
-                  s = s.replace("release {", "release {\n            signingConfig signingConfigs.tajMahalRelease", 1)
-              p.write_text(s)
+              s = s.replace('getByName("release") {', 'getByName("release") {\\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
+          p.write_text(s)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("ready=true\\n")
           PY
       - name: Install packages
         run: flutter pub get
@@ -336,13 +321,25 @@ jobs:
         run: flutter test
       - name: Analyze
         run: flutter analyze lib test --no-fatal-infos --no-fatal-warnings
-      - name: Build release APK
+      - name: Build signed release APK
+        if: steps.signing.outputs.ready == 'true'
         run: |
           cd android
           ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
-      - name: Upload APK
+      - name: Build debug validation APK (not for final installation)
+        if: steps.signing.outputs.ready != 'true'
+        run: flutter build apk --debug
+      - name: Upload signed release APK
+        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: taj-mahal-poonak-new-apk
+          name: taj-mahal-poonak-signed-release
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+      - name: Upload debug validation APK
+        if: steps.signing.outputs.ready != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: taj-mahal-poonak-debug-validation-only
+          path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
