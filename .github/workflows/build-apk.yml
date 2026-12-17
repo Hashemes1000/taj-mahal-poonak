@@ -40,10 +40,10 @@ jobs:
               raise SystemExit("Android app Gradle file was not generated")
           s = p.read_text()
           if p.suffix == ".kts":
-              pattern = r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|\\d+)"
+              pattern = r"compileSdk\s*=\s*(?:flutter\.compileSdkVersion|\\d+)"
               replacement = "compileSdk = 36"
           else:
-              pattern = r"compileSdkVersion\\s+(?:flutter\\.compileSdkVersion|\\d+)"
+              pattern = r"compileSdkVersion\s+(?:flutter\.compileSdkVersion|\\d+)"
               replacement = "compileSdkVersion 36"
           s2, count = re.subn(pattern, replacement, s, count=1)
           if count != 1:
