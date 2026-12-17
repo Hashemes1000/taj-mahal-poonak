@@ -1144,6 +1144,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         });
       }
     }
+    if (index == null) {
+      if (kind == 'فایل') _addDailyNote('ثبت فایل جدید: ${result['area'] ?? '-'} متر در ${result['address'] ?? 'محدوده نامشخص'}');
+      if (kind == 'مشتری') _addDailyNote('ثبت مشتری جدید: ${result['name'] ?? 'بدون نام'}');
+      if (kind == 'پیگیری') _addDailyNote('ثبت پیگیری: ${result['subject'] ?? result['type'] ?? 'پیگیری جدید'}');
+    }
     await persist();
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -1296,6 +1301,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
+  List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
+    final matches = clients.where((client) => matchesClientBudgetRecords(client, file)).toList();
+    matches.sort((a, b) => clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file)));
+    return matches;
+  }
+
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
     final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
     matches.sort((a, b) {
@@ -1335,6 +1346,134 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
       ]),
     );
+  }
+
+  Future<void> restoreArchivedFile(Map<String, dynamic> record) async {
+    final index = archivedFiles.indexOf(record);
+    if (index < 0) return;
+    setState(() {
+      archivedFiles.removeAt(index);
+      record.remove('archivedAt');
+      files.insert(0, record);
+    });
+    await persist();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('فایل به فایلینگ فعال بازگردانده شد و دوباره در تطبیق شرکت می‌کند.'),
+      ));
+    }
+  }
+
+  Future<void> openArchivedFilePreview(Map<String, dynamic> record) async {
+    final editRequested = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => RecordPreviewPage(kind: 'فایل', record: record, onCall: _callPhone)),
+    );
+    if (editRequested == true && mounted) {
+      await restoreArchivedFile(record);
+      final index = files.indexOf(record);
+      if (index >= 0) await edit('فایل', old: record, index: index);
+    }
+  }
+
+  void openArchivePage() {
+    Navigator.push<void>(context, MaterialPageRoute(builder: (_) => StatefulBuilder(
+      builder: (pageContext, refresh) => Scaffold(
+        appBar: AppBar(title: Text('بایگانی فایل‌ها (\${archivedFiles.length})')),
+        body: archivedFiles.isEmpty
+            ? const Center(child: Text('هنوز فایلی وارد بایگانی نشده است.'))
+            : ListView.builder(
+                padding: const EdgeInsets.all(10),
+                itemCount: archivedFiles.length,
+                itemBuilder: (_, index) {
+                  final record = archivedFiles[index];
+                  final address = mergeFileAddress(record['address'], record['addressDetails']);
+                  return Card(
+                    child: ListTile(
+                      title: Text('\${record['area'] ?? '-'} متر | \${record['bedrooms'] ?? '-'} خواب'),
+                      subtitle: Text(
+                        '\${fileNeighborhoodLabel(address)} | قیمت: \${record['price'] ?? '-'} تومان\\nثبت: \${_createdAtJalaliLabel(record['createdAt'])}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'بازگرداندن به فایلینگ',
+                        icon: const Icon(Icons.unarchive, color: brand),
+                        onPressed: () async {
+                          await restoreArchivedFile(record);
+                          if (pageContext.mounted) refresh(() {});
+                        },
+                      ),
+                      onTap: () => openArchivedFilePreview(record),
+                    ),
+                  );
+                },
+              ),
+      ),
+    )));
+  }
+
+  void openDailyLog() {
+    final controller = TextEditingController();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refresh) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(sheetContext).viewInsets.bottom + 16),
+          child: SizedBox(
+            height: MediaQuery.of(sheetContext).size.height * .72,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  const Expanded(child: Text('دفتر گزارش کار روزانه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                  Text('\${dailyNotes.length} یادداشت', style: Theme.of(context).textTheme.bodySmall),
+                ]),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: controller,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(hintText: 'کارهایی که امروز انجام دادی بنویس...', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: () async {
+                    if (controller.text.trim().isEmpty) return;
+                    _addDailyNote(controller.text, source: 'manual');
+                    controller.clear();
+                    await persist();
+                    refresh(() {});
+                    if (mounted) setState(() {});
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('ثبت یادداشت'),
+                ),
+                const Divider(height: 22),
+                Expanded(
+                  child: dailyNotes.isEmpty
+                      ? const Center(child: Text('هنوز گزارشی ثبت نشده است.'))
+                      : ListView.separated(
+                          itemCount: dailyNotes.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (_, index) {
+                            final note = dailyNotes[index];
+                            return ListTile(
+                              dense: true,
+                              leading: Icon(note['source'] == 'manual' ? Icons.edit_note : Icons.auto_awesome, color: brand),
+                              title: Text((note['text'] ?? '').toString()),
+                              subtitle: Text(_createdAtDateTimeLabel(note['createdAt'])),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ).whenComplete(controller.dispose);
   }
 
   void openGlobalSearch() {
@@ -1772,7 +1911,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       else ordered.sort((a,b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
     } else if (kind == 'پیگیری') {
       ordered = ordered.where((task) => (task['completed'] == true) == showTaskHistory).toList();
-      ordered.sort((a,b) => ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'));
+      final today = _jalaliTodayKey();
+      int priority(Map<String, dynamic> task) {
+        final date = _normalizedTaskDateKey(task['date']);
+        if (task['completed'] == true) return 3;
+        if (date.isEmpty || date.compareTo(today) > 0) return 2;
+        if (date == today) return 1;
+        return 0;
+      }
+      ordered.sort((a, b) {
+        final rank = priority(a).compareTo(priority(b));
+        if (rank != 0) return rank;
+        return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}');
+      });
     }
     final hasFileHeader = kind == 'فایل';
     final hasTaskHeader = kind == 'پیگیری';
@@ -1783,19 +1934,27 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         child: Row(children: [
           Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
           const SizedBox(width: 8),
+          IconButton.filledTonal(tooltip: 'بایگانی فایل‌ها', onPressed: openArchivePage, icon: const Icon(Icons.archive_outlined)),
           IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
         ]),
       );
       if (hasTaskHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
-            ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
-          ],
-          selected: <bool>{showTaskHistory},
-          onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
-        ),
+        child: Column(children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(value: false, label: Text('پیگیری‌های اولویت‌دار'), icon: Icon(Icons.pending_actions)),
+              ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
+            ],
+            selected: <bool>{showTaskHistory},
+            onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
+          ),
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(
+            onPressed: openDailyLog,
+            icon: const Icon(Icons.menu_book_outlined, size: 18),
+            label: const Text('دفتر گزارش کار روزانه'),
+          )),
+        ]),
       );
       final recordIndex = i - headerCount;
       if (headerCount == 1 && ordered.isEmpty) return Padding(
@@ -1842,12 +2001,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   r.remove('completedAt');
                 }
               });
-              if (v == true) {
-                final alarmId = r['alarmId'];
-                if (alarmId is int && alarmId > 0) await notifications.cancel(alarmId);
-              } else {
-                await scheduleTaskAlarm(r);
-              }
+              if (v == true) _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
               await persist();
             },
           ),
@@ -1867,6 +2021,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             SizedBox(height: kind == 'فایل' ? 2 : 5),
             Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
             if (kind == 'فایل') ...[
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: () {
+                  final matches = fileClients(r);
+                  showMatches('مشتری‌های منطبق با این فایل', matches, false);
+                },
+                icon: const Icon(Icons.people_alt_outlined, size: 17),
+                label: Text('مشتری‌های منطبق (${fileClients(r).length})'),
+              )),
               const SizedBox(height: 3),
               Text('قیمت کل: ${r['price'] ?? '-'} تومان',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: cardTextColor)),
@@ -1879,7 +2041,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
                 onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
-            if (kind == 'مشتری')
+            if (kind == 'مشتری') ...[
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: () => showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', clientFiles(r), true),
+                icon: const Icon(Icons.apartment, size: 17),
+                label: Text('فایل‌های منطبق (${clientFiles(r).length})'),
+              )),
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
                 onPressed: () => createImmediateFollowUp(r),
