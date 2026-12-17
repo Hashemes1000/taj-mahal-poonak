@@ -291,6 +291,81 @@ class TajMahalApp extends StatelessWidget {
   );
 }
 
+int _persianNumberValue(String raw) {
+  const values = <String, int>{
+    'صفر': 0, 'یک': 1, 'یه': 1, 'دو': 2, 'سه': 3, 'چهار': 4, 'پنج': 5,
+    'شش': 6, 'شیش': 6, 'هفت': 7, 'هشت': 8, 'نه': 9, 'ده': 10,
+    'یازده': 11, 'دوازده': 12, 'سیزده': 13, 'چهارده': 14, 'پانزده': 15,
+    'شانزده': 16, 'هفده': 17, 'هجده': 18, 'نوزده': 19, 'بیست': 20,
+    'سی': 30, 'چهل': 40, 'پنجاه': 50, 'شصت': 60, 'هفتاد': 70,
+    'هشتاد': 80, 'نود': 90, 'صد': 100, 'یکصد': 100, 'دویست': 200,
+    'سیصد': 300, 'چهارصد': 400, 'پانصد': 500, 'ششصد': 600,
+    'هفتصد': 700, 'هشتصد': 800, 'نهصد': 900,
+  };
+  return values[raw] ?? 0;
+}
+
+int _spokenPersianMoney(String source) {
+  var normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('‌', ' ')
+      .replaceAll('٬', ' ')
+      .replaceAll(',', ' ')
+      .replaceAll('،', ' ');
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  final tokens = RegExp(r'[0-9]+|[آ-ی]+')
+      .allMatches(normalized)
+      .map((m) => m.group(0)!)
+      .toList();
+  const scales = <String, int>{
+    'هزار': 1000,
+    'میلیون': 1000000,
+    'میلیارد': 1000000000,
+    'تریلیون': 1000000000000,
+  };
+  var total = 0;
+  var group = 0;
+  var lastScale = 0;
+  var found = false;
+  for (final token in tokens) {
+    if (token == 'و' || token == 'تومان' || token == 'تومن' || token == 'ریال') continue;
+    final scale = scales[token];
+    if (scale != null) {
+      total += (group == 0 ? 1 : group) * scale;
+      group = 0;
+      lastScale = scale;
+      found = true;
+      continue;
+    }
+    final digit = int.tryParse(token);
+    final word = _persianNumberValue(token);
+    if (digit != null) {
+      group += digit;
+      found = true;
+    } else if (word > 0) {
+      group += word;
+      found = true;
+    }
+  }
+  if (!found) return 0;
+  if (group > 0) {
+    // In spoken real-estate prices, a remainder after «میلیارد» is
+    // conventionally stated in millions (e.g. «۳۴ میلیارد و پانصد»).
+    final remainderScale = lastScale >= 1000000000
+        ? 1000000
+        : lastScale >= 1000000
+            ? 1000
+            : 1;
+    total += group * remainderScale;
+  }
+  return total;
+}
+
 int money(dynamic v) {
   var s = (v ?? '').toString();
   const fa = '۰۱۲۳۴۵۶۷۸۹';
@@ -298,6 +373,7 @@ int money(dynamic v) {
   for (var i = 0; i < 10; i++) {
     s = s.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
   }
+  s = s.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
   s = s.replaceAll('٬', '').replaceAll(',', '').replaceAll('،', ' ');
   final unitPattern = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)');
   var total = 0.0;
@@ -309,7 +385,19 @@ int money(dynamic v) {
     final multiplier = unit == 'میلیارد' ? 1000000000 : unit == 'میلیون' ? 1000000 : 1000;
     total += n * multiplier;
   }
-  if (foundUnit) return total.round();
+  if (foundUnit) {
+    // Preserve a spoken remainder without an explicit unit.
+    final remainder = _spokenPersianMoney(s.replaceAll(unitPattern, ' ').trim());
+    if (remainder > 0) {
+      final last = unitPattern.allMatches(s).last;
+      final unit = last.group(2);
+      final remainderScale = unit == 'میلیارد' ? 1000000 : unit == 'میلیون' ? 1000 : 1;
+      total += remainder * remainderScale;
+    }
+    return total.round();
+  }
+  final spoken = _spokenPersianMoney(s);
+  if (spoken > 0) return spoken;
   final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
   return int.tryParse(digits) ?? 0;
 }
