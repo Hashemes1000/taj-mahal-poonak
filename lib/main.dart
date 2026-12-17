@@ -488,7 +488,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
   final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
+  final Map<String, List<String>> _matchingClientIdsByFile = <String, List<String>>{};
   final Map<String, Map<String, dynamic>> _matchingFilesById = <String, Map<String, dynamic>>{};
+  final Map<String, Map<String, dynamic>> _matchingClientsById = <String, Map<String, dynamic>>{};
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -677,6 +679,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> persist() async {
+    _matchingCacheReady = false;
+    _matchingFileIdsByClient.clear();
+    _matchingClientIdsByFile.clear();
+    _matchingFilesById.clear();
+    _matchingClientsById.clear();
     final p = await SharedPreferences.getInstance();
     final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'tasks': tasks, 'dailyNotes': dailyNotes});
     final written = await p.setString(dataKey, encoded);
@@ -943,7 +950,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           dailyNotes = nextDailyNotes;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
+          _matchingClientIdsByFile.clear();
           _matchingFilesById.clear();
+          _matchingClientsById.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
@@ -1115,14 +1124,47 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
+  String _matchingRecordKey(Map<String, dynamic> record) {
+    final id = (record['recordId'] ?? '').toString().trim();
+    return id.isNotEmpty ? id : 'runtime_${identityHashCode(record)}';
+  }
+
+  void _ensureMatchingCache() {
+    if (_matchingCacheReady) return;
+    _matchingFileIdsByClient.clear();
+    _matchingClientIdsByFile.clear();
+    _matchingFilesById.clear();
+    _matchingClientsById.clear();
+    for (final file in files) {
+      _matchingFilesById[_matchingRecordKey(file)] = file;
+    }
+    for (final client in clients) {
+      _matchingClientsById[_matchingRecordKey(client)] = client;
+    }
+    for (final client in clients) {
+      final clientKey = _matchingRecordKey(client);
+      final fileIds = <String>[];
+      for (final file in files) {
+        if (!matchesClientBudgetRecords(client, file)) continue;
+        final fileKey = _matchingRecordKey(file);
+        fileIds.add(fileKey);
+        (_matchingClientIdsByFile[fileKey] ??= <String>[]).add(clientKey);
+      }
+      _matchingFileIdsByClient[clientKey] = fileIds;
+    }
+    _matchingCacheReady = true;
+  }
+
   List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
-    final matches = clients.where((client) => matchesClientBudgetRecords(client, file)).toList();
-    matches.sort((a, b) => clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file)));
-    return matches;
+    _ensureMatchingCache();
+    final ids = _matchingClientIdsByFile[_matchingRecordKey(file)] ?? const <String>[];
+    return ids.map((id) => _matchingClientsById[id]).whereType<Map<String, dynamic>>().toList();
   }
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
+    _ensureMatchingCache();
+    final ids = _matchingFileIdsByClient[_matchingRecordKey(client)] ?? const <String>[];
+    final matches = ids.map((id) => _matchingFilesById[id]).whereType<Map<String, dynamic>>().toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
       if (difference != 0) return difference;
