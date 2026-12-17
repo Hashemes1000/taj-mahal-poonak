@@ -40,6 +40,9 @@ void main() {
     test('parses spoken price units', () {
       expect(money('۲ میلیارد'), 2000000000);
       expect(money('۸۵۰ میلیون'), 850000000);
+      expect(money('سی و چهار میلیارد و پانصد'), 34500000000);
+      expect(money('۳۴ میلیارد و پانصد'), 34500000000);
+      expect(money('سی و چهار میلیارد و پانصد میلیون'), 34500000000);
     });
   });
 
