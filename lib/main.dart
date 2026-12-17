@@ -1379,7 +1379,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   void openArchivePage() {
     Navigator.push<void>(context, MaterialPageRoute(builder: (_) => StatefulBuilder(
       builder: (pageContext, refresh) => Scaffold(
-        appBar: AppBar(title: Text('بایگانی فایل‌ها (\${archivedFiles.length})')),
+        appBar: AppBar(title: Text('بایگانی فایل‌ها (${archivedFiles.length})')),
         body: archivedFiles.isEmpty
             ? const Center(child: Text('هنوز فایلی وارد بایگانی نشده است.'))
             : ListView.builder(
@@ -1390,9 +1390,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   final address = mergeFileAddress(record['address'], record['addressDetails']);
                   return Card(
                     child: ListTile(
-                      title: Text('\${record['area'] ?? '-'} متر | \${record['bedrooms'] ?? '-'} خواب'),
+                      title: Text('${record['area'] ?? '-'} متر | ${record['bedrooms'] ?? '-'} خواب'),
                       subtitle: Text(
-                        '\${fileNeighborhoodLabel(address)} | قیمت: \${record['price'] ?? '-'} تومان\\nثبت: \${_createdAtJalaliLabel(record['createdAt'])}',
+                        '${fileNeighborhoodLabel(address)} | قیمت: ${record['price'] ?? '-'} تومان\nثبت: ${_createdAtJalaliLabel(record['createdAt'])}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1428,7 +1428,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               children: [
                 Row(children: [
                   const Expanded(child: Text('دفتر گزارش کار روزانه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-                  Text('\${dailyNotes.length} یادداشت', style: Theme.of(context).textTheme.bodySmall),
+                  Text('${dailyNotes.length} یادداشت', style: Theme.of(context).textTheme.bodySmall),
                 ]),
                 const SizedBox(height: 10),
                 TextField(
