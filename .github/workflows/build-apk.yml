@@ -404,7 +404,7 @@ jobs:
           if len(indexes) != 1:
               raise SystemExit("Could not find exactly one version field in pubspec.yaml")
           lines[indexes[0]] = f"version: 1.0.0+{run_number}"
-          p.write_text("\\n".join(lines) + "\\n")
+          p.write_text("\n".join(lines) + "\n")
           print(f"Android versionCode for this release: {run_number}")
           PY
       - name: Build signed release APK
