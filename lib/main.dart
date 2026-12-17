@@ -1614,7 +1614,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
       final String details = kind == 'فایل'
-        ? fileCardAmenities(r)
+        ? [
+            fileCardAmenities(r),
+            'طبقات ساختمان: ${r['buildingFloors'] ?? '-'} | واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'}',
+            'ثبت: ${_createdAtJalaliLabel(r['createdAt'])} | تماس: ${(r['ownerPhone'] ?? '').toString().trim().isEmpty ? '-' : r['ownerPhone']} | املاک تاج محل',
+          ].join('\\n')
         : kind == 'مشتری'
           ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
