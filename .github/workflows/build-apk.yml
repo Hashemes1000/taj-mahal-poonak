@@ -29,6 +29,28 @@ jobs:
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak.next --project-name taj_mahal_poonak_next .
           rm -f test/widget_test.dart
+      - name: Set Android compile SDK required by plugins
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          p = next((x for x in candidates if x.exists()), None)
+          if p is None:
+              raise SystemExit("Android app Gradle file was not generated")
+          s = p.read_text()
+          if p.suffix == ".kts":
+              pattern = r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|\\d+)"
+              replacement = "compileSdk = 36"
+          else:
+              pattern = r"compileSdkVersion\\s+(?:flutter\\.compileSdkVersion|\\d+)"
+              replacement = "compileSdkVersion 36"
+          s2, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit("Could not safely locate exactly one app compileSdk declaration")
+          p.write_text(s2)
+          print(f"Configured {p} to compile against Android API 36")
+          PY
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
