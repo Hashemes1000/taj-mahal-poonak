@@ -199,7 +199,7 @@ jobs:
                       pendingBackupResult = result
                       val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/json"
+                        type = "application/octet-stream"
                         putExtra(Intent.EXTRA_TITLE, call.argument<String>("fileName") ?: "taj_mahal_backup.json")
                       }
                       try { startActivityForResult(intent, createBackupRequest) }
