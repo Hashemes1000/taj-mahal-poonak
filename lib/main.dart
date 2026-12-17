@@ -492,7 +492,26 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _importPendingContactDrafts();
+    if (state == AppLifecycleState.resumed) {
+      _importPendingContactDrafts();
+      unawaited(_archiveExpiredFiles());
+    }
+  }
+
+  Future<void> _archiveExpiredFiles() async {
+    final cutoff = DateTime.now().subtract(const Duration(days: 60));
+    final moved = <Map<String, dynamic>>[];
+    files.removeWhere((record) {
+      final created = DateTime.tryParse((record['createdAt'] ?? '').toString());
+      if (created == null || created.isAfter(cutoff)) return false;
+      record['archivedAt'] ??= DateTime.now().toIso8601String();
+      moved.add(record);
+      return true;
+    });
+    if (moved.isEmpty) return;
+    archivedFiles.insertAll(0, moved);
+    if (mounted) setState(() {});
+    await persist();
   }
 
   Future<void> _startContactWatcher() async {
