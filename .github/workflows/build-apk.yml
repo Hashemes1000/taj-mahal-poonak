@@ -2,7 +2,7 @@ name: Build Taj Mahal Poonak APK
 
 on:
   push:
-    branches: [main]
+    branches: [new-independent-app]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
       - name: Generate clean Android project
         run: |
           rm -rf android
-          flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
+          flutter create --platforms=android --org com.tajmahal.poonak.next --project-name taj_mahal_poonak_next .
           rm -f test/widget_test.dart
       - name: Enable core library desugaring
         run: |
@@ -54,12 +54,6 @@ jobs:
               <uses-permission android:name="android.permission.READ_CONTACTS" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-              <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.VIBRATE" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -76,8 +70,6 @@ jobs:
                       android:theme="@style/LaunchTheme"
                       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
                       android:hardwareAccelerated="true"
-                      android:showWhenLocked="true"
-                      android:turnScreenOn="true"
                       android:windowSoftInputMode="adjustResize">
                       <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
                       <intent-filter>
@@ -87,16 +79,6 @@ jobs:
                   </activity>
                   <service android:name=".ContactWatcherService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Monitor newly saved phone contacts for customer drafts" /></service>
               <receiver android:name=".ContactWatcherBootReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter></receiver>
-              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
-                  <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
-                      </intent-filter>
-                  </receiver>
-                  <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
                   <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
           </manifest>
@@ -104,10 +86,10 @@ jobs:
 
       - name: Install contact watcher native service
         run: |
-          PKG="com/tajmahal/poonak/taj_mahal_poonak"
+          PKG="com/tajmahal/poonak/next/taj_mahal_poonak_next"
           mkdir -p "android/app/src/main/kotlin/$PKG"
           cat > "android/app/src/main/kotlin/$PKG/ContactWatcherService.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.taj_mahal_poonak
+          package com.tajmahal.poonak.next.taj_mahal_poonak_next
           import android.app.*
           import android.content.*
           import android.database.ContentObserver
@@ -281,6 +263,73 @@ jobs:
             }
           }
           KOTLIN
+      - name: Configure permanent Android release signing
+        env:
+          TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64: ${{ secrets.TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64 }}
+          TAJ_MAHAL_KEYSTORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
+          TAJ_MAHAL_KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
+          TAJ_MAHAL_KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          required = [
+              "TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64",
+              "TAJ_MAHAL_KEYSTORE_PASSWORD",
+              "TAJ_MAHAL_KEY_ALIAS",
+              "TAJ_MAHAL_KEY_PASSWORD",
+          ]
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit(
+                  "Permanent signing is not configured. Add these GitHub Actions repository secrets: "
+                  + ", ".join(missing)
+              )
+          key = base64.b64decode(os.environ["TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64"], validate=True)
+          if len(key) < 1000:
+              raise SystemExit("The configured upload keystore secret is invalid or incomplete.")
+          Path("android/app/upload-keystore.jks").write_bytes(key)
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+          if kts.exists():
+              p = kts
+              s = p.read_text()
+              signing = '''
+          signingConfigs {
+              create("tajMahalRelease") {
+                  storeFile = file("upload-keystore.jks")
+                  storePassword = System.getenv("TAJ_MAHAL_KEYSTORE_PASSWORD")
+                  keyAlias = System.getenv("TAJ_MAHAL_KEY_ALIAS")
+                  keyPassword = System.getenv("TAJ_MAHAL_KEY_PASSWORD")
+              }
+          }
+          '''
+              s = s.replace("buildTypes {", signing + "\\nbuildTypes {", 1)
+              if 'signingConfig = signingConfigs.getByName("debug")' in s:
+                  s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("tajMahalRelease")')
+              else:
+                  s = s.replace('getByName("release") {', 'getByName("release") {\\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
+              p.write_text(s)
+          else:
+              p = groovy
+              s = p.read_text()
+              signing = '''
+          signingConfigs {
+              tajMahalRelease {
+                  storeFile file("upload-keystore.jks")
+                  storePassword System.getenv("TAJ_MAHAL_KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("TAJ_MAHAL_KEY_ALIAS")
+                  keyPassword System.getenv("TAJ_MAHAL_KEY_PASSWORD")
+              }
+          }
+          '''
+              s = s.replace("buildTypes {", signing + "\\nbuildTypes {", 1)
+              if "signingConfig signingConfigs.debug" in s:
+                  s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.tajMahalRelease")
+              else:
+                  s = s.replace("release {", "release {\\n            signingConfig signingConfigs.tajMahalRelease", 1)
+              p.write_text(s)
+          PY
       - name: Install packages
         run: flutter pub get
       - name: Run regression tests
@@ -294,6 +343,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: taj-mahal-poonak-apk
+          name: taj-mahal-poonak-new-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
