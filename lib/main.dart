@@ -12,11 +12,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
-import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
@@ -122,134 +120,13 @@ const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
 final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
-const String alarmChannelId = 'taj_mahal_single_alarm_v4';
-const int testAlarmNotificationId = 2147483000;
-final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
-final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
-
-Future<void> notificationResponseHandler(NotificationResponse response) async {
-  final responseId = response.id ?? 0;
-  if (responseId <= 0) return;
-  final payload = response.payload ?? '';
-  Map<String, dynamic> data = {};
-  try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
-  if (response.actionId == 'stop_alarm') {
-    await FlutterRingtonePlayer().stop();
-    await notifications.cancel(responseId);
-    return;
-  }
-  if (payload.isNotEmpty) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      appNavigatorKey.currentState?.push(MaterialPageRoute(
-        builder: (_) => AlarmLandingPage(notificationId: responseId, data: data),
-      ));
-    });
-  }
-}
-
-class AlarmLandingPage extends StatefulWidget {
-  final int notificationId;
-  final Map<String, dynamic> data;
-  const AlarmLandingPage({super.key, required this.notificationId, required this.data});
-
-  @override
-  State<AlarmLandingPage> createState() => _AlarmLandingPageState();
-}
-
-class _AlarmLandingPageState extends State<AlarmLandingPage> {
-  bool _allowPop = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Ring continuously while the alarm screen is active; stop only on user action.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
-    });
-  }
-
-  Future<void> _stopAndClose() async {
-    await FlutterRingtonePlayer().stop();
-    await notifications.cancel(widget.notificationId);
-    if (mounted) {
-      setState(() => _allowPop = true);
-      Navigator.pop(context);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _allowPop,
-    child: Scaffold(
-      backgroundColor: const Color(0xFF263B34),
-      body: SafeArea(child: Center(child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
-          const SizedBox(height: 22),
-          const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-          const SizedBox(height: 18),
-          Text((widget.data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
-          const SizedBox(height: 10),
-          Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
-          if ((widget.data['type'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('نوع پیگیری: ${widget.data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          if ((widget.data['person'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('مربوط به: ${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          if ((widget.data['personType'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text('مخاطب: ${widget.data['personType']}', style: const TextStyle(color: Colors.white70, fontSize: 14)),
-          ],
-          if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('شماره تماس: ${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          const SizedBox(height: 32),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: _stopAndClose,
-            icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
-          )),
-
-        ]),
-      ))),
-    ),
-  );
-}
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
-  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-  await notifications.initialize(settings, onDidReceiveNotificationResponse: notificationResponseHandler);
-  final launchDetails = await notifications.getNotificationAppLaunchDetails();
-  final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  const channel = AndroidNotificationChannel(
-    alarmChannelId,
-    'یادآورهای تاج محل',
-    description: 'هشدار زمان پیگیری مشتریان و مالکین',
-    importance: Importance.max,
-    playSound: true,
-    sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-    enableVibration: true,
-    audioAttributesUsage: AudioAttributesUsage.alarm,
-  );
-  await android?.createNotificationChannel(channel);
-  await android?.requestNotificationsPermission();
-  await android?.requestExactAlarmsPermission();
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
   runApp(const TajMahalApp());
-  if (launchDetails?.didNotificationLaunchApp ?? false) {
-    final response = launchDetails?.notificationResponse;
-    if (response != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => notificationResponseHandler(response));
-    }
-  }
 }
 
 class TajMahalApp extends StatelessWidget {
