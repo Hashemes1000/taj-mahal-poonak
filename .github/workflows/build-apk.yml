@@ -304,11 +304,11 @@ jobs:
               }
           }
           '''
-              s = s.replace("buildTypes {", signing + "\\nbuildTypes {", 1)
+              s = s.replace("buildTypes {", signing + "\nbuildTypes {", 1)
               if 'signingConfig = signingConfigs.getByName("debug")' in s:
                   s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("tajMahalRelease")')
               else:
-                  s = s.replace('getByName("release") {', 'getByName("release") {\\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
+                  s = s.replace('getByName("release") {', 'getByName("release") {\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
               p.write_text(s)
           else:
               p = groovy
@@ -323,11 +323,11 @@ jobs:
               }
           }
           '''
-              s = s.replace("buildTypes {", signing + "\\nbuildTypes {", 1)
+              s = s.replace("buildTypes {", signing + "\nbuildTypes {", 1)
               if "signingConfig signingConfigs.debug" in s:
                   s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.tajMahalRelease")
               else:
-                  s = s.replace("release {", "release {\\n            signingConfig signingConfigs.tajMahalRelease", 1)
+                  s = s.replace("release {", "release {\n            signingConfig signingConfigs.tajMahalRelease", 1)
               p.write_text(s)
           PY
       - name: Install packages
