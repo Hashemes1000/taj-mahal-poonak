@@ -1158,7 +1158,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
     _ensureMatchingCache();
     final ids = _matchingClientIdsByFile[_matchingRecordKey(file)] ?? const <String>[];
-    return ids.map((id) => _matchingClientsById[id]).whereType<Map<String, dynamic>>().toList();
+    final matches = ids.map((id) => _matchingClientsById[id]).whereType<Map<String, dynamic>>().toList();
+    matches.sort((a, b) => clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file)));
+    return matches;
   }
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
