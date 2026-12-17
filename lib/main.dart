@@ -502,7 +502,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final cutoff = DateTime.now().subtract(const Duration(days: 60));
     final moved = <Map<String, dynamic>>[];
     files.removeWhere((record) {
-      final created = DateTime.tryParse((record['createdAt'] ?? '').toString());
+      final created = DateTime.tryParse((record['reactivatedAt'] ?? record['createdAt'] ?? '').toString());
       if (created == null || created.isAfter(cutoff)) return false;
       record['archivedAt'] ??= DateTime.now().toIso8601String();
       moved.add(record);
@@ -651,7 +651,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final archiveCutoff = DateTime.now().subtract(const Duration(days: 60));
     final newlyArchived = <Map<String, dynamic>>[];
     files.removeWhere((record) {
-      final created = DateTime.tryParse((record['createdAt'] ?? '').toString());
+      final created = DateTime.tryParse((record['reactivatedAt'] ?? record['createdAt'] ?? '').toString());
       if (created == null || created.isAfter(archiveCutoff)) return false;
       record['archivedAt'] ??= DateTime.now().toIso8601String();
       newlyArchived.add(record);
@@ -1166,6 +1166,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     setState(() {
       archivedFiles.removeAt(index);
       record.remove('archivedAt');
+      record['reactivatedAt'] = DateTime.now().toIso8601String();
       files.insert(0, record);
     });
     await persist();
@@ -2760,6 +2761,7 @@ class _RecordFormState extends State<RecordForm> {
     final now = DateTime.now();
     data['recordId'] = (widget.old?['recordId'] ?? now.microsecondsSinceEpoch.toString()).toString();
     data['createdAt'] = widget.old?['createdAt'] ?? now.toIso8601String();
+    if (widget.old?['reactivatedAt'] != null) data['reactivatedAt'] = widget.old?['reactivatedAt'];
     data['updatedAt'] = now.toIso8601String();
     if (widget.kind == 'پیگیری') {
       data['completed'] = widget.old?['completed'] == true;
