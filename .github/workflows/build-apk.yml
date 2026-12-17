@@ -51,6 +51,20 @@ jobs:
           p.write_text(s2)
           print(f"Configured {p} to compile against Android API 36")
           PY
+      - name: Set Android plugin modules compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("Generated root Kotlin Gradle file was not found")
+          s = p.read_text()
+          marker = "// TAJ_MAHAL_PLUGIN_COMPILE_SDK_FIX"
+          if marker not in s:
+              s += '''\n\n// TAJ_MAHAL_PLUGIN_COMPILE_SDK_FIX\nsubprojects {\n    afterEvaluate {\n        val androidExtension = extensions.findByName("android")\n        if (androidExtension != null) {\n            val setter = androidExtension.javaClass.methods.firstOrNull {\n                it.name == "setCompileSdk" && it.parameterCount == 1\n            }\n            if (setter != null) {\n                setter.invoke(androidExtension, 36)\n            }\n        }\n    }\n}\n'''
+              p.write_text(s)
+          print("Configured Android library/plugin modules to compile against API 36")
+          PY
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
