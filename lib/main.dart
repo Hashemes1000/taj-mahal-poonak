@@ -397,7 +397,7 @@ int money(dynamic v) {
   return int.tryParse(digits) ?? 0;
 }
 
-// Customer-first matching: accept files within 5 billion toman below
+// Customer-first matching: accept files within 3 billion toman below
 // or above the customer's budget. Location, area and features are not filters.
 const int clientBudgetMatchRangeToman = 3000000000;
 
@@ -425,15 +425,14 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // Purple neighborhoods take priority over broader keyword matches.
+  // Keep the requested neighborhood colors distinct and deterministic.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFF70408F);
+    return const Color(0xFFE58A2B);
   }
-  if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
+  if (address.contains('شهرکهما') || address.contains('همیلا')) {
     return const Color(0xFFE5BD55);
   }
-  if (address.contains('جنتاباد') &&
-      ['شمالی', 'جنوبی', 'مرکزی'].any(address.contains)) {
+  if (address.contains('جنتاباد')) {
     return const Color(0xFF287A50);
   }
   return null;
