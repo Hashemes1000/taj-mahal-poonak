@@ -151,7 +151,7 @@ jobs:
           }
           KOTLIN
           cat > "android/app/src/main/kotlin/$PKG/MainActivity.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.taj_mahal_poonak
+          package com.tajmahal.poonak.next.taj_mahal_poonak_next
           import android.Manifest
           import android.app.Activity
           import android.content.Intent
