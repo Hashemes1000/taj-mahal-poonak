@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -20,6 +21,119 @@ import 'package:url_launcher/url_launcher.dart';
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
 
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
+  final backupFile = File(args['backupPath'] as String);
+  final handle = await backupFile.open();
+  final prefix = await handle.read(9);
+  await handle.close();
+  if (utf8.decode(prefix, allowMalformed: true) == 'TAJMAHAL2') {
+    return _restoreBackupSnapshotV2(args);
+  }
+  return _restoreBackupSnapshotV1(args);
+}
+
+Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args) async {
+  final backupPath = args['backupPath'] as String;
+  final rootPath = args['rootPath'] as String;
+  final handle = await File(backupPath).open();
+  String? mediaDirPath;
+  try {
+    await handle.setPosition(9);
+    final lengthBytes = await handle.read(4);
+    if (lengthBytes.length != 4) throw const FormatException('سربرگ نسخه پشتیبان ناقص است.');
+    final metadataLength = ByteData.sublistView(Uint8List.fromList(lengthBytes)).getUint32(0, Endian.big);
+    if (metadataLength == 0 || metadataLength > 128 * 1024 * 1024) {
+      throw const FormatException('اندازه اطلاعات اصلی نسخه پشتیبان معتبر نیست.');
+    }
+    final metadataBytes = await handle.read(metadataLength);
+    if (metadataBytes.length != metadataLength) throw const FormatException('اطلاعات اصلی نسخه پشتیبان ناقص است.');
+    final payload = jsonDecode(utf8.decode(metadataBytes)) as Map<String, dynamic>;
+    if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 2) {
+      throw const FormatException('قالب نسخه پشتیبان جدید معتبر نیست.');
+    }
+    final data = Map<String, dynamic>.from(payload['data'] as Map);
+    final mediaEntries = payload['media'] is List ? List<dynamic>.from(payload['media'] as List) : <dynamic>[];
+    final mediaDir = Directory('\${rootPath}/taj_mahal_media/restored_batch_\${DateTime.now().microsecondsSinceEpoch}');
+    mediaDirPath = mediaDir.path;
+    await mediaDir.create(recursive: true);
+    final restoredPaths = <String, String>{};
+    var mediaIndex = 0;
+    for (final rawEntry in mediaEntries) {
+      if (rawEntry is! Map) throw const FormatException('فهرست رسانه‌های پشتیبان معتبر نیست.');
+      final entry = Map<String, dynamic>.from(rawEntry);
+      final oldPath = (entry['path'] ?? '').toString();
+      final oldName = (entry['name'] ?? '').toString();
+      final size = int.tryParse((entry['size'] ?? '').toString());
+      if (oldPath.isEmpty || size == null || size < 0) {
+        throw const FormatException('مشخصات یکی از رسانه‌های پشتیبان ناقص است.');
+      }
+      final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final target = '\${mediaDir.path}/\${mediaIndex.toString().padLeft(5, '0')}_\${safeName}';
+      final output = File(target).openWrite();
+      var remaining = size;
+      try {
+        while (remaining > 0) {
+          final chunk = await handle.read(remaining > 1024 * 1024 ? 1024 * 1024 : remaining);
+          if (chunk.isEmpty) throw FormatException('رسانه نسخه پشتیبان ناقص است: \${oldName}');
+          output.add(chunk);
+          remaining -= chunk.length;
+        }
+        await output.flush();
+      } finally {
+        await output.close();
+      }
+      restoredPaths[oldPath] = target;
+      mediaIndex++;
+    }
+    final fileLength = await File(backupPath).length();
+    if (await handle.position() != fileLength) {
+      throw const FormatException('داده اضافی یا ناقص در انتهای نسخه پشتیبان پیدا شد.');
+    }
+    List<Map<String, dynamic>> restoreList(String key, {bool optional = false}) {
+      final raw = data[key];
+      if (raw is! List) {
+        if (optional) return <Map<String, dynamic>>[];
+        throw FormatException('بخش \${key} در نسخه پشتیبان معتبر نیست.');
+      }
+      return raw.map((item) {
+        final record = Map<String, dynamic>.from(item as Map);
+        final media = record['media'];
+        if (media is List) {
+          final restoredRecordMedia = <String>[];
+          for (final rawPath in media) {
+            final restoredPath = restoredPaths[rawPath.toString()];
+            if (restoredPath == null) throw const FormatException('یکی از رسانه‌های پرونده در نسخه پشتیبان پیدا نشد.');
+            restoredRecordMedia.add(restoredPath);
+          }
+          record['media'] = restoredRecordMedia;
+        } else {
+          record['media'] = <String>[];
+        }
+        return record;
+      }).toList();
+    }
+    return <String, dynamic>{
+      'files': restoreList('files'),
+      'clients': restoreList('clients'),
+      'tasks': restoreList('tasks'),
+      'archivedFiles': restoreList('archivedFiles', optional: true),
+      'dailyNotes': data['dailyNotes'] is List
+          ? List<Map<String, dynamic>>.from((data['dailyNotes'] as List).map((item) => Map<String, dynamic>.from(item as Map)))
+          : <Map<String, dynamic>>[],
+      'mediaDirPath': mediaDir.path,
+      'mediaCount': mediaIndex,
+    };
+  } catch (_) {
+    if (mediaDirPath != null) {
+      final directory = Directory(mediaDirPath);
+      if (await directory.exists()) await directory.delete(recursive: true);
+    }
+    rethrow;
+  } finally {
+    await handle.close();
+  }
+}
+
+Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args) async {
   final backupPath = args['backupPath'] as String;
   final rootPath = args['rootPath'] as String;
   // Release the original 326MB-class JSON text as soon as it has been
@@ -564,8 +678,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   // base64-encoded in chunks so a large photo/video collection is never loaded
   // into one giant in-memory Map<String, String>.
   Future<void> _writeBackupFile(File target) async {
-    // Snapshot record metadata so the exported database and media paths belong
-    // to one consistent point in time while files are streamed to disk.
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
@@ -579,59 +691,78 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
 
-    final temp = File('${target.path}.partial_${DateTime.now().microsecondsSinceEpoch}');
+    final mediaEntries = <Map<String, dynamic>>[];
+    var mediaBytesTotal = 0;
+    for (final path in mediaPaths) {
+      final mediaFile = File(path);
+      if (!await mediaFile.exists()) {
+        throw FileSystemException('رسانه ثبت‌شده پیدا نشد؛ پشتیبان کامل ساخته نشد.', path);
+      }
+      final size = await mediaFile.length();
+      mediaBytesTotal += size;
+      mediaEntries.add(<String, dynamic>{
+        'path': path,
+        'name': path.split(RegExp(r'[/\\]')).last,
+        'size': size,
+      });
+    }
+    final metadata = <String, dynamic>{
+      'format': 'taj-mahal-poonak-backup',
+      'version': 2,
+      'createdAt': DateTime.now().toIso8601String(),
+      'data': {
+        'files': fileSnapshot,
+        'archivedFiles': archiveSnapshot,
+        'clients': clientSnapshot,
+        'tasks': taskSnapshot,
+        'dailyNotes': notesSnapshot,
+      },
+      'media': mediaEntries,
+    };
+    final metadataBytes = utf8.encode(jsonEncode(metadata));
+    if (metadataBytes.length > 128 * 1024 * 1024) {
+      throw StateError('حجم اطلاعات پرونده‌ها برای ساخت پشتیبان بیش از حد مجاز است.');
+    }
+
+    final temp = File('\${target.path}.partial_\${DateTime.now().microsecondsSinceEpoch}');
     final sink = temp.openWrite();
     try {
-      sink.write('{"format":"taj-mahal-poonak-backup","version":1,');
-      sink.write('"createdAt":');
-      sink.write(jsonEncode(DateTime.now().toIso8601String()));
-      sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'archivedFiles': archiveSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot, 'dailyNotes': notesSnapshot}));
-      sink.write(',"media":{');
-
-      var first = true;
-      for (final path in mediaPaths) {
-        final mediaFile = File(path);
-        if (!await mediaFile.exists()) {
-          throw FileSystemException('رسانه ثبت‌شده پیدا نشد؛ پشتیبان کامل ساخته نشد.', path);
-        }
-        if (!first) sink.write(',');
-        first = false;
-        sink.write(jsonEncode(path));
-        sink.write(':"');
-        final encoder = base64.encoder.startChunkedConversion(
-          StringConversionSink.fromStringSink(sink),
-        );
+      sink.add(utf8.encode('TAJMAHAL2'));
+      final lengthHeader = ByteData(4)..setUint32(0, metadataBytes.length, Endian.big);
+      sink.add(lengthHeader.buffer.asUint8List());
+      sink.add(metadataBytes);
+      for (final entry in mediaEntries) {
+        final mediaFile = File(entry['path'] as String);
+        var copied = 0;
         await for (final chunk in mediaFile.openRead()) {
-          encoder.add(chunk);
+          sink.add(chunk);
+          copied += chunk.length;
         }
-        encoder.close();
-        sink.write('"');
+        if (copied != entry['size']) {
+          throw FileSystemException('حجم رسانه هنگام پشتیبان‌گیری تغییر کرد؛ دوباره تلاش کن.', entry['path'] as String);
+        }
       }
-      sink.write('}}');
       await sink.flush();
       await sink.close();
 
+      final expectedLength = 9 + 4 + metadataBytes.length + mediaBytesTotal;
+      final actualLength = await temp.length();
+      if (actualLength != expectedLength) {
+        throw StateError('بررسی اندازه نسخه پشتیبان ناموفق بود.');
+      }
       final check = await temp.open();
       try {
-        final length = await check.length();
-        if (length < 80) throw const FormatException('فایل پشتیبان خروجی ناقص است.');
-        final header = await check.read(48);
-        await check.setPosition(length - 2);
-        final tail = await check.read(2);
-        final headerText = utf8.decode(header, allowMalformed: true);
-        final tailText = utf8.decode(tail, allowMalformed: true);
-        if (!headerText.contains('taj-mahal-poonak-backup') || tailText != '}}') {
-          throw const FormatException('بررسی سلامت فایل پشتیبان خروجی ناموفق بود.');
+        final header = await check.read(9);
+        if (utf8.decode(header, allowMalformed: true) != 'TAJMAHAL2') {
+          throw const FormatException('شناسه نسخه پشتیبان معتبر نیست.');
         }
       } finally {
         await check.close();
       }
 
-      // Preserve the previous backup until the complete replacement is ready.
       File? previous;
       if (await target.exists()) {
-        previous = File('${target.path}.previous_${DateTime.now().microsecondsSinceEpoch}');
+        previous = File('\${target.path}.previous_\${DateTime.now().microsecondsSinceEpoch}');
         await target.rename(previous.path);
       }
       try {
@@ -659,7 +790,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (!await dir.exists()) await dir.create(recursive: true);
       final now = tz.TZDateTime.now(tz.local);
       final day = Jalali.fromDateTime(now);
-      final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
+      final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.tmbak';
       await _writeBackupFile(File('${dir.path}/$name'));
     } finally {
       _dailyBackupInProgress = false;
@@ -670,7 +801,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     File? stagedBackup;
     try {
       final now = DateTime.now();
-      final fileName = 'taj_mahal_backup_${now.year}_${now.month}_${now.day}.json';
+      final fileName = 'taj_mahal_backup_${now.year}_${now.month}_${now.day}.tmbak';
       // Build and verify the complete backup inside app-private temporary storage
       // before opening Android's document picker. This keeps incomplete exports
       // away from the destination selected by the user.
