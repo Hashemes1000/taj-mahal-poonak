@@ -52,7 +52,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
     }
     final data = Map<String, dynamic>.from(payload['data'] as Map);
     final mediaEntries = payload['media'] is List ? List<dynamic>.from(payload['media'] as List) : <dynamic>[];
-    final mediaDir = Directory('\${rootPath}/taj_mahal_media/restored_batch_\${DateTime.now().microsecondsSinceEpoch}');
+    final mediaDir = Directory('${rootPath}/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}');
     mediaDirPath = mediaDir.path;
     await mediaDir.create(recursive: true);
     final restoredPaths = <String, String>{};
@@ -67,13 +67,13 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
         throw const FormatException('مشخصات یکی از رسانه‌های پشتیبان ناقص است.');
       }
       final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final target = '\${mediaDir.path}/\${mediaIndex.toString().padLeft(5, '0')}_\${safeName}';
+      final target = '${mediaDir.path}/${mediaIndex.toString().padLeft(5, '0')}_${safeName}';
       final output = File(target).openWrite();
       var remaining = size;
       try {
         while (remaining > 0) {
           final chunk = await handle.read(remaining > 1024 * 1024 ? 1024 * 1024 : remaining);
-          if (chunk.isEmpty) throw FormatException('رسانه نسخه پشتیبان ناقص است: \${oldName}');
+          if (chunk.isEmpty) throw FormatException('رسانه نسخه پشتیبان ناقص است: ${oldName}');
           output.add(chunk);
           remaining -= chunk.length;
         }
@@ -92,7 +92,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
       final raw = data[key];
       if (raw is! List) {
         if (optional) return <Map<String, dynamic>>[];
-        throw FormatException('بخش \${key} در نسخه پشتیبان معتبر نیست.');
+        throw FormatException('بخش ${key} در نسخه پشتیبان معتبر نیست.');
       }
       return raw.map((item) {
         final record = Map<String, dynamic>.from(item as Map);
@@ -724,7 +724,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       throw StateError('حجم اطلاعات پرونده‌ها برای ساخت پشتیبان بیش از حد مجاز است.');
     }
 
-    final temp = File('\${target.path}.partial_\${DateTime.now().microsecondsSinceEpoch}');
+    final temp = File('${target.path}.partial_${DateTime.now().microsecondsSinceEpoch}');
     final sink = temp.openWrite();
     try {
       sink.add(utf8.encode('TAJMAHAL2'));
@@ -762,7 +762,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
       File? previous;
       if (await target.exists()) {
-        previous = File('\${target.path}.previous_\${DateTime.now().microsecondsSinceEpoch}');
+        previous = File('${target.path}.previous_${DateTime.now().microsecondsSinceEpoch}');
         await target.rename(previous.path);
       }
       try {
