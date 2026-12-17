@@ -284,7 +284,7 @@ jobs:
           if missing:
               print("Permanent signing is not configured; running tests and debug validation only.")
               with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("ready=false\\n")
+                  out.write("ready=false\n")
               raise SystemExit(0)
           key = base64.b64decode(os.environ["TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64"], validate=True)
           if len(key) < 1000:
@@ -306,14 +306,14 @@ jobs:
           '''
           if "signingConfigs {" in s:
               raise SystemExit("Unexpected existing signingConfigs block; refusing unsafe automatic merge.")
-          s = s.replace("buildTypes {", signing + "\\nbuildTypes {", 1)
+          s = s.replace("buildTypes {", signing + "\nbuildTypes {", 1)
           if 'signingConfig = signingConfigs.getByName("debug")' in s:
               s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("tajMahalRelease")')
           else:
-              s = s.replace('getByName("release") {', 'getByName("release") {\\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
+              s = s.replace('getByName("release") {', 'getByName("release") {\n            signingConfig = signingConfigs.getByName("tajMahalRelease")', 1)
           p.write_text(s)
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write("ready=true\\n")
+              out.write("ready=true\n")
           PY
       - name: Install packages
         run: flutter pub get
