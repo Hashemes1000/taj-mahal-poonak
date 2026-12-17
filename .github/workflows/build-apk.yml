@@ -395,15 +395,16 @@ jobs:
       - name: Set a unique Android version code for every build
         run: |
           python3 - <<'PY'
-          import os, re
+          import os
           from pathlib import Path
           p = Path("pubspec.yaml")
-          s = p.read_text()
+          lines = p.read_text().splitlines()
           run_number = os.environ["GITHUB_RUN_NUMBER"]
-          s, count = re.subn(r"(?m)^version:\s*[^+\\s]+\\+\\d+\\s*$", f"version: 1.0.0+{run_number}", s, count=1)
-          if count != 1:
-              raise SystemExit("Could not set a unique Flutter/Android build number in pubspec.yaml")
-          p.write_text(s)
+          indexes = [i for i, line in enumerate(lines) if line.startswith("version:")]
+          if len(indexes) != 1:
+              raise SystemExit("Could not find exactly one version field in pubspec.yaml")
+          lines[indexes[0]] = f"version: 1.0.0+{run_number}"
+          p.write_text("\\n".join(lines) + "\\n")
           print(f"Android versionCode for this release: {run_number}")
           PY
       - name: Build signed release APK
