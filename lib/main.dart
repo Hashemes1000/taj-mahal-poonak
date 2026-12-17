@@ -167,7 +167,6 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      navigatorKey: appNavigatorKey,
       home: const MainPage(),
     ),
   );
@@ -1700,6 +1699,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 onPressed: () => createImmediateFollowUp(r),
                 icon: const Icon(Icons.flash_on, size: 17),
                 label: const Text('پیگیری همین الان'))),
+            ],
             Row(children: [
               const Spacer(),
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
