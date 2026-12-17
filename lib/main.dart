@@ -66,9 +66,12 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       restoredPaths[oldKey] = target;
       mediaIndex++;
     }
-    List<Map<String, dynamic>> restoreList(String key) {
+    List<Map<String, dynamic>> restoreList(String key, {bool optional = false}) {
       final raw = data[key];
-      if (raw is! List) throw FormatException('بخش $key در نسخه پشتیبان معتبر نیست.');
+      if (raw is! List) {
+        if (optional) return <Map<String, dynamic>>[];
+        throw FormatException('بخش $key در نسخه پشتیبان معتبر نیست.');
+      }
       return raw.map((item) {
         final record = Map<String, dynamic>.from(item as Map);
         final media = record['media'];
@@ -93,6 +96,8 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       'files': restoreList('files'),
       'clients': restoreList('clients'),
       'tasks': restoreList('tasks'),
+      'archivedFiles': restoreList('archivedFiles', optional: true),
+      'dailyNotes': data['dailyNotes'] is List ? List<Map<String, dynamic>>.from((data['dailyNotes'] as List).map((item) => Map<String, dynamic>.from(item as Map))) : <Map<String, dynamic>>[],
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
     };
@@ -543,8 +548,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   int tab = 0;
   bool busy = true;
   List<Map<String, dynamic>> files = [];
+  List<Map<String, dynamic>> archivedFiles = [];
   List<Map<String, dynamic>> clients = [];
   List<Map<String, dynamic>> tasks = [];
+  List<Map<String, dynamic>> dailyNotes = [];
   String fileSearch = '';
   String fileNeighborhood = 'همه محله‌ها';
   String fileBedrooms = 'همه خواب‌ها';
@@ -705,27 +712,44 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        archivedFiles = (d['archivedFiles'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        dailyNotes = (d['dailyNotes'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
-    // Restore every future, unfinished reminder after app restart or device reboot.
-    var remindersChanged = false;
-    for (final task in tasks) {
-      if (task['completed'] == true) continue;
-      if ((task['date'] ?? '').toString().isEmpty || (task['time'] ?? '').toString().isEmpty) continue;
-      final wasMissingId = !(task['alarmId'] is int) || (task['alarmId'] as int) <= 0;
-      final restored = await scheduleTaskAlarm(task);
-      if (restored && wasMissingId) remindersChanged = true;
+    // Move records older than 60 days out of the active filing list.
+    final archiveCutoff = DateTime.now().subtract(const Duration(days: 60));
+    final newlyArchived = <Map<String, dynamic>>[];
+    files.removeWhere((record) {
+      final created = DateTime.tryParse((record['createdAt'] ?? '').toString());
+      if (created == null || created.isAfter(archiveCutoff)) return false;
+      record['archivedAt'] ??= DateTime.now().toIso8601String();
+      newlyArchived.add(record);
+      return true;
+    });
+    if (newlyArchived.isNotEmpty) {
+      archivedFiles.insertAll(0, newlyArchived);
+      await persist();
     }
-    if (remindersChanged) await persist();
     if (mounted) setState(() => busy = false);
     await _startContactWatcher();
   }
 
+  void _addDailyNote(String message, {String source = 'auto'}) {
+    final text = message.trim();
+    if (text.isEmpty) return;
+    dailyNotes.insert(0, <String, dynamic>{
+      'recordId': DateTime.now().microsecondsSinceEpoch.toString(),
+      'text': text,
+      'source': source,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+  }
+
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
-    final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks});
+    final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'tasks': tasks, 'dailyNotes': dailyNotes});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
     final readBack = p.getString(dataKey);
@@ -748,8 +772,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
+    final archiveSnapshot = archivedFiles.map((item) => Map<String, dynamic>.from(item)).toList();
+    final notesSnapshot = dailyNotes.map((item) => Map<String, dynamic>.from(item)).toList();
     final mediaPaths = <String>{};
-    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...taskSnapshot]) {
+    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...archiveSnapshot, ...clientSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
         final path = rawPath.trim();
         if (path.isNotEmpty) mediaPaths.add(path);
@@ -763,7 +789,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'archivedFiles': archiveSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot, 'dailyNotes': notesSnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -939,10 +965,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
       final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
+      final nextArchivedFiles = List<Map<String, dynamic>>.from(restored['archivedFiles'] as List);
+      final nextDailyNotes = List<Map<String, dynamic>>.from(restored['dailyNotes'] as List);
       final encoded = jsonEncode({
         'files': nextFiles,
+        'archivedFiles': nextArchivedFiles,
         'clients': nextClients,
         'tasks': nextTasks,
+        'dailyNotes': nextDailyNotes,
       });
 
       final prefs = await SharedPreferences.getInstance();
@@ -961,8 +991,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           files = nextFiles;
+          archivedFiles = nextArchivedFiles;
           clients = nextClients;
           tasks = nextTasks;
+          dailyNotes = nextDailyNotes;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
           _matchingFilesById.clear();
