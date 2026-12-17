@@ -323,10 +323,7 @@ jobs:
           ]
           missing = [name for name in required if not os.environ.get(name)]
           if missing:
-              print("Permanent signing is not configured; running tests and debug validation only.")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write("ready=false\n")
-              raise SystemExit(0)
+              raise SystemExit("Permanent release signing is required. Add all four TAJ_MAHAL_* repository Actions secrets before building an installable release APK: " + ", ".join(missing))
           key = base64.b64decode(os.environ["TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64"], validate=True)
           if len(key) < 1000:
               raise SystemExit("The configured upload keystore secret is invalid or incomplete.")
@@ -396,24 +393,12 @@ jobs:
       - name: Analyze
         run: flutter analyze lib test --no-fatal-infos --no-fatal-warnings
       - name: Build signed release APK
-        if: steps.signing.outputs.ready == 'true'
         run: |
           cd android
           ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
-      - name: Build debug validation APK (not for final installation)
-        if: steps.signing.outputs.ready != 'true'
-        run: flutter build apk --debug
       - name: Upload signed release APK
-        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: taj-mahal-poonak-signed-release
           path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-      - name: Upload debug validation APK
-        if: steps.signing.outputs.ready != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: taj-mahal-poonak-debug-validation-only
-          path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
