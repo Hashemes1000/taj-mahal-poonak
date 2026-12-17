@@ -414,6 +414,10 @@ jobs:
           print(f"Android versionCode for this release: {run_number}")
           PY
       - name: Build signed release APK
+        env:
+          TAJ_MAHAL_KEYSTORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
+          TAJ_MAHAL_KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
+          TAJ_MAHAL_KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
         run: |
           cd android
           ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
