@@ -1952,12 +1952,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
                 onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
-            if (kind == 'مشتری')
-              Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: cardTextColor),
-                onPressed: () => createImmediateFollowUp(r),
-                icon: const Icon(Icons.flash_on, size: 17),
-                label: const Text('پیگیری همین الان'))),
             inlineMatchSummary(kind, r),
             Row(children: [
               const Spacer(),
@@ -2046,38 +2040,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         );
       },
     );
-  }
-
-  Future<void> createImmediateFollowUp(Map<String, dynamic> customer) async {
-    final now = tz.TZDateTime.now(tz.local);
-    final jalali = Jalali.fromDateTime(now);
-    final dateKey = '${jalali.year.toString().padLeft(4, '0')}-${jalali.month.toString().padLeft(2, '0')}-${jalali.day.toString().padLeft(2, '0')}';
-    final timeKey = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    final name = (customer['name'] ?? 'مشتری').toString().trim();
-    final task = <String, dynamic>{
-      'recordId': DateTime.now().microsecondsSinceEpoch.toString(),
-      'createdAt': DateTime.now().toIso8601String(),
-      'subject': 'پیگیری فوری: $name',
-      'type': 'تماس',
-      'person': 'مشتری',
-      'personName': name,
-      'phone': (customer['phone'] ?? '').toString(),
-      'date': dateKey,
-      'time': '',
-      'description': 'پیگیری فوری ثبت شد؛ همین حالا با مشتری تماس بگیر.',
-      'completed': false,
-    };
-    setState(() {
-      tasks.insert(0, task);
-      tab = 4;
-      showTaskHistory = false;
-    });
-    await persist();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('پیگیری فوری به فهرست کارهای امروز اضافه شد.'),
-      ));
-    }
   }
 
   Future<void> openRecordPreview(String kind, Map<String, dynamic> record, int index) async {
