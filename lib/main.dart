@@ -2661,8 +2661,7 @@ class _RecordFormState extends State<RecordForm> {
       if (finalChunk) {
         const nameStops = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|است|هست|میباشد|برای|با|در|از';
         final titledName = RegExp(
-          r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r') [آ-یءئ\u200c]{2,24}){0,2})'
-              .replaceAll(') [', ')[]
+          r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r')[آ-یءئ\u200c]{2,24}){0,2})'
         ).firstMatch(s);
         final explicitName = RegExp(
           r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r')[آ-یءئ\u200c]{2,24}){0,2})'
