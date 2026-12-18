@@ -56,6 +56,9 @@ void main() {
     test('uses requested category colors', () {
       expect(app.fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(app.fileCardColor('جنت آباد شمالی'), const Color(0xFF287A50));
+      expect(app.fileCardColor('شهرک نفت'), const Color(0xFFE67E22));
+      expect(app.fileCardColor('چهار دیواری'), const Color(0xFFE67E22));
+      expect(app.fileCardColor('پونک'), isNull);
     });
   });
 }
