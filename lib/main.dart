@@ -1665,12 +1665,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       ),
     )),
     const SizedBox(height: 10),
-    Card(child: ListTile(
-      leading: const Icon(Icons.business, color: brand),
-      title: const Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
-      subtitle: const Text('مشاور تخصصی خرید و فروش منطقه ۲ و ۵'),
-    )),
-    const SizedBox(height: 10),
     const Card(child: ListTile(
       leading: Icon(Icons.info_outline, color: brand),
       title: Text('دستیار هوشمند تاج محل'),
