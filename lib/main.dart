@@ -809,12 +809,24 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       matchesClientBudgetRecords(client, file);
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
+    final matches = files.where((file) =>
+      file['archived'] != true && _matchesClientBudget(client, file)
+    ).toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
       if (difference != 0) return difference;
       return money(a['price']).compareTo(money(b['price']));
     });
+    return matches;
+  }
+
+  List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
+    final matches = clients.where((client) =>
+      client['isDraft'] != true && _matchesClientBudget(client, file)
+    ).toList();
+    matches.sort((a, b) =>
+      clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file))
+    );
     return matches;
   }
 
@@ -1377,7 +1389,26 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               if ((r['pricePerMeter'] ?? '').toString().trim().isNotEmpty)
                 Text('متری ${r['pricePerMeter']} تومان',
                   style: TextStyle(fontSize: 10.5, color: cardTextColor)),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cardTextColor),
+                onPressed: () {
+                  final matches = fileClients(r);
+                  showMatches('مشتری‌های منطبق با این فایل', matches, false);
+                },
+                icon: const Icon(Icons.people_outline, size: 17),
+                label: Text('${fileClients(r).length} مشتری منطبق - نمایش فهرست'),
+              )),
             ],
+            if (kind == 'مشتری')
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cardTextColor),
+                onPressed: () {
+                  final matches = clientFiles(r);
+                  showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', matches, true);
+                },
+                icon: const Icon(Icons.apartment, size: 17),
+                label: Text('${clientFiles(r).length} فایل منطبق - نمایش فهرست'),
+              )),
 
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
