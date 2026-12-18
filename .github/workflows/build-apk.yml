@@ -132,7 +132,7 @@ jobs:
           </manifest>
           EOF
 
-      - name: Install native contacts and backup bridge
+      - name: Install native contact change observer and backup bridge
         run: |
           PKG="com/tajmahal/poonak/taj_mahal_poonak"
           mkdir -p "android/app/src/main/kotlin/$PKG"
@@ -142,31 +142,52 @@ jobs:
           import android.app.Activity
           import android.content.Intent
           import android.content.pm.PackageManager
+          import android.database.ContentObserver
           import android.net.Uri
+          import android.os.Handler
+          import android.os.Looper
           import android.provider.ContactsContract
           import androidx.core.app.ActivityCompat
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.EventChannel
           import io.flutter.plugin.common.MethodChannel
           import java.io.File
           import java.io.FileInputStream
 
-          class MainActivity: FlutterActivity() {
+          class MainActivity : FlutterActivity() {
             private var pendingContactResult: MethodChannel.Result? = null
             private var pendingBackupResult: MethodChannel.Result? = null
+            private var contactEventSink: EventChannel.EventSink? = null
+            private var contactObserver: ContentObserver? = null
+            private var contactsSince: Long = 0L
             private val contactRequest = 8272
             private val createBackupRequest = 8273
 
             override fun configureFlutterEngine(engine: FlutterEngine) {
               super.configureFlutterEngine(engine)
+              EventChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/contacts/events")
+                .setStreamHandler(object : EventChannel.StreamHandler {
+                  override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    contactEventSink = events
+                    if (contactsSince > 0L && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) registerContactObserver()
+                  }
+                  override fun onCancel(arguments: Any?) {
+                    contactEventSink = null
+                    unregisterContactObserver()
+                  }
+                })
               MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/contacts").setMethodCallHandler { call, result ->
                 when (call.method) {
-                  "takePendingContacts" -> {
-                    if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                  "startWatchingContacts" -> {
+                    contactsSince = (call.argument<Number>("since") ?: 0).toLong()
+                    if (contactsSince <= 0L) result.error("INVALID_ACTIVATION_DATE", "A valid contact activation timestamp is required.", null)
+                    else if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
                       pendingContactResult = result
                       ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), contactRequest)
                     } else {
-                      result.success(readPhoneContacts())
+                      registerContactObserver()
+                      result.success(readContactsChangedSince())
                     }
                   }
                   else -> result.notImplemented()
@@ -175,9 +196,8 @@ jobs:
               MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/backup").setMethodCallHandler { call, result ->
                 when (call.method) {
                   "createBackupDocument" -> {
-                    if (pendingBackupResult != null) {
-                      result.error("BACKUP_BUSY", "A backup document picker is already open.", null)
-                    } else {
+                    if (pendingBackupResult != null) result.error("BACKUP_BUSY", "A backup document picker is already open.", null)
+                    else {
                       pendingBackupResult = result
                       val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -197,9 +217,7 @@ jobs:
                       val rawUri = call.argument<String>("uri") ?: throw IllegalArgumentException("Missing destination URI")
                       val source = File(sourcePath)
                       if (!source.isFile) throw IllegalStateException("Staged backup file does not exist")
-                      val destination = Uri.parse(rawUri)
-                      val output = contentResolver.openOutputStream(destination, "wt")
-                        ?: throw IllegalStateException("Cannot open selected backup destination")
+                      val output = contentResolver.openOutputStream(Uri.parse(rawUri), "wt") ?: throw IllegalStateException("Cannot open selected backup destination")
                       var total = 0L
                       FileInputStream(source).use { input ->
                         output.use { out ->
@@ -214,31 +232,59 @@ jobs:
                         }
                       }
                       result.success(total)
-                    } catch (error: Exception) {
-                      result.error("BACKUP_COPY_FAILED", error.message, null)
-                    }
+                    } catch (error: Exception) { result.error("BACKUP_COPY_FAILED", error.message, null) }
                   }
                   else -> result.notImplemented()
                 }
               }
             }
 
-            private fun readPhoneContacts(): List<Map<String, String>> {
-              val output = ArrayList<Map<String, String>>()
-              val projection = arrayOf(
-                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
-              )
-              contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
-                val idColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                val nameColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val phoneColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            private fun registerContactObserver() {
+              if (contactObserver != null) return
+              val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                  if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return
+                  try {
+                    val changed = readContactsChangedSince()
+                    if (changed.isNotEmpty()) contactEventSink?.success(changed)
+                  } catch (error: Exception) { android.util.Log.e("TajMahalContacts", "Incremental contact query failed", error) }
+                }
+              }
+              contactObserver = observer
+              contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer)
+              contentResolver.registerContentObserver(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, true, observer)
+            }
+
+            private fun unregisterContactObserver() {
+              contactObserver?.let { contentResolver.unregisterContentObserver(it) }
+              contactObserver = null
+            }
+
+            private fun readContactsChangedSince(): List<Map<String, String>> {
+              val ids = ArrayList<String>()
+              val names = HashMap<String, String>()
+              val projection = arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, ContactsContract.Contacts.HAS_PHONE_NUMBER)
+              val selection = "${ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP} >= ? AND ${ContactsContract.Contacts.HAS_PHONE_NUMBER} = 1"
+              contentResolver.query(ContactsContract.Contacts.CONTENT_URI, projection, selection, arrayOf(contactsSince.toString()), null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME)
                 while (cursor.moveToNext()) {
                   val id = cursor.getString(idColumn) ?: continue
-                  val name = cursor.getString(nameColumn) ?: ""
-                  val phone = cursor.getString(phoneColumn) ?: ""
-                  output.add(mapOf("contactId" to id, "name" to name, "phone" to phone))
+                  ids.add(id)
+                  names[id] = cursor.getString(nameColumn) ?: ""
+                }
+              }
+              if (ids.isEmpty()) return emptyList()
+              val placeholders = ids.joinToString(",") { "?" }
+              val phoneProjection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.NUMBER)
+              val output = ArrayList<Map<String, String>>()
+              contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, phoneProjection, "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} IN ($placeholders)", ids.toTypedArray(), null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val phoneColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                  val id = cursor.getString(idColumn) ?: continue
+                  val phone = cursor.getString(phoneColumn) ?: continue
+                  output.add(mapOf("contactId" to id, "name" to (names[id] ?: ""), "phone" to phone))
                 }
               }
               return output
@@ -250,7 +296,10 @@ jobs:
                 val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
                 val callback = pendingContactResult
                 pendingContactResult = null
-                if (granted) callback?.success(readPhoneContacts()) else callback?.success(emptyList<Map<String, String>>())
+                if (granted) {
+                  registerContactObserver()
+                  callback?.success(readContactsChangedSince())
+                } else callback?.success(emptyList<Map<String, String>>())
               }
             }
 
@@ -262,6 +311,11 @@ jobs:
                 if (resultCode == Activity.RESULT_OK && data?.data != null) callback?.success(data.data.toString())
                 else callback?.success(null)
               }
+            }
+
+            override fun onDestroy() {
+              unregisterContactObserver()
+              super.onDestroy()
             }
           }
           KOTLIN
