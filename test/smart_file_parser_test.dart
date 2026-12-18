@@ -26,6 +26,9 @@ void main() {
       expect(parseMoneyPhraseToman('سی و شش میلیارد'), 36000000000);
       expect(parseMoneyPhraseToman('سی و شش میلیارد و ۵۰۰'), 36500000000);
       expect(parseMoneyPhraseToman('۲۶ میلیارد تومان'), 26000000000);
+      expect(parseMoneyPhraseToman('سی و هشت میلیارد خرید'), 38000000000);
+      expect(parseMoneyPhraseToman('پنجاه و شش میلیارد خرید'), 56000000000);
+      expect(parseMoneyPhraseToman('۳۸ میلیارد خرید'), 38000000000);
     });
     test('does not infer price from a commission-only line', () {
       final fields = parseFileListing('کمیسیون فروش: 500 میلیون تومان');
