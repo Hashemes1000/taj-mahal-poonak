@@ -650,6 +650,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
+    // Start phone-contact capture immediately after loading the saved records;
+    // do not make it wait behind restoring many scheduled alarms.
+    unawaited(_startContactWatcher());
     // Restore every future, unfinished reminder after app restart or device reboot.
     var remindersChanged = false;
     for (final task in tasks) {
@@ -661,7 +664,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     if (remindersChanged) await persist();
     if (mounted) setState(() => busy = false);
-    await _startContactWatcher();
   }
 
   Future<void> persist() async {
