@@ -163,7 +163,6 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      navigatorKey: appNavigatorKey,
       home: const MainPage(),
     ),
   );
@@ -366,6 +365,26 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   String fileBalcony = 'همه';
   bool showTaskHistory = false;
   final TextEditingController fileSearchController = TextEditingController();
+
+  Future<void> _callPhone(String phone) async {
+    final cleaned = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (cleaned.isEmpty) return;
+    final uri = Uri(scheme: 'tel', path: cleaned);
+    try {
+      if (!await launchUrl(uri)) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن شماره‌گیر ممکن نشد.')));
+      }
+    } catch (error) {
+      debugPrint('Taj Mahal call action failed: $error');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('شماره‌گیر گوشی در دسترس نیست.')));
+    }
+  }
+
+  Future<void> toggleTheme() async {
+    darkMode.value = !darkMode.value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('taj_dark_mode', darkMode.value);
+  }
 
   @override
   void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); }
