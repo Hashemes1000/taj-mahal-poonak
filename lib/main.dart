@@ -1061,7 +1061,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     try {
-      await persist();
+      // File records were already persisted and verified in their dedicated
+      // transaction above; avoid a second full database write.
+      if (kind != 'فایل') await persist();
       if (kind == 'مشتری') {
         final prefs = await SharedPreferences.getInstance();
         final saved = prefs.getString(dataKey);
