@@ -8,6 +8,7 @@ void main() {
       expect(fileNeighborhoodLabel('همیلا، خیابان نمونه، پلاک ۲۱'), 'همیلا');
       expect(fileNeighborhoodLabel('شهرک نفت، خیابان اول'), 'شهرک نفت');
       expect(fileNeighborhoodLabel('جنت‌آباد شمالی، کوچه ۱۲'), 'جنت‌آباد شمالی');
+      expect(fileNeighborhoodLabel('پونک، سردار جنگل، خیابان بهار غربی'), 'پونک');
     });
 
     test('uses fixed card colors for Poonak and other neighborhood groups', () {
