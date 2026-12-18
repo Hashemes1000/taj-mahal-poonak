@@ -97,6 +97,22 @@ void main() {
     });
   });
 
+  group('spoken customer names and budgets', () {
+    test('captures both first and last name from the completed transcript', () {
+      expect(
+        extractSpokenFullName('مشتری جدید، آقای علی رضایی، بودجه پنج میلیارد خرید'),
+        'علی رضایی',
+      );
+      expect(extractSpokenFullName('اسمش مریم احمدی هست و بودجه دو میلیارد'), 'مریم احمدی');
+    });
+
+    test('parses spoken budgets up to five billion toman', () {
+      expect(spokenAmountToman('پنج میلیارد خرید'), 5000000000);
+      expect(spokenAmountToman('۵ میلیارد تومان'), 5000000000);
+      expect(spokenAmountToman('۳ میلیارد خرید'), 3000000000);
+    });
+  });
+
   group('voice customer grade intent', () {
     test('customer color commands change grade, not customer name', () {
       expect(customerGradeFromVoice('مشتری زرد'), 'زرد');
