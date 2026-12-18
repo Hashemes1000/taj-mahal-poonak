@@ -457,7 +457,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         if (normalized.length < 7) continue;
         final name = (rawContact['name'] ?? '').toString().trim().replaceAll('ي', 'ی').replaceAll('ك', 'ک');
         final category = name.contains('مالک') ? 'owner' : name.contains('خرید') ? 'client' : 'ignore';
-        if (category == 'ignore') { acknowledgedPhones.add(phone); continue; }
+        if (category == 'ignore') {
+          final staleIndex = clients.indexWhere((c) => c['draftSource'] == 'phone_contact' &&
+            (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+          if (staleIndex >= 0) { clients.removeAt(staleIndex); changed = true; }
+          acknowledgedPhones.add(phone);
+          continue;
+        }
         final existingIndex = clients.indexWhere((c) => c['draftSource'] == 'phone_contact' &&
           (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (existingIndex >= 0) {
@@ -497,6 +503,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> _archiveExpiredFiles() async {
+    if (busy) return;
+    final snapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final now = DateTime.now();
     var changed = false;
     for (final file in files) {
@@ -509,12 +517,20 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         changed = true;
       }
     }
-    if (changed) { await persist(); if (mounted) setState(() {}); }
+    if (!changed) return;
+    try {
+      await persist();
+      if (mounted) setState(() {});
+    } catch (error) {
+      files = snapshot;
+      debugPrint('Automatic 60-day archive failed: $error');
+    }
   }
 
   Future<void> _restoreArchivedFile(Map<String, dynamic> file) async {
     final index = files.indexWhere((item) => item['recordId'] == file['recordId']);
     if (index < 0) return;
+    final previous = Map<String, dynamic>.from(files[index]);
     files[index].remove('archived');
     files[index].remove('archivedAt');
     try {
@@ -522,6 +538,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (mounted) setState(() {});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فایل به دفتر فایل‌های فعال بازگردانده شد.')));
     } catch (error) {
+      files[index] = previous;
+      if (mounted) setState(() {});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازگردانی فایل انجام نشد: $error')));
     }
   }
