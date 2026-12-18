@@ -47,6 +47,24 @@ void main() {
     });
   });
 
+  group('phone contact title parsing', () {
+    test('extracts the customer budget and preserves a clean full name', () {
+      expect(parseContactTitle('آقای محمودی خرید ۳۸ میلیارد'), {
+        'name': 'آقای محمودی',
+        'budget': 38000000000,
+        'gender': 'آقا',
+      });
+    });
+
+    test('classifies owner labels without treating them as customer budgets', () {
+      expect(parseContactTitle('مالک خانم احمدی'), {
+        'name': 'خانم احمدی',
+        'budget': 0,
+        'gender': 'خانم',
+      });
+    });
+  });
+
   group('money parsing', () {
     test('parses Persian digits and separators', () {
       expect(money('۱,۲۵۰,۰۰۰ تومان'), 1250000);
