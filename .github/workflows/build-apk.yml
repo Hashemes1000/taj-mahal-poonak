@@ -146,6 +146,9 @@ jobs:
             private fun scan(initial: Boolean) {
               if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
               val known = prefs.getStringSet("known", emptySet())?.toMutableSet() ?: mutableSetOf()
+              // Migrate the previous phone-only index once. New signatures include
+              // normalized phone and display name, detecting renames without number changes.
+              val migratingLegacyIndex = known.any { !it.contains("|") }
               val current = mutableSetOf<String>()
               val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
               val pendingPhones = mutableSetOf<String>()
@@ -163,15 +166,21 @@ jobs:
                   val number=c.getString(numCol) ?: ""
                   val norm=number.replace(Regex("[^0-9+]"), "")
                   if(norm.length < 7) continue
-                  current.add(norm)
-                  if(!initial && !known.contains(norm) && !pendingPhones.contains(norm)) {
+                  val signature = "$norm|${name.trim().lowercase()}"
+                  current.add(signature)
+                  val alreadyKnown = known.contains(signature) || (migratingLegacyIndex && known.contains(norm))
+                  if(!initial && !migratingLegacyIndex && !alreadyKnown && !pendingPhones.contains(norm)) {
                     pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
                     pendingPhones.add(norm)
                   }
                 }
               }
-              if(initial && known.isEmpty()) prefs.edit().putStringSet("known", current).apply()
-              else { prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply() }
+              if(initial || migratingLegacyIndex) {
+                // Establish a quiet baseline; do not import every existing contact.
+                prefs.edit().putStringSet("known", current).putString("pending", pending.toString()).apply()
+              } else {
+                prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply()
+              }
             }
             override fun onDestroy() {
               observer?.let { contentResolver.unregisterContentObserver(it) }
