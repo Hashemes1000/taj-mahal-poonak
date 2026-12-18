@@ -2973,6 +2973,11 @@ class _RecordFormState extends State<RecordForm> {
     data['recordId'] = (widget.old?['recordId'] ?? now.microsecondsSinceEpoch.toString()).toString();
     data['createdAt'] = widget.old?['createdAt'] ?? now.toIso8601String();
     data['updatedAt'] = now.toIso8601String();
+    // Editing an archived record must not silently restore it to active files.
+    if (widget.kind == 'فایل' && widget.old?['archived'] == true) {
+      data['archived'] = true;
+      data['archivedAt'] = widget.old?['archivedAt'] ?? now.toIso8601String();
+    }
     if (widget.kind == 'پیگیری') {
       data['completed'] = widget.old?['completed'] == true;
       if (widget.old?['completedAt'] != null && data['completed'] == true) {
