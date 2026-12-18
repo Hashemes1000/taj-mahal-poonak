@@ -1188,7 +1188,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تطبیق بودجه', 'تنظیمات'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
@@ -1197,22 +1197,27 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         records('مشتری', clients),
         ownersPage(),
         records('پیگیری', tasks),
-        matchingPage(),
         settingsPage(),
       ]),
-      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 3 || tab == 5 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
       ),
-      bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'خانه'),
-        NavigationDestination(icon: Icon(Icons.apartment), label: 'فایل‌ها'),
-        NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
-        NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
-        NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
-        NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق'),
-        NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
+      bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: [
+        const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'خانه'),
+        const NavigationDestination(icon: Icon(Icons.apartment), label: 'فایل‌ها'),
+        const NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
+        const NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
+        NavigationDestination(
+          icon: Badge(
+            isLabelVisible: _dueFollowUpCount() > 0,
+            label: Text(_dueFollowUpCount().toString()),
+            child: const Icon(Icons.event_note),
+          ),
+          label: 'پیگیری‌ها',
+        ),
+        const NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
       ]),
     );
   }
@@ -1297,8 +1302,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _completedToday(Map<String, dynamic> task) {
     final completedAt = DateTime.tryParse((task['completedAt'] ?? '').toString());
     if (completedAt != null) return _tehranDayKey(completedAt) == _tehranDayKey(DateTime.now());
-    // Compatibility for older records created before completion timestamps existed.
     return task['completed'] == true && _normalizedTaskDateKey(task['date']) == _jalaliTodayKey();
+  }
+
+  int _dueFollowUpCount() {
+    final today = _jalaliTodayKey();
+    return tasks.where((task) {
+      if (task['completed'] == true) return false;
+      final date = _normalizedTaskDateKey(task['date']);
+      return date.isNotEmpty && date.compareTo(today) <= 0;
+    }).length;
   }
 
   double _areaValue(dynamic value) =>
@@ -1470,7 +1483,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         ]),
       ]))),
       const SizedBox(height: 18),
-      Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت کل بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
+
     ]);
   }
 
@@ -1783,75 +1796,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       buffer.write(raw[i]);
     }
     return buffer.toString();
-  }
-
-  Widget matchingPage() {
-    final grouped = <Map<String, dynamic>>[];
-    for (final client in clients) {
-      final matches = clientFiles(client);
-      if (matches.isNotEmpty) grouped.add({'client': client, 'files': matches});
-    }
-    if (grouped.isEmpty) {
-      return const Center(child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('برای مشتری‌ها در محدوده ۳ میلیارد پایین‌تر یا بالاتر از بودجه، فایلی پیدا نشد.'),
-      ));
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-      itemCount: grouped.length,
-      itemBuilder: (context, index) {
-        final client = grouped[index]['client'] as Map<String, dynamic>;
-        final matches = grouped[index]['files'] as List<Map<String, dynamic>>;
-        final clientName = (client['name'] ?? 'مشتری').toString();
-        final clientPhone = (client['phone'] ?? '').toString();
-        final budget = money(client['budget']);
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: client['grade'] == 'طلایی'
-                        ? const Color(0xFFFFE6A3)
-                        : client['grade'] == 'قرمز'
-                            ? const Color(0xFFF6D2D2)
-                            : client['grade'] == 'زرد'
-                                ? const Color(0xFFFFF2BD)
-                                : const Color(0xFFE5E8EB),
-                    child: const Icon(Icons.person, size: 19, color: Color(0xFF202820)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(clientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                  Text((client['grade'] ?? 'خاکستری').toString(), style: const TextStyle(fontSize: 11)),
-                ]),
-                const SizedBox(height: 7),
-                Text('بودجه مشتری: ${client['budget'] ?? '-'}'),
-                Text('شماره تماس: ${clientPhone.isEmpty ? '-' : clientPhone}'),
-                const SizedBox(height: 10),
-                Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
-                  onPressed: () => showMatches('فایل‌های منطبق با $clientName', matches, true),
-                  icon: const Icon(Icons.list_alt),
-                  label: Text('${matches.length} فایل منطبق - نمایش فهرست'),
-                )),
-                if (clientPhone.isNotEmpty)
-                  Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
-                    onPressed: () => _callPhone(clientPhone),
-                    icon: const Icon(Icons.call, size: 17),
-                    label: const Text('تماس با مشتری'),
-                  )),
-                Text('معیار تطبیق فقط اختلاف قیمت کل فایل با بودجه مشتری است؛ محله، متراژ و امکانات فیلتر نیستند.',
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> createImmediateFollowUp(Map<String, dynamic> customer) async {
