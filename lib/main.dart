@@ -90,6 +90,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
     return <String, dynamic>{
       'files': restoreList('files'),
       'clients': restoreList('clients'),
+      'owners': data['owners'] == null ? <Map<String, dynamic>>[] : restoreList('owners'),
       'tasks': restoreList('tasks'),
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
@@ -309,17 +310,30 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
         if (normalized.length < 7) continue;
-        final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+        final alreadyExists = [...clients, ...owners].any((record) =>
+          (record['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized
+        );
         if (alreadyExists) continue;
-        clients.insert(0, {
-          'name': (rawContact['name'] ?? '').toString(),
+        final name = (rawContact['name'] ?? '').toString().trim();
+        final normalizedName = name.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+        final now = DateTime.now().toIso8601String();
+        final contactRecord = <String, dynamic>{
+          'name': name,
           'phone': phone,
-          'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
           'sourceContactId': (rawContact['contactId'] ?? '').toString(),
           'recordId': 'contact_$normalized',
-          'createdAt': DateTime.now().toIso8601String(),
-          'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
-        });
+          'createdAt': now,
+          'updatedAt': now,
+          'media': <String>[],
+        };
+        if (normalizedName.contains('مالک')) {
+          owners.insert(0, contactRecord);
+        } else {
+          contactRecord['grade'] = 'خاکستری';
+          contactRecord['isDraft'] = true;
+          contactRecord['draftSource'] = 'phone_contact';
+          clients.insert(0, contactRecord);
+        }
         changed = true;
       }
       if (changed) {
@@ -333,6 +347,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool busy = true;
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> clients = [];
+  List<Map<String, dynamic>> owners = [];
   List<Map<String, dynamic>> tasks = [];
   String fileSearch = '';
   String fileNeighborhood = 'همه محله‌ها';
@@ -394,6 +409,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final d = jsonDecode(raw) as Map<String, dynamic>;
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        owners = (d['owners'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
@@ -405,7 +421,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
-    final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks});
+    final encoded = jsonEncode({'files': files, 'clients': clients, 'owners': owners, 'tasks': tasks});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
     final readBack = p.getString(dataKey);
@@ -427,9 +443,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     // to one consistent point in time while files are streamed to disk.
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
+    final ownerSnapshot = owners.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
     final mediaPaths = <String>{};
-    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...taskSnapshot]) {
+    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...ownerSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
         final path = rawPath.trim();
         if (path.isNotEmpty) mediaPaths.add(path);
@@ -443,7 +460,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'owners': ownerSnapshot, 'tasks': taskSnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -618,10 +635,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       restoredMediaDir = restored['mediaDirPath'] as String;
       final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
       final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
+      final nextOwners = List<Map<String, dynamic>>.from(restored['owners'] as List);
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
       final encoded = jsonEncode({
         'files': nextFiles,
         'clients': nextClients,
+        'owners': nextOwners,
         'tasks': nextTasks,
       });
 
@@ -642,6 +661,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         setState(() {
           files = nextFiles;
           clients = nextClients;
+          owners = nextOwners;
           tasks = nextTasks;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
@@ -1127,6 +1147,17 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Widget ownersPage() {
     final grouped = <String, Map<String, dynamic>>{};
+    for (final savedOwner in owners) {
+      final name = (savedOwner['name'] ?? '').toString().trim();
+      final phone = (savedOwner['phone'] ?? '').toString().trim();
+      if (name.isEmpty && phone.isEmpty) continue;
+      final key = phone.isNotEmpty ? phone : name;
+      grouped.putIfAbsent(key, () => {
+        'name': name.isEmpty ? 'مالک بدون نام' : name,
+        'phone': phone,
+        'files': <Map<String, dynamic>>[],
+      });
+    }
     for (final file in files) {
       final name = (file['owner'] ?? '').toString().trim();
       final phone = (file['ownerPhone'] ?? '').toString().trim();
