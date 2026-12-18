@@ -15,8 +15,8 @@ void main() {
       expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
-      expect(fileCardColor('شهرک نفت'), const Color(0xFF70408F));
-      expect(fileCardColor('چهار دیواری'), const Color(0xFF70408F));
+      expect(fileCardColor('شهرک نفت'), const Color(0xFFE67E22));
+      expect(fileCardColor('چهار دیواری'), const Color(0xFFE67E22));
       expect(fileCardColor('گیشا'), isNull);
     });
 
@@ -72,6 +72,59 @@ void main() {
         'پونک', 'چهاردیواری', 'چهار دیواری', 'جنت آباد مرکزی',
         'جنت آباد شمالی', 'جنت آباد جنوبی',
       ]));
+    });
+  });
+
+  group('incremental contact import rules', () {
+    test('only purchase and owner keywords are classified', () {
+      expect(phoneContactCategory('محمودی خرید'), 'مشتری');
+      expect(phoneContactCategory('آقای رضایی مالک'), 'مالک');
+      expect(phoneContactCategory('محمودی مشتری'), isNull);
+      expect(phoneContactCategory('اجاره آپارتمان'), isNull);
+      expect(phoneContactCategory('محمودی'), isNull);
+    });
+  });
+
+  group('spoken real-estate amounts', () {
+    test('keeps the spoken remainder after billion as millions', () {
+      expect(spokenAmountToman('چهل و هفت میلیارد و پانصد'), 47500000000);
+      expect(spokenAmountToman('چهل و پنج میلیارد و پانصد'), 45500000000);
+      expect(spokenAmountToman('چهل و هفت میلیارد و پانصد میلیون'), 47500000000);
+    });
+    test('supports English and Persian digits with units', () {
+      expect(spokenAmountToman('47 میلیارد و 500'), 47500000000);
+      expect(spokenAmountToman('۴۵ میلیارد و ۵۰۰'), 45500000000);
+    });
+  });
+
+  group('customer name and contact-title budget extraction', () {
+    test('keeps first and last names from voice even when budget follows', () {
+      expect(extractSpokenFullName('آقای علی رضایی، بودجه ۳۷ میلیارد خرید'), 'علی رضایی');
+      expect(extractSpokenFullName('خانم مریم احمدی خرید پنج میلیارد'), 'مریم احمدی');
+      expect(extractSpokenFullName('مشتری جدید علی رضایی خرید ۳۷ میلیارد'), 'علی رضایی');
+    });
+
+    test('extracts and formats billion budget from phone contact title', () {
+      expect(extractCustomerBudgetToman('علی رضایی خرید ۳۷ میلیارد'), 37000000000);
+      expect(formatCustomerBudgetToman(37000000000), '37 میلیارد تومان');
+      expect(customerNameFromContactTitle('علی رضایی خرید ۳۷ میلیارد'), 'علی رضایی');
+      expect(customerNameFromContactTitle('خرید ۳۷ میلیارد - علی رضایی'), 'علی رضایی');
+    });
+  });
+
+  group('spoken customer names and budgets', () {
+    test('captures both first and last name from the completed transcript', () {
+      expect(
+        extractSpokenFullName('مشتری جدید، آقای علی رضایی، بودجه پنج میلیارد خرید'),
+        'علی رضایی',
+      );
+      expect(extractSpokenFullName('اسمش مریم احمدی هست و بودجه دو میلیارد'), 'مریم احمدی');
+    });
+
+    test('parses spoken budgets up to five billion toman', () {
+      expect(spokenAmountToman('پنج میلیارد خرید'), 5000000000);
+      expect(spokenAmountToman('۵ میلیارد تومان'), 5000000000);
+      expect(spokenAmountToman('۳ میلیارد خرید'), 3000000000);
     });
   });
 

@@ -1,7 +1,9 @@
-name: Build Taj Mahal Poonak APK
+name: Build Taj Mahal Poonak APK — Rebuild verification
 
 on:
   push:
+    branches: [main, taj-mahal-rebuild-2026-12-18]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -28,7 +30,6 @@ jobs:
         run: |
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
-          rm -f test/widget_test.dart
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
@@ -46,20 +47,63 @@ jobs:
               s += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
               p.write_text(s)
           PY
+      - name: Configure release signing and stable application ID
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing release keystore secret" && exit 1)
+          test -n "$STORE_PASSWORD" || (echo "Missing keystore password secret" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing key password secret" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing key alias secret" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=../upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+          if "import java.util.Properties" not in s:
+              s = "import java.util.Properties\n\n" + s
+          if "val signingProperties" not in s:
+              marker = "android {"
+              setup = """val signingProperties = Properties()
+          val signingPropertiesFile = rootProject.file("key.properties")
+          if (signingPropertiesFile.exists()) {
+              signingProperties.load(signingPropertiesFile.inputStream())
+          }
+
+          """
+              s = s.replace(marker, setup + marker, 1)
+          s = s.replace('applicationId = "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId = "com.tajmahal.poonak.next"')
+          s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+          if 'create("release")' not in s:
+              s = s.replace("    buildTypes {", """    signingConfigs {
+              create("release") {
+                  keyAlias = signingProperties["keyAlias"] as String
+                  keyPassword = signingProperties["keyPassword"] as String
+                  storeFile = file(signingProperties["storeFile"] as String)
+                  storePassword = signingProperties["storePassword"] as String
+              }
+          }
+          \n    buildTypes {""", 1)
+          if 'applicationId = "com.tajmahal.poonak.next"' not in s:
+              raise SystemExit("Expected generated applicationId line was not found; refusing to build a different package.")
+          if 'signingConfig = signingConfigs.getByName("release")' not in s:
+              raise SystemExit("Release signing configuration was not attached.")
+          p.write_text(s)
+          PY
       - name: Configure app label and permissions
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.READ_CONTACTS" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-              <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.VIBRATE" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -76,8 +120,6 @@ jobs:
                       android:theme="@style/LaunchTheme"
                       android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
                       android:hardwareAccelerated="true"
-                      android:showWhenLocked="true"
-                      android:turnScreenOn="true"
                       android:windowSoftInputMode="adjustResize">
                       <meta-data android:name="io.flutter.embedding.android.NormalTheme" android:resource="@style/NormalTheme" />
                       <intent-filter>
@@ -85,135 +127,78 @@ jobs:
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <service android:name=".ContactWatcherService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Monitor newly saved phone contacts for customer drafts" /></service>
-              <receiver android:name=".ContactWatcherBootReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter></receiver>
-              <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
-                  <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
-                      </intent-filter>
-                  </receiver>
-                  <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
-                  <meta-data android:name="flutterEmbedding" android:value="2" />
+                      <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
           </manifest>
           EOF
 
-      - name: Install contact watcher native service
+      - name: Install native contact change observer and backup bridge
         run: |
           PKG="com/tajmahal/poonak/taj_mahal_poonak"
           mkdir -p "android/app/src/main/kotlin/$PKG"
-          cat > "android/app/src/main/kotlin/$PKG/ContactWatcherService.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.taj_mahal_poonak
-          import android.app.*
-          import android.content.*
-          import android.database.ContentObserver
-          import android.net.Uri
-          import android.os.*
-          import android.provider.ContactsContract
-          import org.json.JSONArray
-          import org.json.JSONObject
-
-          class ContactWatcherService : Service() {
-            private var observer: ContentObserver? = null
-            private val prefs by lazy { getSharedPreferences("taj_contact_watch", MODE_PRIVATE) }
-            override fun onBind(intent: Intent?) = null
-            override fun onCreate() {
-              super.onCreate()
-              val channel = "taj_contact_watch"
-              if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, "پایش مخاطبین تاج محل", NotificationManager.IMPORTANCE_LOW))
-              val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
-              startForeground(8271, notification.setContentTitle("تاج محل پونک").setContentText("ذخیره مخاطب‌های جدید برای پیش‌نویس مشتری").setSmallIcon(android.R.drawable.sym_action_call).build())
-              scan(true)
-              observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean, uri: Uri?) { scan(false) }
-              }
-              contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer!!)
-              contentResolver.registerContentObserver(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, true, observer!!)
-            }
-            private fun scan(initial: Boolean) {
-              if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-              val known = prefs.getStringSet("known", emptySet())?.toMutableSet() ?: mutableSetOf()
-              val current = mutableSetOf<String>()
-              val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
-              val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
-              contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
-                val idCol=c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                val nameCol=c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                val numCol=c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                while(c.moveToNext()) {
-                  val id=c.getString(idCol) ?: continue
-                  val name=c.getString(nameCol) ?: ""
-                  val number=c.getString(numCol) ?: ""
-                  val norm=number.replace(Regex("[^0-9+]"), "")
-                  if(norm.length < 7) continue
-                  current.add(norm)
-                  if(!initial && !known.contains(norm)) pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
-                }
-              }
-              if(initial && known.isEmpty()) prefs.edit().putStringSet("known", current).apply()
-              else { prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply() }
-            }
-            override fun onDestroy() { observer?.let { contentResolver.unregisterContentObserver(it) }; super.onDestroy() }
-          }
-          class ContactWatcherBootReceiver : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent?) {
-              if (intent?.action == Intent.ACTION_BOOT_COMPLETED && context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                val i=Intent(context, ContactWatcherService::class.java)
-                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
-              }
-            }
-          }
-          KOTLIN
           cat > "android/app/src/main/kotlin/$PKG/MainActivity.kt" <<'KOTLIN'
           package com.tajmahal.poonak.taj_mahal_poonak
           import android.Manifest
           import android.app.Activity
           import android.content.Intent
           import android.content.pm.PackageManager
+          import android.database.ContentObserver
           import android.net.Uri
-          import android.os.Build
+          import android.os.Handler
+          import android.os.Looper
+          import android.provider.ContactsContract
           import androidx.core.app.ActivityCompat
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.EventChannel
           import io.flutter.plugin.common.MethodChannel
-          import org.json.JSONArray
           import java.io.File
           import java.io.FileInputStream
-          class MainActivity: FlutterActivity() {
-            private var pendingResult: MethodChannel.Result? = null
+
+          class MainActivity : FlutterActivity() {
+            private var pendingContactResult: MethodChannel.Result? = null
             private var pendingBackupResult: MethodChannel.Result? = null
+            private var contactEventSink: EventChannel.EventSink? = null
+            private var contactObserver: ContentObserver? = null
+            private var contactsSince: Long = 0L
+            private val contactRequest = 8272
             private val createBackupRequest = 8273
+
             override fun configureFlutterEngine(engine: FlutterEngine) {
               super.configureFlutterEngine(engine)
-              MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/contacts").setMethodCallHandler { call, result ->
-                when(call.method) {
-                  "startWatcher" -> {
-                    if(checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                      pendingResult=result
-                      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 8272)
-                    } else { startWatcher(); result.success(true) }
+              EventChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/contacts/events")
+                .setStreamHandler(object : EventChannel.StreamHandler {
+                  override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    contactEventSink = events
+                    if (contactsSince > 0L && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) registerContactObserver()
                   }
-                  "takePendingContacts" -> {
-                    val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
-                    val raw=p.getString("pending","[]") ?: "[]"
-                    p.edit().putString("pending","[]").apply()
-                    val a=JSONArray(raw); val out=ArrayList<Map<String,String>>()
-                    for(i in 0 until a.length()) { val o=a.getJSONObject(i); out.add(mapOf("contactId" to o.optString("contactId"),"name" to o.optString("name"),"phone" to o.optString("phone"))) }
-                    result.success(out)
+                  override fun onCancel(arguments: Any?) {
+                    contactEventSink = null
+                    unregisterContactObserver()
+                  }
+                })
+              MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/contacts").setMethodCallHandler { call, result ->
+                when (call.method) {
+                  "startWatchingContacts" -> {
+                    contactsSince = (call.argument<Number>("since") ?: 0).toLong()
+                    if (contactsSince <= 0L) result.error("INVALID_ACTIVATION_DATE", "A valid contact activation timestamp is required.", null)
+                    else if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                      pendingContactResult = result
+                      ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), contactRequest)
+                    } else {
+                      initializeContactBaseline()
+                      registerContactObserver()
+                      result.success(readContactsChangedSince())
+                    }
                   }
                   else -> result.notImplemented()
                 }
               }
               MethodChannel(engine.dartExecutor.binaryMessenger, "taj_mahal/backup").setMethodCallHandler { call, result ->
-                when(call.method) {
+                when (call.method) {
                   "createBackupDocument" -> {
-                    if (pendingBackupResult != null) {
-                      result.error("BACKUP_BUSY", "A backup document picker is already open.", null)
-                    } else {
+                    if (pendingBackupResult != null) result.error("BACKUP_BUSY", "A backup document picker is already open.", null)
+                    else {
                       pendingBackupResult = result
                       val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -233,9 +218,7 @@ jobs:
                       val rawUri = call.argument<String>("uri") ?: throw IllegalArgumentException("Missing destination URI")
                       val source = File(sourcePath)
                       if (!source.isFile) throw IllegalStateException("Staged backup file does not exist")
-                      val destination = Uri.parse(rawUri)
-                      val output = contentResolver.openOutputStream(destination, "wt")
-                        ?: throw IllegalStateException("Cannot open selected backup destination")
+                      val output = contentResolver.openOutputStream(Uri.parse(rawUri), "wt") ?: throw IllegalStateException("Cannot open selected backup destination")
                       var total = 0L
                       FileInputStream(source).use { input ->
                         output.use { out ->
@@ -250,14 +233,100 @@ jobs:
                         }
                       }
                       result.success(total)
-                    } catch (error: Exception) {
-                      result.error("BACKUP_COPY_FAILED", error.message, null)
-                    }
+                    } catch (error: Exception) { result.error("BACKUP_COPY_FAILED", error.message, null) }
                   }
                   else -> result.notImplemented()
                 }
               }
             }
+
+            // Snapshot every contact ID once, immediately after READ_CONTACTS is granted.
+            // This prevents edits to old contacts from being mistaken for new registrations.
+            private fun initializeContactBaseline() {
+              val prefs = getSharedPreferences("taj_contact_import", MODE_PRIVATE)
+              if (prefs.getBoolean("baseline_initialized", false)) return
+              val ids = HashSet<String>()
+              val projection = arrayOf(ContactsContract.Contacts._ID)
+              contentResolver.query(ContactsContract.Contacts.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+                while (cursor.moveToNext()) cursor.getString(idColumn)?.let { ids.add(it) }
+              }
+              prefs.edit().putStringSet("baseline_contact_ids", ids).putBoolean("baseline_initialized", true).commit()
+            }
+
+            private fun registerContactObserver() {
+              if (contactObserver != null) return
+              val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                  if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return
+                  try {
+                    val changed = readContactsChangedSince()
+                    if (changed.isNotEmpty()) contactEventSink?.success(changed)
+                  } catch (error: Exception) { android.util.Log.e("TajMahalContacts", "Incremental contact query failed", error) }
+                }
+              }
+              contactObserver = observer
+              contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer)
+              contentResolver.registerContentObserver(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, true, observer)
+            }
+
+            private fun unregisterContactObserver() {
+              contactObserver?.let { contentResolver.unregisterContentObserver(it) }
+              contactObserver = null
+            }
+
+            private fun readContactsChangedSince(): List<Map<String, String>> {
+              val ids = ArrayList<String>()
+              val names = HashMap<String, String>()
+              val projection = arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME, ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP, ContactsContract.Contacts.HAS_PHONE_NUMBER)
+              val selection = "${ContactsContract.Contacts.CONTACT_LAST_UPDATED_TIMESTAMP} >= ? AND ${ContactsContract.Contacts.HAS_PHONE_NUMBER} = 1"
+              contentResolver.query(ContactsContract.Contacts.CONTENT_URI, projection, selection, arrayOf(contactsSince.toString()), null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME)
+                while (cursor.moveToNext()) {
+                  val id = cursor.getString(idColumn) ?: continue
+                  ids.add(id)
+                  names[id] = cursor.getString(nameColumn) ?: ""
+                }
+              }
+              if (ids.isEmpty()) return emptyList()
+              val prefs = getSharedPreferences("taj_contact_import", MODE_PRIVATE)
+              val knownIds = HashSet(prefs.getStringSet("baseline_contact_ids", emptySet()) ?: emptySet())
+              val newIds = ids.filterNot { knownIds.contains(it) }
+              if (newIds.isEmpty()) return emptyList()
+              // Mark each newly observed ID before returning it, so repeated provider
+              // notifications cannot flood Flutter with the same contact.
+              knownIds.addAll(newIds)
+              prefs.edit().putStringSet("baseline_contact_ids", knownIds).apply()
+              val placeholders = newIds.joinToString(",") { "?" }
+              val phoneProjection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.NUMBER)
+              val output = ArrayList<Map<String, String>>()
+              contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, phoneProjection, "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} IN ($placeholders)", newIds.toTypedArray(), null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                val phoneColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                  val id = cursor.getString(idColumn) ?: continue
+                  val phone = cursor.getString(phoneColumn) ?: continue
+                  output.add(mapOf("contactId" to id, "name" to (names[id] ?: ""), "phone" to phone))
+                }
+              }
+              return output
+            }
+
+            override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+              super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+              if (requestCode == contactRequest) {
+                val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                val callback = pendingContactResult
+                pendingContactResult = null
+                if (granted) {
+                  initializeContactBaseline()
+                  registerContactObserver()
+                  callback?.success(readContactsChangedSince())
+                } else callback?.success(emptyList<Map<String, String>>())
+              }
+            }
+
             override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
               super.onActivityResult(requestCode, resultCode, data)
               if (requestCode == createBackupRequest) {
@@ -267,17 +336,10 @@ jobs:
                 else callback?.success(null)
               }
             }
-            private fun startWatcher() {
-              val i=Intent(this, ContactWatcherService::class.java)
-              if(Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
-            }
-            override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) {
-              super.onRequestPermissionsResult(requestCode,permissions,grantResults)
-              if(requestCode==8272) {
-                val ok=grantResults.isNotEmpty() && grantResults[0]==PackageManager.PERMISSION_GRANTED
-                if(ok) startWatcher()
-                pendingResult?.success(ok); pendingResult=null
-              }
+
+            override fun onDestroy() {
+              unregisterContactObserver()
+              super.onDestroy()
             }
           }
           KOTLIN
@@ -291,9 +353,21 @@ jobs:
         run: |
           cd android
           ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
+      - name: Verify APK package, signature, and privacy permissions
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          BUILD_TOOLS="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 1
+          PERMISSIONS="$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump permissions "$APK")"
+          echo "$PERMISSIONS"
+          if echo "$PERMISSIONS" | grep -Eq "android.permission.(INTERNET|SCHEDULE_EXACT_ALARM|USE_FULL_SCREEN_INTENT)"; then
+            echo "Unexpected network or exact-alarm permission is present in the release APK."
+            exit 1
+          fi
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: taj-mahal-poonak-apk
+          name: taj-mahal-poonak-signed-release
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
