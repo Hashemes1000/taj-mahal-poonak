@@ -503,7 +503,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> _archiveExpiredFiles() async {
-    if (busy) return;
     final snapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final now = DateTime.now();
     var changed = false;
