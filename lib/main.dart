@@ -950,13 +950,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     if (kind == 'مشتری') _refreshMatchingForClient(result);
-    final activityTitle = '${kind} ${old == null ? 'ثبت شد' : 'ویرایش شد'}';
-    final activityDetail = kind == 'فایل'
-        ? '${result['area'] ?? '-'} متر | ${result['bedrooms'] ?? '-'} خواب | ${result['address'] ?? ''}'
-        : kind == 'مشتری'
-            ? '${result['name'] ?? 'مشتری'} | تماس: ${result['phone'] ?? '-'} | بودجه: ${result['budget'] ?? '-'}'
-            : '${result['subject'] ?? 'پیگیری'} | ${result['type'] ?? ''} | ${result['date'] ?? ''} ${result['time'] ?? ''}';
-    _logDailyActivity(activityTitle, activityDetail, category: kind);
+    // ثبت مشتری و فایل فقط در آمار خانه انجام می‌شود؛ دفترچه روزانه
+    // مخصوص رویدادهای عملیاتی و نتیجه پیگیری‌هاست.
+    if (kind == 'پیگیری') {
+      final activityTitle = 'پیگیری ${old == null ? 'ثبت شد' : 'ویرایش شد'}';
+      final activityDetail = '${result['subject'] ?? 'پیگیری'} | ${result['type'] ?? ''} | ${result['date'] ?? ''} ${result['time'] ?? ''}';
+      _logDailyActivity(activityTitle, activityDetail, category: 'پیگیری');
+    }
     try {
       // Persist the record before scheduling optional notifications. A failure
       // in Android notification APIs must never prevent a customer from saving.
@@ -1289,9 +1289,45 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> _completeDueTask(Map<String, dynamic> task) async {
+    final resultController = TextEditingController(text: (task['result'] ?? '').toString());
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('نتیجه پیگیری'),
+        content: TextField(
+          controller: resultController,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            labelText: 'نتیجه تماس یا پیگیری',
+            hintText: 'مثلاً تماس انجام شد؛ مشتری فایل را پسندید و برای بازدید فردا هماهنگ شد.',
+            alignLabelWithHint: true,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ثبت نتیجه و تکمیل')),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      resultController.dispose();
+      return;
+    }
+    final result = resultController.text.trim();
+    resultController.dispose();
+    final now = DateTime.now();
+    task['result'] = result;
     task['completed'] = true;
-    task['completedAt'] = DateTime.now().toIso8601String();
-    _logDailyActivity('پیگیری انجام شد', '${task['subject'] ?? task['type'] ?? 'کار'} | ${task['personName'] ?? ''} | ${task['phone'] ?? ''}', category: 'پیگیری');
+    task['completedAt'] = now.toIso8601String();
+    final detail = [
+      (task['subject'] ?? task['type'] ?? 'پیگیری').toString(),
+      if ((task['personName'] ?? '').toString().isNotEmpty) task['personName'].toString(),
+      if ((task['phone'] ?? '').toString().isNotEmpty) task['phone'].toString(),
+      if (result.isNotEmpty) 'نتیجه: $result' else 'نتیجه: بدون توضیح ثبت شد',
+    ].join(' | ');
+    _logDailyActivity('پیگیری انجام شد', detail, category: 'پیگیری');
     await persist();
     if (mounted) setState(() {});
   }
@@ -1408,6 +1444,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> showDailyLogs() async {
+    // Hide historical auto-entries for customer/file creation as well.
+    final visibleLogs = dailyLogs.where((log) {
+      final category = (log['category'] ?? '').toString();
+      return category != 'مشتری' && category != 'فایل';
+    }).toList();
     final todayKey = _jalaliTodayKey();
     final todayFiles = files.where(_createdToday).length;
     final todayClients = clients.where(_createdToday).length;
@@ -1443,12 +1484,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               ),
             ),
             Expanded(
-              child: dailyLogs.isEmpty
+              child: visibleLogs.isEmpty
                 ? const Center(child: Text('هنوز گزارشی ثبت نشده است.'))
                 : ListView.builder(
-                    itemCount: dailyLogs.length,
+                    itemCount: visibleLogs.length,
                     itemBuilder: (_, index) {
-                      final log = dailyLogs[index];
+                      final log = visibleLogs[index];
                       return ListTile(
                         title: Text('${log['date'] ?? ''}  |  ${log['category'] ?? 'یادداشت'}'),
                         subtitle: Text((log['text'] ?? '').toString(), maxLines: 4, overflow: TextOverflow.ellipsis),
@@ -1890,15 +1931,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           if (kind == 'پیگیری') Checkbox(
             value: r['completed'] == true,
             onChanged: (v) async {
-              setState(() {
-                r['completed'] = v == true;
-                if (v == true) {
-                  r['completedAt'] = DateTime.now().toIso8601String();
-                } else {
+              if (v == true) {
+                await _completeDueTask(r);
+              } else {
+                setState(() {
+                  r['completed'] = false;
                   r.remove('completedAt');
-                }
-              });
-              await persist();
+                });
+                await persist();
+              }
             },
           ),
           if (kind == 'مشتری')
@@ -2089,7 +2130,7 @@ class _RecordFormState extends State<RecordForm> {
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
-      : ['subject','type','person','personName','phone','date','time','priority','description'];
+      : ['subject','type','person','personName','phone','date','time','priority','description','result'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
@@ -2097,7 +2138,7 @@ class _RecordFormState extends State<RecordForm> {
     'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'توضیحات تکمیلی',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
-    'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','priority':'اولویت پیگیری','description':'شرح پیگیری'
+    'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','priority':'اولویت پیگیری','description':'شرح پیگیری','result':'نتیجه پیگیری'
   };
 
   @override
@@ -3121,7 +3162,7 @@ class _RecordFormState extends State<RecordForm> {
           controller: c[k],
           readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && (k == 'pricePerMeter' || (k == 'features' && sourceText.isNotEmpty))),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
-          maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
+          maxLines: ['address','features','notes','request','description','preferredArea','result'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
           onChanged: (_) { voiceLockedFields.remove(k); voiceFieldValues.remove(k); if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter(); scheduleDraftSave(); },
           onSubmitted: (value) {
