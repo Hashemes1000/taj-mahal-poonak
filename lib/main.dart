@@ -12,11 +12,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
-import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
@@ -92,6 +90,8 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
     return <String, dynamic>{
       'files': restoreList('files'),
       'clients': restoreList('clients'),
+      'owners': data['owners'] == null ? <Map<String, dynamic>>[] : restoreList('owners'),
+      'dailyLogs': (data['dailyLogs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList(),
       'tasks': restoreList('tasks'),
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
@@ -112,139 +112,25 @@ String? customerGradeFromVoice(String input) {
   return null;
 }
 
+String? phoneContactCategory(String name) {
+  final normalized = name.replaceAll('ي', 'ی').replaceAll('ك', 'ک').trim();
+  if (normalized.contains('مالک')) return 'مالک';
+  if (normalized.contains('مشتری') || normalized.contains('خرید')) return 'مشتری';
+  return null;
+}
+
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
 final ValueNotifier<bool> darkMode = ValueNotifier<bool>(false);
 
-const String alarmChannelId = 'taj_mahal_single_alarm_v4';
-const int testAlarmNotificationId = 2147483000;
-final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
-final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
-
-Future<void> notificationResponseHandler(NotificationResponse response) async {
-  final responseId = response.id ?? 0;
-  if (responseId <= 0) return;
-  final payload = response.payload ?? '';
-  Map<String, dynamic> data = {};
-  try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
-  if (response.actionId == 'stop_alarm') {
-    await FlutterRingtonePlayer().stop();
-    await notifications.cancel(responseId);
-    return;
-  }
-  if (payload.isNotEmpty) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      appNavigatorKey.currentState?.push(MaterialPageRoute(
-        builder: (_) => AlarmLandingPage(notificationId: responseId, data: data),
-      ));
-    });
-  }
-}
-
-class AlarmLandingPage extends StatefulWidget {
-  final int notificationId;
-  final Map<String, dynamic> data;
-  const AlarmLandingPage({super.key, required this.notificationId, required this.data});
-
-  @override
-  State<AlarmLandingPage> createState() => _AlarmLandingPageState();
-}
-
-class _AlarmLandingPageState extends State<AlarmLandingPage> {
-  bool _allowPop = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Ring continuously while the alarm screen is active; stop only on user action.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
-    });
-  }
-
-  Future<void> _stopAndClose() async {
-    await FlutterRingtonePlayer().stop();
-    await notifications.cancel(widget.notificationId);
-    if (mounted) {
-      setState(() => _allowPop = true);
-      Navigator.pop(context);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _allowPop,
-    child: Scaffold(
-      backgroundColor: const Color(0xFF263B34),
-      body: SafeArea(child: Center(child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
-          const SizedBox(height: 22),
-          const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-          const SizedBox(height: 18),
-          Text((widget.data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
-          const SizedBox(height: 10),
-          Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
-          if ((widget.data['type'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('نوع پیگیری: ${widget.data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          if ((widget.data['person'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('مربوط به: ${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          if ((widget.data['personType'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text('مخاطب: ${widget.data['personType']}', style: const TextStyle(color: Colors.white70, fontSize: 14)),
-          ],
-          if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('شماره تماس: ${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          const SizedBox(height: 32),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: _stopAndClose,
-            icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
-          )),
-
-        ]),
-      ))),
-    ),
-  );
-}
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
-  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-  await notifications.initialize(settings, onDidReceiveNotificationResponse: notificationResponseHandler);
-  final launchDetails = await notifications.getNotificationAppLaunchDetails();
-  final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  const channel = AndroidNotificationChannel(
-    alarmChannelId,
-    'یادآورهای تاج محل',
-    description: 'هشدار زمان پیگیری مشتریان و مالکین',
-    importance: Importance.max,
-    playSound: true,
-    sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-    enableVibration: true,
-    audioAttributesUsage: AudioAttributesUsage.alarm,
-  );
-  await android?.createNotificationChannel(channel);
-  await android?.requestNotificationsPermission();
-  await android?.requestExactAlarmsPermission();
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
   runApp(const TajMahalApp());
-  if (launchDetails?.didNotificationLaunchApp ?? false) {
-    final response = launchDetails?.notificationResponse;
-    if (response != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => notificationResponseHandler(response));
-    }
-  }
 }
 
 class TajMahalApp extends StatelessWidget {
@@ -285,7 +171,6 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      navigatorKey: appNavigatorKey,
       home: const MainPage(),
     ),
   );
@@ -342,11 +227,10 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // Purple neighborhoods take priority over broader keyword matches.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFF70408F);
+    return const Color(0xFFE67E22);
   }
-  if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
+  if (['شهرکهما', 'همیلا'].any(address.contains)) {
     return const Color(0xFFE5BD55);
   }
   if (address.contains('جنتاباد') &&
@@ -403,23 +287,24 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
   bool _dailyBackupInProgress = false;
-  // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
   final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
+  final Map<String, List<String>> _matchingClientIdsByFile = <String, List<String>>{};
   final Map<String, Map<String, dynamic>> _matchingFilesById = <String, Map<String, dynamic>>{};
+  final Map<String, Map<String, dynamic>> _matchingClientsById = <String, Map<String, dynamic>>{};
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _importPendingContactDrafts();
+    if (state == AppLifecycleState.resumed) {
+      _archiveExpiredFiles();
+      _importPendingContactDrafts();
+    }
   }
 
   Future<void> _startContactWatcher() async {
     if (_contactWatcherStarted) return;
-    try {
-      final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
-      _contactWatcherStarted = started;
-      if (started) await _importPendingContactDrafts();
-    } catch (e) { debugPrint('Contact watcher start failed: $e'); }
+    _contactWatcherStarted = true;
+    await _importPendingContactDrafts();
   }
 
   Future<void> _importPendingContactDrafts() async {
@@ -432,17 +317,31 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
         if (normalized.length < 7) continue;
-        final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+        final alreadyExists = [...clients, ...owners].any((record) =>
+          (record['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized
+        );
         if (alreadyExists) continue;
-        clients.insert(0, {
-          'name': (rawContact['name'] ?? '').toString(),
+        final name = (rawContact['name'] ?? '').toString().trim();
+        final category = phoneContactCategory(name);
+        if (category == null) continue;
+        final now = DateTime.now().toIso8601String();
+        final contactRecord = <String, dynamic>{
+          'name': name,
           'phone': phone,
-          'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
           'sourceContactId': (rawContact['contactId'] ?? '').toString(),
           'recordId': 'contact_$normalized',
-          'createdAt': DateTime.now().toIso8601String(),
-          'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
-        });
+          'createdAt': now,
+          'updatedAt': now,
+          'media': <String>[],
+        };
+        if (category == 'مالک') {
+          owners.insert(0, contactRecord);
+        } else {
+          contactRecord['grade'] = 'خاکستری';
+          contactRecord['isDraft'] = true;
+          contactRecord['draftSource'] = 'phone_contact';
+          clients.insert(0, contactRecord);
+        }
         changed = true;
       }
       if (changed) {
@@ -456,6 +355,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool busy = true;
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> clients = [];
+  List<Map<String, dynamic>> owners = [];
+  List<Map<String, dynamic>> dailyLogs = [];
   List<Map<String, dynamic>> tasks = [];
   String fileSearch = '';
   String fileNeighborhood = 'همه محله‌ها';
@@ -473,86 +374,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
   bool showTaskHistory = false;
-  String? lastAlarmError;
+  bool showArchivedFiles = false;
   final TextEditingController fileSearchController = TextEditingController();
-
-  Future<void> requestFullScreenAlarmPermission() async {
-    final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    try {
-      final granted = await android?.requestFullScreenIntentPermission();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(granted == true ? 'مجوز نمایش تمام‌صفحه آلارم فعال شد.' : 'مجوز تمام‌صفحه فعال نشد؛ از دسترسی‌های ویژه برنامه آن را روشن کن.'),
-      ));
-    } catch (error) {
-      debugPrint('Full-screen alarm permission request failed: $error');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن تنظیمات مجوز تمام‌صفحه ممکن نشد.')));
-    }
-  }
-
-  Future<void> scheduleTestAlarm() async {
-    final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    try {
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        await android?.requestNotificationsPermission();
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        await android?.requestExactAlarmsPermission();
-      }
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        throw StateError('مجوز اعلان‌ها فعال نیست.');
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        throw StateError('مجوز «آلارم و یادآور دقیق» فعال نیست.');
-      }
-      await notifications.cancel(testAlarmNotificationId);
-      final when = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 30));
-      await notifications.zonedSchedule(
-        testAlarmNotificationId,
-        'آزمایش آلارم تاج محل',
-        'اگر صدا و صفحه هشدار فعال شد، آلارم پیگیری آماده است.',
-        when,
-        const NotificationDetails(android: AndroidNotificationDetails(
-          alarmChannelId, 'آلارم پیگیری تاج محل',
-          channelDescription: 'هشدارهای دقیق و صوتی پیگیری‌ها',
-          importance: Importance.max,
-          priority: Priority.max,
-          playSound: true,
-          sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-          enableVibration: true,
-          category: AndroidNotificationCategory.alarm,
-          audioAttributesUsage: AudioAttributesUsage.alarm,
-          visibility: NotificationVisibility.public,
-          fullScreenIntent: true,
-          ongoing: true,
-          autoCancel: false,
-          actions: <AndroidNotificationAction>[
-            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
-          ],
-        )),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-        payload: jsonEncode({
-          'subject': 'آزمایش آلارم تاج محل',
-          'description': 'اگر این صفحه باز شده و صدای هشدار را می‌شنوی، عملکرد آلارم فعال است.',
-          'type': 'آزمایش',
-        }),
-      );
-      final pending = await notifications.pendingNotificationRequests();
-      if (!pending.any((item) => item.id == testAlarmNotificationId)) {
-        throw StateError('آلارم آزمایشی در فهرست زمان‌بندی اندروید پیدا نشد.');
-      }
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('آلارم آزمایشی برای ۳۰ ثانیه دیگر تنظیم شد؛ گوشی را قفل کن و منتظر بمان.'),
-        duration: Duration(seconds: 6),
-      ));
-    } catch (error) {
-      debugPrint('Taj Mahal test alarm failed: $error');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('آزمایش آلارم انجام نشد: $error'),
-        duration: const Duration(seconds: 7),
-      ));
-    }
-  }
 
   Future<void> _callPhone(String phone) async {
     final cleaned = phone.replaceAll(RegExp(r'[^0-9+]'), '');
@@ -616,28 +439,52 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final d = jsonDecode(raw) as Map<String, dynamic>;
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        owners = (d['owners'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        dailyLogs = (d['dailyLogs'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
-    // Restore every future, unfinished reminder after app restart or device reboot.
-    var remindersChanged = false;
-    for (final task in tasks) {
-      if (task['completed'] == true) continue;
-      if ((task['date'] ?? '').toString().isEmpty || (task['time'] ?? '').toString().isEmpty) continue;
-      final wasMissingId = !(task['alarmId'] is int) || (task['alarmId'] as int) <= 0;
-      final restored = await scheduleTaskAlarm(task);
-      if (restored && wasMissingId) remindersChanged = true;
-    }
-    if (remindersChanged) await persist();
+    await _archiveExpiredFiles();
     if (mounted) setState(() => busy = false);
     await _startContactWatcher();
   }
 
+  Future<void> _archiveExpiredFiles() async {
+    final now = DateTime.now();
+    var changed = false;
+    for (final file in files) {
+      if (file['archived'] == true) continue;
+      final createdAt = DateTime.tryParse((file['createdAt'] ?? '').toString());
+      if (createdAt == null) continue;
+      if (now.difference(createdAt).inDays >= 60) {
+        file['archived'] = true;
+        file['archivedAt'] = now.toIso8601String();
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    _matchingCacheReady = false;
+    _matchingFileIdsByClient.clear();
+    _matchingClientIdsByFile.clear();
+    _matchingFilesById.clear();
+    _matchingClientsById.clear();
+    await persist();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> restoreArchivedFile(Map<String, dynamic> file) async {
+    file['archived'] = false;
+    file.remove('archivedAt');
+    _refreshMatchingForFile(file);
+    await persist();
+    if (mounted) setState(() {});
+  }
+
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
-    final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks});
+    final encoded = jsonEncode({'files': files, 'clients': clients, 'owners': owners, 'dailyLogs': dailyLogs, 'tasks': tasks});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
     final readBack = p.getString(dataKey);
@@ -659,9 +506,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     // to one consistent point in time while files are streamed to disk.
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
+    final ownerSnapshot = owners.map((item) => Map<String, dynamic>.from(item)).toList();
+    final dailyLogSnapshot = dailyLogs.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
     final mediaPaths = <String>{};
-    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...taskSnapshot]) {
+    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...ownerSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
         final path = rawPath.trim();
         if (path.isNotEmpty) mediaPaths.add(path);
@@ -675,7 +524,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'owners': ownerSnapshot, 'dailyLogs': dailyLogSnapshot, 'tasks': taskSnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -850,10 +699,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       restoredMediaDir = restored['mediaDirPath'] as String;
       final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
       final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
+      final nextOwners = List<Map<String, dynamic>>.from(restored['owners'] as List);
+      final nextDailyLogs = List<Map<String, dynamic>>.from(restored['dailyLogs'] as List);
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
       final encoded = jsonEncode({
         'files': nextFiles,
         'clients': nextClients,
+        'owners': nextOwners,
+        'dailyLogs': nextDailyLogs,
         'tasks': nextTasks,
       });
 
@@ -874,10 +727,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         setState(() {
           files = nextFiles;
           clients = nextClients;
+          owners = nextOwners;
+          dailyLogs = nextDailyLogs;
           tasks = nextTasks;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
+          _matchingClientIdsByFile.clear();
           _matchingFilesById.clear();
+          _matchingClientsById.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
@@ -938,7 +795,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (savedKind != null && savedKind != kind) {
       throw StateError('نوع فرم ذخیره‌شده با بخش مقصد یکسان نیست: $savedKind / $kind');
     }
-    var alarmScheduled = true;
     final list = listFor(kind);
     if (kind == 'فایل') {
       // Commit file records to the dedicated files collection and verify the
@@ -956,6 +812,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         nextFiles[targetIndex] = Map<String, dynamic>.from(result);
       }
       files = nextFiles;
+      _refreshMatchingForFile(result);
       try {
         await persist();
         final prefs = await SharedPreferences.getInstance();
@@ -990,23 +847,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     } else {
       setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
     }
-    String? taskSaveMessage;
-    if (kind == 'پیگیری') {
-      final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
-          (result['time'] ?? '').toString().isNotEmpty;
-      // Always reconcile the notification: completed or unscheduled tasks
-      // must cancel any reminder that was previously attached to this record.
-      alarmScheduled = await scheduleTaskAlarm(result);
-      if (result['completed'] == true) {
-        taskSaveMessage = 'پیگیری ذخیره شد و یادآور قبلی آن لغو شد.';
-      } else if (!hasDateAndTime) {
-        taskSaveMessage = 'پیگیری ذخیره شد؛ یادآوری فقط با تعیین تاریخ و ساعت فعال می‌شود.';
-      } else {
-        taskSaveMessage = alarmScheduled
-            ? 'پیگیری ذخیره شد و آلارم در گوشی ثبت شد.'
-            : 'پیگیری ذخیره شد، اما آلارم ثبت نشد: ${lastAlarmError ?? 'علت مشخص نشد'}';
-      }
-    }
     if (kind == 'مشتری' && old != null) {
       result.remove('isDraft'); result.remove('draftSource'); result.remove('sourceContactId');
       const rank = {'خاکستری': 0, 'زرد': 1, 'قرمز': 2, 'طلایی': 3};
@@ -1024,135 +864,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         });
       }
     }
+    if (kind == 'مشتری') _refreshMatchingForClient(result);
     await persist();
-    if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(taskSaveMessage),
-        duration: const Duration(seconds: 5),
-      ));
-    }
-  }
-
-  Future<bool> scheduleTaskAlarm(Map<String, dynamic> task) async {
-    var alarmId = task['alarmId'] is int ? task['alarmId'] as int : 0;
-    lastAlarmError = null;
-    try {
-      // Keep a stable notification ID so editing replaces the old reminder.
-      if (alarmId <= 0) {
-        final identity = (task['createdAt'] ?? task['subject'] ?? DateTime.now().microsecondsSinceEpoch).toString();
-        var hash = 2166136261;
-        for (final unit in identity.codeUnits) {
-          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
-        }
-        alarmId = hash == 0 ? 1 : hash;
-        task['alarmId'] = alarmId;
-      }
-      if (task['completed'] == true) { await notifications.cancel(alarmId); return false; }
-      final rawDate = (task['date'] ?? '').toString().trim();
-      final rawTime = (task['time'] ?? '').toString().trim();
-      if (rawDate.isEmpty || rawTime.isEmpty) { await notifications.cancel(alarmId); return false; }
-      final dateParts = rawDate.split('-');
-      final timeParts = rawTime.split(':');
-      if (dateParts.length != 3 || timeParts.length != 2) {
-        throw FormatException('برای ثبت آلارم، تاریخ و ساعت کامل لازم است.');
-      }
-      final date = dateParts.map((part) => int.parse(part)).toList();
-      final time = timeParts.map((part) => int.parse(part)).toList();
-      if (date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > 31 ||
-          time[0] < 0 || time[0] > 23 || time[1] < 0 || time[1] > 59) {
-        throw FormatException('تاریخ یا ساعت پیگیری معتبر نیست.');
-      }
-      // New reminders use Jalali dates; old Gregorian records remain supported.
-      int gregorianYear = date[0];
-      int gregorianMonth = date[1];
-      int gregorianDay = date[2];
-      if (date[0] >= 1300 && date[0] < 1700) {
-        final converted = Jalali(date[0], date[1], date[2]).toGregorian();
-        gregorianYear = converted.year;
-        gregorianMonth = converted.month;
-        gregorianDay = converted.day;
-      } else if (date[0] < 1900) {
-        throw FormatException('سال تاریخ پیگیری معتبر نیست.');
-      }
-      // Interpret the selected clock time in Tehran, independently of device timezone.
-      final when = tz.TZDateTime(tz.local, gregorianYear, gregorianMonth, gregorianDay, time[0], time[1]);
-      final now = tz.TZDateTime.now(tz.local);
-      if (!when.isAfter(now) || when.isAfter(now.add(const Duration(days: 366)))) {
-        throw StateError('زمان آلارم باید در آینده و حداکثر تا یک سال بعد باشد.');
-      }
-
-      final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        await android?.requestNotificationsPermission();
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        await android?.requestExactAlarmsPermission();
-      }
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        throw StateError('مجوز اعلان‌ها فعال نیست؛ اعلان‌های تاج محل پونک را در تنظیمات گوشی روشن کن.');
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        throw StateError('مجوز آلارم دقیق فعال نیست؛ اجازه آلارم و یادآور را برای برنامه روشن کن.');
-      }
-
-      // Reusing the stable ID replaces the previous reminder after validation.
-      // Invalid edits must not silently cancel a working alarm.
-      await notifications.zonedSchedule(
-        alarmId,
-        (task['subject'] ?? 'یادآوری پیگیری').toString(),
-        (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-        when,
-        const NotificationDetails(android: AndroidNotificationDetails(
-          alarmChannelId, 'یادآورهای تاج محل',
-          channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
-          importance: Importance.max,
-          priority: Priority.max,
-          playSound: true,
-          sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-          enableVibration: true,
-          category: AndroidNotificationCategory.alarm,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        visibility: NotificationVisibility.public,
-          fullScreenIntent: true,
-          ongoing: true,
-          autoCancel: false,
-          actions: <AndroidNotificationAction>[
-            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
-          ],
-        )),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-        payload: jsonEncode({
-          'subject': (task['subject'] ?? 'یادآوری پیگیری').toString(),
-          'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-          'phone': (task['phone'] ?? '').toString(),
-          'person': (task['personName'] ?? task['person'] ?? '').toString(),
-          'personType': (task['person'] ?? '').toString(),
-          'type': (task['type'] ?? '').toString(),
-        }),
-      );
-      final pending = await notifications.pendingNotificationRequests();
-      if (!pending.any((item) => item.id == alarmId)) {
-        throw StateError('اندروید آلارم را در فهرست یادآورها ثبت نکرد.');
-      }
-      return true;
-    } catch (error) {
-      lastAlarmError = error.toString();
-      debugPrint('Taj Mahal alarm scheduling failed: $error');
-      return false;
-    }
   }
 
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
     final tomorrow = Jalali.fromDateTime(tz.TZDateTime.now(tz.local)).addDays(1);
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
     task['completed'] = false;
-    final alarmScheduled = await scheduleTaskAlarm(task);
     await persist();
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(alarmScheduled ? 'پیگیری به فردا منتقل و آلارم آن ثبت شد.' : 'پیگیری به فردا منتقل شد؛ خطای آلارم: ${lastAlarmError ?? 'علت مشخص نشد'}'),
+        content: const Text('پیگیری به فهرست فردا منتقل شد.'),
       ));
     }
   }
@@ -1161,11 +885,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
-    if (kind == 'پیگیری') {
-      final alarmId = removed['alarmId'];
-      if (alarmId is int && alarmId > 0) {
-        try { await notifications.cancel(alarmId); }
-        catch (error) { debugPrint('Taj Mahal alarm cancellation failed: $error'); }
+    if (_matchingCacheReady && kind == 'فایل') {
+      final key = _matchKey(removed);
+      _matchingFilesById.remove(key);
+      _matchingClientIdsByFile.remove(key);
+      for (final ids in _matchingFileIdsByClient.values) {
+        ids.remove(key);
+      }
+    } else if (_matchingCacheReady && kind == 'مشتری') {
+      final key = _matchKey(removed);
+      _matchingClientsById.remove(key);
+      _matchingFileIdsByClient.remove(key);
+      for (final ids in _matchingClientIdsByFile.values) {
+        ids.remove(key);
       }
     }
     setState(() => list.removeAt(index));
@@ -1176,8 +908,77 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
+  String _matchKey(Map<String, dynamic> record) {
+    final id = (record['recordId'] ?? '').toString().trim();
+    return id.isNotEmpty ? id : 'legacy_${identityHashCode(record)}';
+  }
+
+  void _ensureMatchingCache() {
+    if (_matchingCacheReady) return;
+    _matchingFileIdsByClient.clear();
+    _matchingClientIdsByFile.clear();
+    _matchingFilesById.clear();
+    _matchingClientsById.clear();
+    for (final file in files.where((item) => item['archived'] != true)) {
+      _matchingFilesById[_matchKey(file)] = file;
+    }
+    for (final client in clients.where((item) => item['isDraft'] != true)) {
+      final clientKey = _matchKey(client);
+      _matchingClientsById[clientKey] = client;
+      final matchedFileIds = <String>[];
+      for (final entry in _matchingFilesById.entries) {
+        if (_matchesClientBudget(client, entry.value)) {
+          matchedFileIds.add(entry.key);
+          _matchingClientIdsByFile.putIfAbsent(entry.key, () => <String>[]).add(clientKey);
+        }
+      }
+      _matchingFileIdsByClient[clientKey] = matchedFileIds;
+    }
+    _matchingCacheReady = true;
+  }
+
+  void _refreshMatchingForClient(Map<String, dynamic> client) {
+    if (!_matchingCacheReady) return;
+    final clientKey = _matchKey(client);
+    for (final ids in _matchingClientIdsByFile.values) {
+      ids.remove(clientKey);
+    }
+    _matchingFileIdsByClient.remove(clientKey);
+    _matchingClientsById.remove(clientKey);
+    if (client['isDraft'] == true) return;
+    _matchingClientsById[clientKey] = client;
+    final matchedFileIds = <String>[];
+    for (final entry in _matchingFilesById.entries) {
+      if (_matchesClientBudget(client, entry.value)) {
+        matchedFileIds.add(entry.key);
+        _matchingClientIdsByFile.putIfAbsent(entry.key, () => <String>[]).add(clientKey);
+      }
+    }
+    _matchingFileIdsByClient[clientKey] = matchedFileIds;
+  }
+
+  void _refreshMatchingForFile(Map<String, dynamic> file) {
+    if (!_matchingCacheReady) return;
+    final fileKey = _matchKey(file);
+    for (final ids in _matchingFileIdsByClient.values) {
+      ids.remove(fileKey);
+    }
+    _matchingClientIdsByFile.remove(fileKey);
+    _matchingFilesById.remove(fileKey);
+    if (file['archived'] == true) return;
+    _matchingFilesById[fileKey] = file;
+    for (final entry in _matchingClientsById.entries) {
+      if (_matchesClientBudget(entry.value, file)) {
+        _matchingFileIdsByClient.putIfAbsent(entry.key, () => <String>[]).add(fileKey);
+        _matchingClientIdsByFile.putIfAbsent(fileKey, () => <String>[]).add(entry.key);
+      }
+    }
+  }
+
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
+    _ensureMatchingCache();
+    final ids = _matchingFileIdsByClient[_matchKey(client)] ?? const <String>[];
+    final matches = ids.map((id) => _matchingFilesById[id]).whereType<Map<String, dynamic>>().toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
       if (difference != 0) return difference;
@@ -1186,33 +987,48 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return matches;
   }
 
+  List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
+    _ensureMatchingCache();
+    final ids = _matchingClientIdsByFile[_matchKey(file)] ?? const <String>[];
+    final matches = ids.map((id) => _matchingClientsById[id]).whereType<Map<String, dynamic>>().toList();
+    matches.sort((a, b) =>
+      clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file))
+    );
+    return matches;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تطبیق بودجه', 'تنظیمات'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.note_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
         dashboard(),
         records('فایل', files),
         records('مشتری', clients),
         ownersPage(),
         records('پیگیری', tasks),
-        matchingPage(),
         settingsPage(),
       ]),
-      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 3 || tab == 5 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
       ),
-      bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: const [
-        NavigationDestination(icon: Icon(Icons.home_outlined), label: 'خانه'),
-        NavigationDestination(icon: Icon(Icons.apartment), label: 'فایل‌ها'),
-        NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
-        NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
-        NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
-        NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق'),
-        NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
+      bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (v) => setState(() => tab = v), destinations: [
+        const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'خانه'),
+        const NavigationDestination(icon: Icon(Icons.apartment), label: 'فایل‌ها'),
+        const NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
+        const NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
+        NavigationDestination(
+          icon: Badge(
+            isLabelVisible: _dueFollowUpCount() > 0,
+            label: Text(_dueFollowUpCount().toString()),
+            child: const Icon(Icons.event_note),
+          ),
+          label: 'پیگیری‌ها',
+        ),
+        const NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
       ]),
     );
   }
@@ -1297,8 +1113,31 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _completedToday(Map<String, dynamic> task) {
     final completedAt = DateTime.tryParse((task['completedAt'] ?? '').toString());
     if (completedAt != null) return _tehranDayKey(completedAt) == _tehranDayKey(DateTime.now());
-    // Compatibility for older records created before completion timestamps existed.
     return task['completed'] == true && _normalizedTaskDateKey(task['date']) == _jalaliTodayKey();
+  }
+
+  int _dueFollowUpCount() {
+    final today = _jalaliTodayKey();
+    final now = tz.TZDateTime.now(tz.local);
+    final currentMinutes = now.hour * 60 + now.minute;
+    return tasks.where((task) {
+      if (task['completed'] == true) return false;
+      final date = _normalizedTaskDateKey(task['date']);
+      if (date.isEmpty || date.compareTo(today) > 0) return false;
+      if (date.compareTo(today) < 0) return true;
+      var rawTime = (task['time'] ?? '').toString().trim();
+      const fa = '۰۱۲۳۴۵۶۷۸۹';
+      const ar = '٠١٢٣٤٥٦٧٨٩';
+      for (var i = 0; i < 10; i++) {
+        rawTime = rawTime.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+      }
+      final parts = rawTime.split(':');
+      if (parts.length != 2) return true;
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1]);
+      if (hour == null || minute == null || hour < 0 || hour > 23 || minute < 0 || minute > 59) return true;
+      return hour * 60 + minute <= currentMinutes;
+    }).length;
   }
 
   double _areaValue(dynamic value) =>
@@ -1353,6 +1192,110 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       ),
     ));
     minArea.dispose(); maxArea.dispose(); minPrice.dispose(); maxPrice.dispose(); floor.dispose(); year.dispose();
+  }
+
+  Future<void> showDailyLogs() async {
+    final todayKey = _jalaliTodayKey();
+    final todayFiles = files.where(_createdToday).length;
+    final todayClients = clients.where(_createdToday).length;
+    final todayTasks = tasks.where((task) => _normalizedTaskDateKey(task['date']) == todayKey).length;
+    final completedToday = tasks.where(_completedToday).length;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .78,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                const Expanded(child: Text('دفتر گزارش روزانه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    _editDailyLog();
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('یادداشت جدید'),
+                ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text('امروز: $todayFiles فایل ثبت‌شده | $todayClients مشتری | $todayTasks پیگیری | $completedToday انجام‌شده',
+                  style: TextStyle(fontSize: 12, color: Theme.of(sheetContext).colorScheme.onSurfaceVariant)),
+              ),
+            ),
+            Expanded(
+              child: dailyLogs.isEmpty
+                ? const Center(child: Text('هنوز گزارشی ثبت نشده است.'))
+                : ListView.builder(
+                    itemCount: dailyLogs.length,
+                    itemBuilder: (_, index) {
+                      final log = dailyLogs[index];
+                      return ListTile(
+                        title: Text((log['date'] ?? '').toString()),
+                        subtitle: Text((log['text'] ?? '').toString(), maxLines: 4, overflow: TextOverflow.ellipsis),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _editDailyLog(existing: log);
+                        },
+                        trailing: IconButton(
+                          tooltip: 'حذف گزارش',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            setState(() => dailyLogs.remove(log));
+                            await persist();
+                            if (sheetContext.mounted) Navigator.pop(sheetContext);
+                            if (mounted) showDailyLogs();
+                          },
+                        ),
+                      );
+                    },
+                  ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editDailyLog({Map<String, dynamic>? existing}) async {
+    final controller = TextEditingController(text: (existing?['text'] ?? '').toString());
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(existing == null ? 'یادداشت روزانه جدید' : 'ویرایش گزارش روزانه'),
+        content: TextField(
+          controller: controller,
+          minLines: 4,
+          maxLines: 9,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'گزارش تماس‌ها، مذاکرات، نتیجه کارها و برنامه فردا...'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ذخیره')),
+        ],
+      ),
+    );
+    if (saved == true && controller.text.trim().isNotEmpty) {
+      final now = DateTime.now();
+      final entry = existing ?? <String, dynamic>{
+        'recordId': 'daily_${now.microsecondsSinceEpoch}',
+        'createdAt': now.toIso8601String(),
+      };
+      entry['text'] = controller.text.trim();
+      entry['date'] = existing == null ? _jalaliTodayKey() : (existing['date'] ?? _jalaliTodayKey());
+      entry['updatedAt'] = now.toIso8601String();
+      if (existing == null) dailyLogs.insert(0, entry);
+      await persist();
+      if (mounted) setState(() {});
+    }
+    controller.dispose();
   }
 
   void _showDailyReportDetails(String title, String kind, List<Map<String, dynamic>> records) {
@@ -1449,7 +1392,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       Row(children: [
         Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
         Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
-        Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
+        Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.event_note)),
       ]),
       const SizedBox(height: 14),
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1470,12 +1413,23 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         ]),
       ]))),
       const SizedBox(height: 18),
-      Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت کل بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
+
     ]);
   }
 
   Widget ownersPage() {
     final grouped = <String, Map<String, dynamic>>{};
+    for (final savedOwner in owners) {
+      final name = (savedOwner['name'] ?? '').toString().trim();
+      final phone = (savedOwner['phone'] ?? '').toString().trim();
+      if (name.isEmpty && phone.isEmpty) continue;
+      final key = phone.isNotEmpty ? phone : name;
+      grouped.putIfAbsent(key, () => {
+        'name': name.isEmpty ? 'مالک بدون نام' : name,
+        'phone': phone,
+        'files': <Map<String, dynamic>>[],
+      });
+    }
     for (final file in files) {
       final name = (file['owner'] ?? '').toString().trim();
       final phone = (file['ownerPhone'] ?? '').toString().trim();
@@ -1521,7 +1475,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               }),
             ),
             ]),
-            onTap: () => showMatches('فایل‌های مالک ${owner['name']}', ownerFiles, true),
           ),
         );
       },
@@ -1550,21 +1503,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         onChanged: (_) => toggleTheme(),
       ),
     )),
-    const SizedBox(height: 10),
-    Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Row(children: [Icon(Icons.alarm, color: brand), SizedBox(width: 8), Text('تنظیمات ضروری آلارم گوشی', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))]),
-      const SizedBox(height: 10),
-      const Text('برای اینکه یادآورها روی گوشی Realme به‌موقع اجرا شوند:'),
-      const SizedBox(height: 8),
-      const Text('۱. اعلان‌های تاج محل پونک را مجاز کن.'),
-      const Text('۲. اجازه «آلارم و یادآور دقیق» و نمایش تمام‌صفحه را فعال کن.'),
-      const Text('۳. در بخش باتری، محدودیت مصرف برنامه را بردار و اجرای خودکار را مجاز کن.'),
-      const Text('۴. صدای هشدار گوشی را بالا نگه دار؛ صدای آلارم از تنظیم صدای هشدار گوشی پیروی می‌کند.'),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(onPressed: requestFullScreenAlarmPermission, icon: const Icon(Icons.lock_open), label: const Text('فعال‌سازی نمایش تمام‌صفحه آلارم')),
-      const SizedBox(height: 8),
-      FilledButton.icon(onPressed: scheduleTestAlarm, icon: const Icon(Icons.notifications_active), label: const Text('آزمایش صدای آلارم (۳۰ ثانیه‌ای)')),
-    ]))),
     const SizedBox(height: 10),
     Card(child: ListTile(
       leading: const Icon(Icons.business, color: brand),
@@ -1604,6 +1542,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (list.isEmpty && kind != 'فایل' && kind != 'پیگیری') return Center(child: Text('هنوز موردی ثبت نشده است.'));
     var ordered = List<Map<String, dynamic>>.from(list);
     if (kind == 'فایل') {
+      ordered = ordered.where((r) => (r['archived'] == true) == showArchivedFiles).toList();
       final q = fileSearch.trim().toLowerCase();
       ordered = ordered.where((r) {
         final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
@@ -1660,27 +1599,48 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + headerCount + (headerCount == 1 && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
       if (hasFileHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: Row(children: [
-          Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
-          const SizedBox(width: 8),
-          IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+        child: Column(children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(value: false, label: Text('فایل‌های فعال'), icon: Icon(Icons.apartment)),
+              ButtonSegment<bool>(value: true, label: Text('بایگانی'), icon: Icon(Icons.archive_outlined)),
+            ],
+            selected: <bool>{showArchivedFiles},
+            onSelectionChanged: (value) => setState(() => showArchivedFiles = value.first),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+          ]),
         ]),
       );
       if (hasTaskHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
-            ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
-          ],
-          selected: <bool>{showTaskHistory},
-          onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
-        ),
+        child: Column(children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
+              ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
+            ],
+            selected: <bool>{showTaskHistory},
+            onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
+          ),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
+            onPressed: showDailyLogs,
+            icon: const Icon(Icons.menu_book_outlined),
+            label: Text('دفتر گزارش روزانه (${dailyLogs.length})'),
+          )),
+        ]),
       );
       final recordIndex = i - headerCount;
       if (headerCount == 1 && ordered.isEmpty) return Padding(
         padding: const EdgeInsets.all(24),
-        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
+        child: Center(child: Text(hasFileHeader
+          ? (showArchivedFiles ? 'فایل بایگانی‌شده‌ای پیدا نشد.' : 'فایلی با این فیلترها پیدا نشد.')
+          : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
       );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
@@ -1722,12 +1682,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   r.remove('completedAt');
                 }
               });
-              if (v == true) {
-                final alarmId = r['alarmId'];
-                if (alarmId is int && alarmId > 0) await notifications.cancel(alarmId);
-              } else {
-                await scheduleTaskAlarm(r);
-              }
               await persist();
             },
           ),
@@ -1753,7 +1707,26 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               if ((r['pricePerMeter'] ?? '').toString().trim().isNotEmpty)
                 Text('متری ${r['pricePerMeter']} تومان',
                   style: TextStyle(fontSize: 10.5, color: cardTextColor)),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cardTextColor),
+                onPressed: () {
+                  final matches = fileClients(r);
+                  showMatches('مشتری‌های منطبق با این فایل', matches, false);
+                },
+                icon: const Icon(Icons.people_outline, size: 17),
+                label: Text('${fileClients(r).length} مشتری منطبق - نمایش فهرست'),
+              )),
             ],
+            if (kind == 'مشتری')
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: cardTextColor),
+                onPressed: () {
+                  final matches = clientFiles(r);
+                  showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', matches, true);
+                },
+                icon: const Icon(Icons.apartment, size: 17),
+                label: Text('${clientFiles(r).length} فایل منطبق - نمایش فهرست'),
+              )),
 
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
@@ -1767,7 +1740,22 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 label: const Text('پیگیری همین الان'))),
             Row(children: [
               const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'edit') edit(kind, old: r, index: originalIndex);
+                  if (v == 'tomorrow') moveTaskToTomorrow(r);
+                  if (v == 'restore') restoreArchivedFile(r);
+                  if (v == 'delete') remove(kind, originalIndex);
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('ویرایش')),
+                  if (kind == 'فایل' && r['archived'] == true)
+                    const PopupMenuItem(value: 'restore', child: Text('بازگرداندن به فایل‌های فعال')),
+                  if (kind == 'پیگیری' && r['completed'] != true)
+                    const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')),
+                  const PopupMenuItem(value: 'delete', child: Text('حذف')),
+                ],
+              )
             ])
           ]))
         ]))),
@@ -1783,75 +1771,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       buffer.write(raw[i]);
     }
     return buffer.toString();
-  }
-
-  Widget matchingPage() {
-    final grouped = <Map<String, dynamic>>[];
-    for (final client in clients) {
-      final matches = clientFiles(client);
-      if (matches.isNotEmpty) grouped.add({'client': client, 'files': matches});
-    }
-    if (grouped.isEmpty) {
-      return const Center(child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('برای مشتری‌ها در محدوده ۳ میلیارد پایین‌تر یا بالاتر از بودجه، فایلی پیدا نشد.'),
-      ));
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-      itemCount: grouped.length,
-      itemBuilder: (context, index) {
-        final client = grouped[index]['client'] as Map<String, dynamic>;
-        final matches = grouped[index]['files'] as List<Map<String, dynamic>>;
-        final clientName = (client['name'] ?? 'مشتری').toString();
-        final clientPhone = (client['phone'] ?? '').toString();
-        final budget = money(client['budget']);
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: client['grade'] == 'طلایی'
-                        ? const Color(0xFFFFE6A3)
-                        : client['grade'] == 'قرمز'
-                            ? const Color(0xFFF6D2D2)
-                            : client['grade'] == 'زرد'
-                                ? const Color(0xFFFFF2BD)
-                                : const Color(0xFFE5E8EB),
-                    child: const Icon(Icons.person, size: 19, color: Color(0xFF202820)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(clientName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                  Text((client['grade'] ?? 'خاکستری').toString(), style: const TextStyle(fontSize: 11)),
-                ]),
-                const SizedBox(height: 7),
-                Text('بودجه مشتری: ${client['budget'] ?? '-'}'),
-                Text('شماره تماس: ${clientPhone.isEmpty ? '-' : clientPhone}'),
-                const SizedBox(height: 10),
-                Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
-                  onPressed: () => showMatches('فایل‌های منطبق با $clientName', matches, true),
-                  icon: const Icon(Icons.list_alt),
-                  label: Text('${matches.length} فایل منطبق - نمایش فهرست'),
-                )),
-                if (clientPhone.isNotEmpty)
-                  Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(
-                    onPressed: () => _callPhone(clientPhone),
-                    icon: const Icon(Icons.call, size: 17),
-                    label: const Text('تماس با مشتری'),
-                  )),
-                Text('معیار تطبیق فقط اختلاف قیمت کل فایل با بودجه مشتری است؛ محله، متراژ و امکانات فیلتر نیستند.',
-                  style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ],
-            ),
-          ),
-        );
-      },
-    );
   }
 
   Future<void> createImmediateFollowUp(Map<String, dynamic> customer) async {
@@ -2747,7 +2666,6 @@ class _RecordFormState extends State<RecordForm> {
       if (widget.old?['completedAt'] != null && data['completed'] == true) {
         data['completedAt'] = widget.old?['completedAt'];
       }
-      if (widget.old?['alarmId'] is int) data['alarmId'] = widget.old?['alarmId'];
     }
     final p = await SharedPreferences.getInstance();
     await p.remove(draftKey);
