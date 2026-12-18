@@ -775,12 +775,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     await persist();
-    if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(taskSaveMessage),
-        duration: const Duration(seconds: 5),
-      ));
-    }
   }
 
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
