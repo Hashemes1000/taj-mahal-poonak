@@ -1463,7 +1463,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               }),
             ),
             ]),
-            onTap: () => showMatches('فایل‌های مالک ${owner['name']}', ownerFiles, true),
           ),
         );
       },
