@@ -79,7 +79,7 @@ String? extractSpokenFullName(String input) {
   if (match != null) return match.group(1)?.trim();
 
   // Fallback for dictation such as «مشتری جدید علی رضایی، خرید ۳۷ میلیارد».
-  final prefix = RegExp(r'(?:مشتری\s*جدید|ثبت\s*مشتری|نام\s*مشتری)\\s*').firstMatch(text);
+  final prefix = RegExp(r'(?:مشتری\s*جدید|ثبت\s*مشتری|نام\s*مشتری)\s*').firstMatch(text);
   if (prefix != null) {
     final tail = text.substring(prefix.end);
     final stop = RegExp(r'(?:بودجه|خرید|فروش|تلفن|شماره|محدوده|محله|میلیارد|میلیون|تومان|\d)').firstMatch(tail);
