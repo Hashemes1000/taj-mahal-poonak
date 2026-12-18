@@ -1250,7 +1250,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       matchesClientBudgetRecords(client, file);
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    final matches = files.where((file) => _matchesClientBudget(client, file)).toList();
+    final matches = files.where((file) => file['archived'] != true && _matchesClientBudget(client, file)).toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
       if (difference != 0) return difference;
@@ -1259,9 +1259,37 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return matches;
   }
 
+  List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
+    final matches = clients.where((client) => client['isDraft'] != true && _matchesClientBudget(client, file)).toList();
+    matches.sort((a, b) => clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file)));
+    return matches;
+  }
+
+  Widget inlineMatchSummary(String kind, Map<String, dynamic> record) {
+    if (kind == 'مشتری' && record['isDraft'] != true) {
+      final matches = clientFiles(record);
+      if (matches.isEmpty) return const SizedBox.shrink();
+      return Align(alignment: Alignment.centerRight, child: TextButton.icon(
+        onPressed: () => showMatches('فایل‌های منطبق با ${record['name'] ?? 'مشتری'}', matches, true),
+        icon: const Icon(Icons.apartment, size: 17),
+        label: Text('${matches.length} فایل منطبق با بودجه'),
+      ));
+    }
+    if (kind == 'فایل' && record['archived'] != true) {
+      final matches = fileClients(record);
+      if (matches.isEmpty) return const SizedBox.shrink();
+      return Align(alignment: Alignment.centerRight, child: TextButton.icon(
+        onPressed: () => showMatches('مشتری‌های منطبق با این فایل', matches, false),
+        icon: const Icon(Icons.people_outline, size: 17),
+        label: Text('${matches.length} مشتری منطبق با قیمت'),
+      ));
+    }
+    return const SizedBox.shrink();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تطبیق بودجه', 'تنظیمات'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
@@ -1270,10 +1298,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         records('مشتری', clients),
         ownersPage(),
         records('پیگیری', tasks),
-        matchingPage(),
         settingsPage(),
       ]),
-      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 3 || tab == 5 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
@@ -1284,7 +1311,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
         NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
-        NavigationDestination(icon: Icon(Icons.compare_arrows), label: 'تطبیق'),
         NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
       ]),
     );
@@ -1542,8 +1568,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           _reportMetric('مذاکره انجام‌شده', completedNegotiations.length, () => _showDailyReportDetails('مذاکره‌های انجام‌شده امروز', 'پیگیری', completedNegotiations)),
         ]),
       ]))),
-      const SizedBox(height: 18),
-      Card(child: ListTile(leading: const Icon(Icons.compare_arrows, color: brand), title: const Text('ورود به تطبیق بودجه مشتری و فایل'), subtitle: const Text('بخش مستقل؛ فقط بودجه و قیمت کل بررسی می‌شوند.'), trailing: const Icon(Icons.chevron_left), onTap: () => setState(() => tab = 5))),
     ]);
   }
 
@@ -1838,6 +1862,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 onPressed: () => createImmediateFollowUp(r),
                 icon: const Icon(Icons.flash_on, size: 17),
                 label: const Text('پیگیری همین الان'))),
+            inlineMatchSummary(kind, r),
             Row(children: [
               const Spacer(),
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
@@ -1981,7 +2006,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             IconButton(tooltip: 'تماس با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(m['ownerPhone'].toString())),
           const Icon(Icons.chevron_left),
         ]),
-        onTap: showFile ? () { Navigator.pop(context); final idx = files.indexOf(m); if (idx >= 0) openRecordPreview('فایل', m, idx); } : null,
+        onTap: () {
+          Navigator.pop(context);
+          if (showFile) {
+            final idx = files.indexOf(m);
+            if (idx >= 0) openRecordPreview('فایل', m, idx);
+          } else {
+            final idx = clients.indexOf(m);
+            if (idx >= 0) openRecordPreview('مشتری', m, idx);
+          }
+        },
       )).toList())),
     ]))));
   }
