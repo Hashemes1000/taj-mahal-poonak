@@ -115,7 +115,7 @@ String customerNameFromContactTitle(String title) {
     RegExp(r'(?:بودجه|تا\s*سقف|قدرت\s*خرید)?\s*(?:[0-9۰-۹٠-٩]+|'+numberWords+r'(?:\s*و\s*(?:[0-9۰-۹٠-٩]+|'+numberWords+r'))?)\s*(?:میلیارد|میلیون|هزار)(?:\s*تومان)?'),
     ' ',
   );
-  value = value.replaceAll(RegExp(r'\b(?:خرید|مشتری|مشتری\s*جدید|خریدار|بودجه|تومان)\b'), ' ');
+  value = value.replaceAll(RegExp(r'(?:^|\s)(?:خرید|مشتری|مشتری\s*جدید|خریدار|بودجه|تومان)(?=\s|$)'), ' ');
   value = value.replaceAll(RegExp(r'^[\s\-–—_]+|[\s\-–—_]+
 
 String? customerGradeFromVoice(String input) {
