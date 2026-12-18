@@ -1,4 +1,4 @@
-name: Build Taj Mahal Poonak APK
+name: Build Taj Mahal Poonak Original APK
 
 on:
   push:
@@ -29,6 +29,23 @@ jobs:
           rm -rf android
           flutter create --platforms=android --org com.tajmahal.poonak --project-name taj_mahal_poonak .
           rm -f test/widget_test.dart
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle.kts')
+          if p.exists():
+              s = p.read_text()
+              s = re.sub(r'namespace\\s*=\\s*"[^"]+"', 'namespace = "com.tajmahal.poonak.original"', s, count=1)
+              s = re.sub(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.tajmahal.poonak.original"', s, count=1)
+          else:
+              p = Path('android/app/build.gradle')
+              s = p.read_text()
+              s = re.sub(r'namespace\\s+["\\\'][^"\\\']+["\\\']', 'namespace "com.tajmahal.poonak.original"', s, count=1)
+              s = re.sub(r'applicationId\\s+["\\\'][^"\\\']+["\\\']', 'applicationId "com.tajmahal.poonak.original"', s, count=1)
+          if 'com.tajmahal.poonak.original' not in s or 'applicationId' not in s or 'namespace' not in s:
+              raise SystemExit('Could not set the separate original app ID')
+          p.write_text(s)
+          PY
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
@@ -143,7 +160,7 @@ jobs:
               <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
               <application
-                  android:label="تاج محل پونک"
+                  android:label="تاج محل پونک اورجینال"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher">
                   <activity
@@ -181,10 +198,10 @@ jobs:
 
       - name: Install contact watcher native service
         run: |
-          PKG="com/tajmahal/poonak/taj_mahal_poonak"
+          PKG="com/tajmahal/poonak/original"
           mkdir -p "android/app/src/main/kotlin/$PKG"
           cat > "android/app/src/main/kotlin/$PKG/ContactWatcherService.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.taj_mahal_poonak
+          package com.tajmahal.poonak.original
           import android.app.*
           import android.content.*
           import android.database.ContentObserver
@@ -206,7 +223,7 @@ jobs:
               val channel = "taj_contact_watch"
               if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, "پایش مخاطبین تاج محل", NotificationManager.IMPORTANCE_LOW))
               val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
-              startForeground(8271, notification.setContentTitle("تاج محل پونک").setContentText("ذخیره مخاطب‌های جدید برای پیش‌نویس مشتری").setSmallIcon(android.R.drawable.sym_action_call).build())
+              startForeground(8271, notification.setContentTitle("تاج محل پونک اورجینال").setContentText("ذخیره مخاطب‌های جدید برای پیش‌نویس مشتری").setSmallIcon(android.R.drawable.sym_action_call).build())
               // Query the contacts provider on a worker thread, never the UI thread.
               workerThread = HandlerThread("TajContactWatcher").apply { start() }
               workerHandler = Handler(workerThread.looper)
@@ -440,6 +457,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: taj-mahal-poonak-apk
+          name: taj-mahal-poonak-original-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
