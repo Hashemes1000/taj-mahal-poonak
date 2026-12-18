@@ -1010,15 +1010,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
+    final dueTasks = _dueFollowUpTasks();
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.note_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
-      body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
-        dashboard(),
-        records('فایل', files),
-        records('مشتری', clients),
-        ownersPage(),
-        records('پیگیری', tasks),
-        settingsPage(),
+      body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        if (dueTasks.isNotEmpty) _dueFollowUpBanner(dueTasks),
+        Expanded(child: IndexedStack(index: tab, children: [
+          dashboard(),
+          records('فایل', files),
+          records('مشتری', clients),
+          ownersPage(),
+          records('پیگیری', tasks),
+          settingsPage(),
+        ])),
       ]),
       floatingActionButton: tab == 0 || tab == 3 || tab == 5 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
@@ -1032,8 +1036,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         const NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
         NavigationDestination(
           icon: Badge(
-            isLabelVisible: _dueFollowUpCount() > 0,
-            label: Text(_dueFollowUpCount().toString()),
+            isLabelVisible: dueTasks.isNotEmpty,
+            label: Text(dueTasks.length.toString()),
             child: const Icon(Icons.event_note),
           ),
           label: 'پیگیری‌ها',
@@ -1126,12 +1130,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return task['completed'] == true && _normalizedTaskDateKey(task['date']) == _jalaliTodayKey();
   }
 
-  int _dueFollowUpCount() {
+  List<Map<String, dynamic>> _dueFollowUpTasks() {
     final today = _jalaliTodayKey();
     final now = tz.TZDateTime.now(tz.local);
     final currentMinutes = now.hour * 60 + now.minute;
     return tasks.where((task) {
-      if (task['completed'] == true) return false;
+      if (task['completed'] == true || task['acknowledged'] == true) return false;
       final date = _normalizedTaskDateKey(task['date']);
       if (date.isEmpty || date.compareTo(today) > 0) return false;
       if (date.compareTo(today) < 0) return true;
@@ -1147,7 +1151,70 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final minute = int.tryParse(parts[1]);
       if (hour == null || minute == null || hour < 0 || hour > 23 || minute < 0 || minute > 59) return true;
       return hour * 60 + minute <= currentMinutes;
-    }).length;
+    }).toList();
+  }
+
+  Future<void> _completeDueTask(Map<String, dynamic> task) async {
+    task['completed'] = true;
+    task['completedAt'] = DateTime.now().toIso8601String();
+    await persist();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _acknowledgeDueTask(Map<String, dynamic> task) async {
+    task['acknowledged'] = true;
+    task['acknowledgedAt'] = DateTime.now().toIso8601String();
+    await persist();
+    if (mounted) setState(() {});
+  }
+
+  Widget _dueFollowUpBanner(List<Map<String, dynamic>> dueTasks) {
+    return Material(
+      color: const Color(0xFFFFF1C9),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.notifications_active, color: Color(0xFF8A5A00)),
+              const SizedBox(width: 8),
+              Expanded(child: Text('پیگیری‌های سررسیدشده: ${dueTasks.length}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF704900)))),
+              TextButton(onPressed: () => setState(() => tab = 4), child: const Text('همه پیگیری‌ها')),
+            ]),
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: dueTasks.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final task = dueTasks[index];
+                  final person = '${task['person'] ?? ''} ${task['personName'] ?? ''}'.trim();
+                  final title = (task['subject'] ?? task['type'] ?? 'پیگیری').toString();
+                  final dateTime = '${task['date'] ?? '-'} | ${task['time'] ?? '-'}';
+                  return Container(
+                    width: 270,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE0C77D))),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF40321A))),
+                      Text('$person  •  $dateTime', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF594A31))),
+                      const Spacer(),
+                      Row(children: [
+                        Expanded(child: Text('اولویت: ${(task['priority'] ?? 'عادی').toString()}', style: const TextStyle(fontSize: 11, color: Color(0xFF594A31)))),
+                        IconButton(tooltip: 'انجام شد', visualDensity: VisualDensity.compact, onPressed: () => _completeDueTask(task), icon: const Icon(Icons.check_circle, color: Color(0xFF287A50), size: 20)),
+                        IconButton(tooltip: 'تأیید و بستن اعلان', visualDensity: VisualDensity.compact, onPressed: () => _acknowledgeDueTask(task), icon: const Icon(Icons.visibility_off, color: Color(0xFF8A5A00), size: 20)),
+                      ]),
+                    ]),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   double _areaValue(dynamic value) =>
