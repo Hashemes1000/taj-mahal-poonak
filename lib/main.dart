@@ -385,6 +385,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'updatedAt': now,
         'media': <String>[],
       };
+      _logDailyActivity('مخاطب جدید از گوشی وارد شد', '$name | تماس: $phone | دسته: $category', category: 'مخاطبین');
       if (category == 'مالک') {
         owners.insert(0, contactRecord);
       } else {
@@ -513,6 +514,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (now.difference(createdAt).inDays >= 60) {
         file['archived'] = true;
         file['archivedAt'] = now.toIso8601String();
+        _logDailyActivity('فایل به‌صورت خودکار بایگانی شد', '${file['area'] ?? '-'} متر | ${file['address'] ?? ''}', category: 'بایگانی');
         changed = true;
       }
     }
@@ -529,6 +531,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> restoreArchivedFile(Map<String, dynamic> file) async {
     file['archived'] = false;
     file.remove('archivedAt');
+    _logDailyActivity('فایل از بایگانی بازگردانده شد', '${file['area'] ?? '-'} متر | ${file['address'] ?? ''}', category: 'بایگانی');
     _refreshMatchingForFile(file);
     await persist();
     if (mounted) setState(() {});
@@ -1386,7 +1389,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                     itemBuilder: (_, index) {
                       final log = dailyLogs[index];
                       return ListTile(
-                        title: Text((log['date'] ?? '').toString()),
+                        title: Text('${log['date'] ?? ''}  |  ${log['category'] ?? 'یادداشت'}'),
                         subtitle: Text((log['text'] ?? '').toString(), maxLines: 4, overflow: TextOverflow.ellipsis),
                         onTap: () {
                           Navigator.pop(sheetContext);
@@ -1561,6 +1564,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           _reportMetric('مذاکره انجام‌شده', completedNegotiations.length, () => _showDailyReportDetails('مذاکره‌های انجام‌شده امروز', 'پیگیری', completedNegotiations)),
         ]),
       ]))),
+      const SizedBox(height: 10),
+      Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: showDailyLogs,
+          icon: const Icon(Icons.menu_book_outlined),
+          label: Text('دفترچه بایگانی فعالیت‌های روزانه (${dailyLogs.length})'),
+        ),
+      ),
       const SizedBox(height: 18),
 
     ]);
