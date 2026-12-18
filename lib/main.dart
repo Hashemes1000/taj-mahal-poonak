@@ -151,24 +151,150 @@ class AlarmLandingPage extends StatefulWidget {
   final int notificationId;
   final Map<String, dynamic> data;
   const AlarmLandingPage({super.key, required this.notificationId, required this.data});
-
   @override
   State<AlarmLandingPage> createState() => _AlarmLandingPageState();
 }
 
 class _AlarmLandingPageState extends State<AlarmLandingPage> {
   bool _allowPop = false;
+  bool _continueDaily = true;
+  bool _saving = false;
+  final TextEditingController _resultController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    // Ring continuously while the alarm screen is active; stop only on user action.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
     });
   }
 
-  Future<void> _stopAndClose() async {
+  @override
+  void dispose() {
+    _resultController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _finish(String outcome) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(dataKey);
+      final stored = raw == null ? <String, dynamic>{} : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final files = (stored['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final clients = (stored['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final tasks = (stored['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final activityLog = (stored['activityLog'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final taskId = (widget.data['recordId'] ?? '').toString();
+      final taskIndex = tasks.indexWhere((task) => (task['recordId'] ?? '').toString() == taskId);
+      Map<String, dynamic>? nextTask;
+      final now = tz.TZDateTime.now(tz.local);
+      final note = _resultController.text.trim();
+      final fullResult = note.isEmpty ? outcome : 'outcome؛ note';
+      if (taskIndex >= 0) {
+        final task = tasks[taskIndex];
+        task['completed'] = true;
+        task['completedAt'] = now.toIso8601String();
+        task['result'] = fullResult;
+        if (_continueDaily && task['autoFollowup'] == true) {
+          final due = now.add(const Duration(hours: 24));
+          final jalali = Jalali.fromDateTime(due);
+          final nextId = DateTime.now().microsecondsSinceEpoch.toString();
+          nextTask = <String, dynamic>{
+            'recordId': nextId,
+            'createdAt': DateTime.now().toIso8601String(),
+            'subject': 'پیگیری روزانه: (task['personName'] ?? 'مشتری').toString()',
+            'type': 'تماس',
+            'person': task['person'] ?? 'مشتری',
+            'personName': task['personName'] ?? '',
+            'phone': task['phone'] ?? '',
+            'date': 'jalali.year-jalali.month-jalali.day',
+            'time': 'due.hour:due.minute',
+            'description': 'پیگیری خودکار بعدی؛ نتیجه تماس قبلی: fullResult',
+            'completed': false,
+            'autoFollowup': true,
+            'followupSequence': ((task['followupSequence'] ?? 0) as num).toInt() + 1,
+            'customerRecordId': task['customerRecordId'] ?? '',
+          };
+          tasks.insert(0, nextTask);
+        }
+        activityLog.insert(0, {
+          'recordId': now.microsecondsSinceEpoch.toString(),
+          'action': 'تأیید اعلان و ثبت نتیجه',
+          'category': 'پیگیری',
+          'description': 'نتیجه پیگیری (task['personName'] ?? task['subject'] ?? '').toString(): fullResult',
+          'person': (task['personName'] ?? '').toString(),
+          'phone': (task['phone'] ?? '').toString(),
+          'createdAt': now.toIso8601String(),
+        });
+      }
+      final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog});
+      final written = await prefs.setString(dataKey, encoded);
+      if (!written || prefs.getString(dataKey) != encoded) {
+        throw StateError('ذخیره نتیجه پیگیری تأیید نشد.');
+      }
+      await notifications.cancel(widget.notificationId);
+      if (nextTask != null) {
+        final identity = (nextTask['createdAt'] ?? nextTask['recordId']).toString();
+        var hash = 2166136261;
+        for (final unit in identity.codeUnits) {
+          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
+        }
+        final nextAlarmId = hash == 0 ? 1 : hash;
+        nextTask['alarmId'] = nextAlarmId;
+        await prefs.setString(dataKey, jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog}));
+        final dueParts = (nextTask['date'] as String).split('-').map(int.parse).toList();
+        final timeParts = (nextTask['time'] as String).split(':').map(int.parse).toList();
+        final gregorian = Jalali(dueParts[0], dueParts[1], dueParts[2]).toGregorian();
+        final when = tz.TZDateTime(tz.local, gregorian.year, gregorian.month, gregorian.day, timeParts[0], timeParts[1]);
+        await notifications.zonedSchedule(
+          nextAlarmId,
+          'پیگیری روزانه تاج محل',
+          (nextTask['subject'] ?? 'پیگیری مشتری').toString(),
+          when,
+          const NotificationDetails(android: AndroidNotificationDetails(
+            alarmChannelId, 'یادآورهای تاج محل',
+            channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
+            importance: Importance.max, priority: Priority.max, playSound: true,
+            sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
+            enableVibration: true, category: AndroidNotificationCategory.alarm,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+            visibility: NotificationVisibility.public, fullScreenIntent: true,
+            ongoing: true, autoCancel: false,
+            actions: <AndroidNotificationAction>[
+              AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
+            ],
+          )),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+          payload: jsonEncode({
+            'recordId': nextTask['recordId'],
+            'autoFollowup': true,
+            'subject': nextTask['subject'],
+            'description': nextTask['description'],
+            'phone': nextTask['phone'],
+            'person': nextTask['personName'],
+            'personType': nextTask['person'],
+            'type': nextTask['type'],
+          }),
+        );
+      }
+      await FlutterRingtonePlayer().stop();
+      if (mounted) {
+        setState(() => _allowPop = true);
+        Navigator.pop(context);
+      }
+    } catch (error) {
+      debugPrint('Alarm follow-up result save failed: error');
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ثبت نتیجه انجام نشد: error')));
+      }
+    }
+  }
+
+  Future<void> _stopOnly() async {
     await FlutterRingtonePlayer().stop();
     await notifications.cancel(widget.notificationId);
     if (mounted) {
@@ -182,40 +308,52 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
     canPop: _allowPop,
     child: Scaffold(
       backgroundColor: const Color(0xFF263B34),
-      body: SafeArea(child: Center(child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
-          const SizedBox(height: 22),
-          const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-          const SizedBox(height: 18),
-          Text((widget.data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
+      body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.alarm_on, size: 76, color: Color(0xFF81D8D0)),
+        const SizedBox(height: 22),
+        const Text('زمان پیگیری فرا رسیده است', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+        const SizedBox(height: 18),
+        Text((widget.data['subject'] ?? 'یادآوری پیگیری').toString(), style: const TextStyle(color: Colors.white, fontSize: 20), textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
+        if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
           const SizedBox(height: 10),
-          Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
-          if ((widget.data['type'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('نوع پیگیری: ${widget.data['type']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          if ((widget.data['person'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('مربوط به: ${widget.data['person']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          if ((widget.data['personType'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text('مخاطب: ${widget.data['personType']}', style: const TextStyle(color: Colors.white70, fontSize: 14)),
-          ],
-          if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text('شماره تماس: ${widget.data['phone']}', style: const TextStyle(color: Colors.white70, fontSize: 16)),
-          ],
-          const SizedBox(height: 32),
-          SizedBox(width: double.infinity, child: FilledButton.icon(
-            onPressed: _stopAndClose,
-            icon: const Icon(Icons.stop_circle), label: const Text('توقف هشدار'),
-          )),
-
-        ]),
-      ))),
+          Text('شماره تماس: (widget.data['phone'])', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+        ],
+        const SizedBox(height: 18),
+        TextField(
+          controller: _resultController, minLines: 2, maxLines: 3,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            labelText: 'توضیح نتیجه (اختیاری)',
+            labelStyle: TextStyle(color: Colors.white70),
+            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: Colors.white54)),
+            focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Color(0xFF81D8D0))),
+          ),
+        ),
+        if (widget.data['autoFollowup'] == true)
+          CheckboxListTile(
+            value: _continueDaily,
+            onChanged: _saving ? null : (value) => setState(() => _continueDaily = value == true),
+            title: const Text('ادامه پیگیری خودکار هر ۲۴ ساعت', style: TextStyle(color: Colors.white)),
+            activeColor: const Color(0xFF81D8D0),
+            checkColor: Color(0xFF263B34),
+            controlAffinity: ListTileControlAffinity.leading,
+          ),
+        const SizedBox(height: 16),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          onPressed: _saving ? null : () => _finish('تماس انجام شد'),
+          icon: const Icon(Icons.check_circle), label: const Text('تماس انجام شد؛ ثبت نتیجه'),
+        )),
+        const SizedBox(height: 8),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          onPressed: _saving ? null : () => _finish('تماس انجام نشد'),
+          icon: const Icon(Icons.phone_missed), label: const Text('تماس انجام نشد؛ ثبت نتیجه'),
+          style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)),
+        )),
+        const SizedBox(height: 8),
+        TextButton(onPressed: _saving ? null : _stopOnly, child: const Text('فقط توقف هشدار', style: TextStyle(color: Colors.white70))),
+      ])))),
     ),
   );
 }
@@ -1301,6 +1439,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
         uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
         payload: jsonEncode({
+          'recordId': (task['recordId'] ?? '').toString(),
+          'autoFollowup': task['autoFollowup'] == true,
           'subject': (task['subject'] ?? 'یادآوری پیگیری').toString(),
           'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
           'phone': (task['phone'] ?? '').toString(),
