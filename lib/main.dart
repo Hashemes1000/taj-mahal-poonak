@@ -2131,14 +2131,14 @@ class _RecordFormState extends State<RecordForm> {
     final combined = value.trim();
     if (combined.isEmpty) return;
     if (widget.kind == 'مشتری') {
-      for (final key in ['notes', 'request']) {
-        final field = c[key];
-        if (field != null) {
-          field.value = TextEditingValue(
-            text: combined,
-            selection: TextSelection.collapsed(offset: combined.length),
-          );
-        }
+      // Keep the complete customer dictation in Notes only. Structured fields
+      // such as budget, preferred area and request are populated separately.
+      final field = c['notes'];
+      if (field != null) {
+        field.value = TextEditingValue(
+          text: combined,
+          selection: TextSelection.collapsed(offset: combined.length),
+        );
       }
     } else {
       if (widget.kind == 'فایل') {
