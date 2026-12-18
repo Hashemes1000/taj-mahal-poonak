@@ -91,6 +91,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       'files': restoreList('files'),
       'clients': restoreList('clients'),
       'owners': data['owners'] == null ? <Map<String, dynamic>>[] : restoreList('owners'),
+      'dailyLogs': (data['dailyLogs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList(),
       'tasks': restoreList('tasks'),
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
@@ -356,6 +357,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> clients = [];
   List<Map<String, dynamic>> owners = [];
+  List<Map<String, dynamic>> dailyLogs = [];
   List<Map<String, dynamic>> tasks = [];
   String fileSearch = '';
   String fileNeighborhood = 'همه محله‌ها';
@@ -439,6 +441,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         owners = (d['owners'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        dailyLogs = (d['dailyLogs'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
@@ -482,7 +485,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
-    final encoded = jsonEncode({'files': files, 'clients': clients, 'owners': owners, 'tasks': tasks});
+    final encoded = jsonEncode({'files': files, 'clients': clients, 'owners': owners, 'dailyLogs': dailyLogs, 'tasks': tasks});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
     final readBack = p.getString(dataKey);
@@ -505,6 +508,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final ownerSnapshot = owners.map((item) => Map<String, dynamic>.from(item)).toList();
+    final dailyLogSnapshot = dailyLogs.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
     final mediaPaths = <String>{};
     for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...ownerSnapshot, ...taskSnapshot]) {
@@ -521,7 +525,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'owners': ownerSnapshot, 'tasks': taskSnapshot}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'owners': ownerSnapshot, 'dailyLogs': dailyLogSnapshot, 'tasks': taskSnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -697,11 +701,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
       final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
       final nextOwners = List<Map<String, dynamic>>.from(restored['owners'] as List);
+      final nextDailyLogs = List<Map<String, dynamic>>.from(restored['dailyLogs'] as List);
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
       final encoded = jsonEncode({
         'files': nextFiles,
         'clients': nextClients,
         'owners': nextOwners,
+        'dailyLogs': nextDailyLogs,
         'tasks': nextTasks,
       });
 
@@ -723,6 +729,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           files = nextFiles;
           clients = nextClients;
           owners = nextOwners;
+          dailyLogs = nextDailyLogs;
           tasks = nextTasks;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
@@ -1173,6 +1180,97 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     minArea.dispose(); maxArea.dispose(); minPrice.dispose(); maxPrice.dispose(); floor.dispose(); year.dispose();
   }
 
+  Future<void> showDailyLogs() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .78,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                const Expanded(child: Text('دفتر گزارش روزانه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    _editDailyLog();
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('یادداشت جدید'),
+                ),
+              ]),
+            ),
+            Expanded(
+              child: dailyLogs.isEmpty
+                ? const Center(child: Text('هنوز گزارشی ثبت نشده است.'))
+                : ListView.builder(
+                    itemCount: dailyLogs.length,
+                    itemBuilder: (_, index) {
+                      final log = dailyLogs[index];
+                      return ListTile(
+                        title: Text((log['date'] ?? '').toString()),
+                        subtitle: Text((log['text'] ?? '').toString(), maxLines: 4, overflow: TextOverflow.ellipsis),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _editDailyLog(existing: log);
+                        },
+                        trailing: IconButton(
+                          tooltip: 'حذف گزارش',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () async {
+                            setState(() => dailyLogs.remove(log));
+                            await persist();
+                            if (sheetContext.mounted) Navigator.pop(sheetContext);
+                            if (mounted) showDailyLogs();
+                          },
+                        ),
+                      );
+                    },
+                  ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editDailyLog({Map<String, dynamic>? existing}) async {
+    final controller = TextEditingController(text: (existing?['text'] ?? '').toString());
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(existing == null ? 'یادداشت روزانه جدید' : 'ویرایش گزارش روزانه'),
+        content: TextField(
+          controller: controller,
+          minLines: 4,
+          maxLines: 9,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'گزارش تماس‌ها، مذاکرات، نتیجه کارها و برنامه فردا...'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ذخیره')),
+        ],
+      ),
+    );
+    if (saved == true && controller.text.trim().isNotEmpty) {
+      final now = DateTime.now();
+      final entry = existing ?? <String, dynamic>{
+        'recordId': 'daily_${now.microsecondsSinceEpoch}',
+        'createdAt': now.toIso8601String(),
+      };
+      entry['text'] = controller.text.trim();
+      entry['date'] = _jalaliTodayKey();
+      entry['updatedAt'] = now.toIso8601String();
+      if (existing == null) dailyLogs.insert(0, entry);
+      await persist();
+      if (mounted) setState(() {});
+    }
+    controller.dispose();
+  }
+
   void _showDailyReportDetails(String title, String kind, List<Map<String, dynamic>> records) {
     final ordered = List<Map<String, dynamic>>.from(records);
     if (kind == 'پیگیری') {
@@ -1494,14 +1592,22 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       );
       if (hasTaskHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
-            ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
-          ],
-          selected: <bool>{showTaskHistory},
-          onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
-        ),
+        child: Column(children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(value: false, label: Text('پیگیری‌های پیش‌رو'), icon: Icon(Icons.pending_actions)),
+              ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
+            ],
+            selected: <bool>{showTaskHistory},
+            onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
+          ),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
+            onPressed: showDailyLogs,
+            icon: const Icon(Icons.menu_book_outlined),
+            label: Text('دفتر گزارش روزانه (${dailyLogs.length})'),
+          )),
+        ]),
       );
       final recordIndex = i - headerCount;
       if (headerCount == 1 && ordered.isEmpty) return Padding(
