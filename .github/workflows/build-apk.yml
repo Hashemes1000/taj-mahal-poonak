@@ -439,7 +439,7 @@ jobs:
               "unawaited(_startContactWatcher())",
               "const Duration(days: 60)", "file['archived'] = true",
               "بایگانی ۶۰روزه", "contactCategory", "rawName.contains('مالک')", "rawName.contains('خرید')",
-    "parseContactTitle(rawName)", "budgetValue > 0",
+              "parseContactTitle(rawName)", "budgetValue > 0",
               "contactClassificationMigrated", "_removeUnrelatedLegacyContact",
           ]
           required_native = [
