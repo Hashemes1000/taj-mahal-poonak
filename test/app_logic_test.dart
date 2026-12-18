@@ -17,8 +17,9 @@ void main() {
       expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
-      expect(fileCardColor('شهرک نفت'), const Color(0xFFE58A32));
-      expect(fileCardColor('چهار دیواری'), const Color(0xFFE58A32));
+      expect(fileCardColor('جنت‌آباد'), const Color(0xFF287A50));
+      expect(fileCardColor('شهرک نفت'), const Color(0xFFB85C1A));
+      expect(fileCardColor('چهار دیواری'), const Color(0xFFB85C1A));
       expect(fileCardColor('گیشا'), isNull);
     });
 
@@ -36,6 +37,14 @@ void main() {
 
   test('formats Jalali dates without invalid formatter interpolation', () {
     expect(jalaliDateLabel(Jalali(1405, 9, 28)), '1405/09/28');
+  });
+
+  group('central phone search normalization', () {
+    test('normalizes Persian digits and Iranian country codes', () {
+      expect(normalizePhoneForSearch('۰۹۱۲-۳۴۵-۶۷۸۹'), '09123456789');
+      expect(normalizePhoneForSearch('+989123456789'), '09123456789');
+      expect(normalizePhoneForSearch('00989123456789'), '09123456789');
+    });
   });
 
   group('money parsing', () {
