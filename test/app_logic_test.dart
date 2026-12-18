@@ -97,6 +97,21 @@ void main() {
     });
   });
 
+  group('customer name and contact-title budget extraction', () {
+    test('keeps first and last names from voice even when budget follows', () {
+      expect(extractSpokenFullName('آقای علی رضایی، بودجه ۳۷ میلیارد خرید'), 'علی رضایی');
+      expect(extractSpokenFullName('خانم مریم احمدی خرید پنج میلیارد'), 'مریم احمدی');
+      expect(extractSpokenFullName('مشتری جدید علی رضایی خرید ۳۷ میلیارد'), 'علی رضایی');
+    });
+
+    test('extracts and formats billion budget from phone contact title', () {
+      expect(extractCustomerBudgetToman('علی رضایی خرید ۳۷ میلیارد'), 37000000000);
+      expect(formatCustomerBudgetToman(37000000000), '37 میلیارد تومان');
+      expect(customerNameFromContactTitle('علی رضایی خرید ۳۷ میلیارد'), 'علی رضایی');
+      expect(customerNameFromContactTitle('خرید ۳۷ میلیارد - علی رضایی'), 'علی رضایی');
+    });
+  });
+
   group('spoken customer names and budgets', () {
     test('captures both first and last name from the completed transcript', () {
       expect(
