@@ -466,6 +466,31 @@ jobs:
           PY
       - name: Install packages
         run: flutter pub get
+      - name: Set file_picker compileSdk to 36
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          matches = list((Path.home() / ".pub-cache/hosted/pub.dev").glob("file_picker-*/android/build.gradle*"))
+          if not matches:
+              raise SystemExit("Could not find file_picker Android Gradle file")
+          for p in matches:
+              source = p.read_text()
+              patterns = [
+                  (r"compileSdk\\s*=\\s*[^\\n]+", "compileSdk = 36"),
+                  (r"compileSdkVersion\\s+[^\\n]+", "compileSdkVersion 36"),
+                  (r"compileSdk\\s+[^\\n]+", "compileSdk 36"),
+              ]
+              updated = source
+              for pattern, replacement in patterns:
+                  updated, count = re.subn(pattern, replacement, updated, count=1)
+                  if count:
+                      break
+              if updated == source:
+                  raise SystemExit(f"Could not update compileSdk in {p}")
+              p.write_text(updated)
+              print(f"Updated {p} to compileSdk 36")
+          PY
       - name: Run regression tests
         run: flutter test
       - name: Analyze
