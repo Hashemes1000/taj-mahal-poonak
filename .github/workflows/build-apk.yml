@@ -46,6 +46,83 @@ jobs:
               s += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
               p.write_text(s)
           PY
+      - name: Restore stable release signing (keep existing package ID)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing release keystore secret" && exit 1)
+          test -n "$STORE_PASSWORD" || (echo "Missing keystore password secret" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing key password secret" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing key alias secret" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=../upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          if p.exists():
+              s = p.read_text()
+              if "import java.util.Properties" not in s:
+                  s = "import java.util.Properties\\n\\n" + s
+              if "val signingProperties" not in s:
+                  setup = """val signingProperties = Properties()
+          val signingPropertiesFile = rootProject.file("key.properties")
+          if (!signingPropertiesFile.exists()) error("Release signing properties are missing")
+          signingProperties.load(signingPropertiesFile.inputStream())
+
+          """
+                  s = s.replace("android {", setup + "android {", 1)
+              if 'create("release")' not in s:
+                  s = s.replace("    buildTypes {", """    signingConfigs {
+              create("release") {
+                  keyAlias = signingProperties["keyAlias"] as String
+                  keyPassword = signingProperties["keyPassword"] as String
+                  storeFile = file(signingProperties["storeFile"] as String)
+                  storePassword = signingProperties["storePassword"] as String
+              }
+          }
+
+              buildTypes {""", 1)
+              s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+              if 'signingConfig = signingConfigs.getByName("release")' not in s:
+                  raise SystemExit("Could not attach stable release signing")
+              p.write_text(s)
+          else:
+              p = Path("android/app/build.gradle")
+              s = p.read_text()
+              if "import java.util.Properties" not in s:
+                  s = "import java.util.Properties\\n\\n" + s
+              if "def signingProperties" not in s:
+                  setup = """def signingProperties = new Properties()
+          def signingPropertiesFile = rootProject.file("key.properties")
+          if (!signingPropertiesFile.exists()) throw new GradleException("Release signing properties are missing")
+          signingProperties.load(new FileInputStream(signingPropertiesFile))
+
+          """
+                  s = s.replace("android {", setup + "android {", 1)
+              if "signingConfigs {" not in s:
+                  s = s.replace("    buildTypes {", """    signingConfigs {
+              release {
+                  keyAlias signingProperties['keyAlias']
+                  keyPassword signingProperties['keyPassword']
+                  storeFile file(signingProperties['storeFile'])
+                  storePassword signingProperties['storePassword']
+              }
+          }
+
+              buildTypes {""", 1)
+              s = s.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
+              if "signingConfig signingConfigs.release" not in s:
+                  raise SystemExit("Could not attach stable release signing")
+              p.write_text(s)
+          PY
       - name: Configure app label and permissions
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
