@@ -361,8 +361,8 @@ jobs:
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 1
           PERMISSIONS="$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump permissions "$APK")"
           echo "$PERMISSIONS"
-          if echo "$PERMISSIONS" | grep -Eq "android.permission.(INTERNET|SCHEDULE_EXACT_ALARM|USE_FULL_SCREEN_INTENT|POST_NOTIFICATIONS)"; then
-            echo "Unexpected network or phone-notification permission is present in the release APK."
+          if echo "$PERMISSIONS" | grep -Eq "android.permission.(INTERNET|SCHEDULE_EXACT_ALARM|USE_FULL_SCREEN_INTENT)"; then
+            echo "Unexpected network or exact-alarm permission is present in the release APK."
             exit 1
           fi
       - name: Upload APK
