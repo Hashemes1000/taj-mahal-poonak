@@ -2423,10 +2423,16 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String _amountFromSpeech(String text) {
+    // A plain property number (e.g. "۸۵ متر، دو خواب") is not a price.
+    // Require explicit monetary context before converting speech to a price.
+    final hasMoneyContext = RegExp(
+      r'(?:میلیارد|میلیون|هزار|تومان|قیمت|متری|هر\s*متر)',
+    ).hasMatch(text);
+    if (!hasMoneyContext) return '';
     final parsed = spokenAmountToman(text);
     if (parsed > 0) return parsed.toString();
     final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
-    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
+    final m = RegExp(r'(?:قیمت|متری|هر متر)\s*([0-9]{5,})').firstMatch(t);
     return m?.group(1) ?? '';
   }
 
