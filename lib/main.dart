@@ -481,6 +481,27 @@ String _normalizeAreaName(String value) => value
     .replaceAll('آ', 'ا')
     .replaceAll(RegExp(r'[\s‌ـ\-]+'), '');
 
+Map<String, dynamic> parseContactTitle(String raw) {
+  final normalized = raw.replaceAll('ي', 'ی').replaceAll('ك', 'ک').trim();
+  final budget = money(normalized);
+  var name = normalized.replaceAll(
+    RegExp(r'(?:تا\s*سقف\s*)?[0-9۰-۹٠-٩][0-9۰-۹٠-٩,٬،.]*\s*(?:میلیارد|میلیون|هزار)\s*(?:تومان)?'),
+    ' ',
+  );
+  name = name.replaceAll(
+    RegExp(r'(?:^|[\s،,])(?:خرید|مالک|بودجه|قیمت|تا|سقف)(?=$|[\s،,])'),
+    ' ',
+  );
+  name = name.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (name.isEmpty) name = normalized;
+  final gender = normalized.contains('خانم')
+      ? 'خانم'
+      : (normalized.contains('آقای') || normalized.contains('اقای') || normalized.contains('آقا'))
+          ? 'آقا'
+          : '';
+  return <String, dynamic>{'name': name, 'budget': budget, 'gender': gender};
+}
+
 String normalizePhoneForSearch(dynamic raw) {
   var value = (raw ?? '').toString();
   const fa = '۰۱۲۳۴۵۶۷۸۹';
@@ -639,8 +660,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
         if (normalized.length < 7) continue;
-        final name = (rawContact['name'] ?? '').toString().trim().replaceAll('ي', 'ی').replaceAll('ك', 'ک');
-        final category = name.contains('مالک') ? 'owner' : name.contains('خرید') ? 'client' : 'ignore';
+        final rawName = (rawContact['name'] ?? '').toString().trim().replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+        final parsedTitle = parseContactTitle(rawName);
+        final name = (parsedTitle['name'] ?? rawName).toString();
+        final budgetValue = (parsedTitle['budget'] ?? 0) as int;
+        final gender = (parsedTitle['gender'] ?? '').toString();
+        final category = rawName.contains('مالک') ? 'owner' : rawName.contains('خرید') ? 'client' : 'ignore';
         if (category == 'ignore') {
           final staleIndex = clients.indexWhere((c) => c['draftSource'] == 'phone_contact' &&
             (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
@@ -652,23 +677,42 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (existingIndex >= 0) {
           final existing = clients[existingIndex];
-          if ((existing['contactCategory'] ?? 'client') != category || (existing['name'] ?? '').toString() != name) {
+          final needsBudget = category == 'client' && budgetValue > 0 && money(existing['budget']) <= 0;
+          if ((existing['contactCategory'] ?? 'client') != category || (existing['name'] ?? '').toString() != name || needsBudget) {
             existing['name'] = name;
             existing['contactCategory'] = category;
             existing['updatedAt'] = DateTime.now().toIso8601String();
             existing['sourceContactId'] = (rawContact['contactId'] ?? '').toString();
             existing['isDraft'] = category == 'client';
+            if (needsBudget) existing['budget'] = _toman(budgetValue);
+            if (gender.isNotEmpty && (existing['gender'] ?? '').toString().isEmpty) existing['gender'] = gender;
             changed = true;
           }
         } else {
-          final manualMatch = category == 'client' && clients.any((c) => c['draftSource'] != 'phone_contact' &&
-            c['contactCategory'] != 'owner' && (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+          final manualIndex = category == 'client' ? clients.indexWhere((c) =>
+            c['draftSource'] != 'phone_contact' && c['contactCategory'] != 'owner' &&
+            normalizePhoneForSearch(c['phone']) == normalizePhoneForSearch(phone)) : -1;
+          final manualMatch = manualIndex >= 0;
+          if (manualMatch && budgetValue > 0 && money(clients[manualIndex]['budget']) <= 0) {
+            clients[manualIndex]['budget'] = _toman(budgetValue);
+            clients[manualIndex]['updatedAt'] = DateTime.now().toIso8601String();
+            changed = true;
+          }
           if (!manualMatch) {
             final addedContact = <String, dynamic>{
-              'name': name, 'phone': phone, 'contactCategory': category,
-              'grade': 'خاکستری', 'isDraft': category == 'client', 'draftSource': 'phone_contact',
-              'sourceContactId': (rawContact['contactId'] ?? '').toString(), 'recordId': 'contact_$normalized',
-              'createdAt': DateTime.now().toIso8601String(), 'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
+              'name': name,
+              'phone': phone,
+              'budget': category == 'client' && budgetValue > 0 ? _toman(budgetValue) : '',
+              'gender': gender,
+              'contactCategory': category,
+              'grade': 'خاکستری',
+              'isDraft': category == 'client',
+              'draftSource': 'phone_contact',
+              'sourceContactId': (rawContact['contactId'] ?? '').toString(),
+              'recordId': 'contact_$normalized',
+              'createdAt': DateTime.now().toIso8601String(),
+              'updatedAt': DateTime.now().toIso8601String(),
+              'media': <String>[],
             };
             clients.insert(0, addedContact);
             if (category == 'client') newlyImportedCustomers.add(addedContact);
