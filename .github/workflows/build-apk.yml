@@ -314,6 +314,28 @@ jobs:
             }
           }
           KOTLIN
+      - name: Verify phone contact bridge contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          dart = Path("lib/main.dart").read_text()
+          workflow = Path(".github/workflows/build-apk.yml").read_text()
+          required_dart = [
+              "takePendingContacts", "ackPendingContacts",
+              "Timer.periodic(const Duration(seconds: 2)",
+              "unawaited(_startContactWatcher())",
+          ]
+          required_native = [
+              '"takePendingContacts" ->', '"ackPendingContacts" ->',
+              'HandlerThread("TajContactWatcher")',
+              "android.permission.READ_CONTACTS",
+          ]
+          missing = [item for item in required_dart if item not in dart]
+          missing += [item for item in required_native if item not in workflow]
+          if missing:
+              raise SystemExit("Contact bridge contract missing: " + ", ".join(missing))
+          print("Phone contact import bridge contract: OK")
+          PY
       - name: Install packages
         run: flutter pub get
       - name: Run regression tests
