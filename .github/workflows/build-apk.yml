@@ -492,12 +492,12 @@ jobs:
                           lines[index] = indent + "compileSdk 36"
                       changed = True
               if changed:
-                  path.write_text("\\n".join(lines) + "\\n")
+                  path.write_text("\n".join(lines) + "\n")
                   patched.append(str(path))
           if not patched:
               raise SystemExit("No Android plugin compileSdk declarations were found")
           print("Patched Android plugin compileSdk declarations:")
-          print("\\n".join(patched))
+          print("\n".join(patched))
           PY
       - name: Run regression tests
         run: flutter test
@@ -515,7 +515,7 @@ jobs:
           test -x "$APKSIGNER"
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "=== APK BADGING OUTPUT ==="
-          printf '%s\\n' "$BADGING"
+          printf '%s\n' "$BADGING"
           echo "=== END APK BADGING OUTPUT ==="
           echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.original'"
           echo "$BADGING" | grep -F "versionCode='2'"
