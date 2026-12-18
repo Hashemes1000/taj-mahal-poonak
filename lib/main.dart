@@ -2329,13 +2329,17 @@ class _RecordFormState extends State<RecordForm> {
         speechInitialized = true;
       }
       final locales = await speech.locales();
-      final persianLocale = locales.where((locale) {
+      String? persianLocaleId;
+      for (final locale in locales) {
         final id = locale.localeId.toLowerCase().replaceAll('-', '_');
-        return id == 'fa' || id.startsWith('fa_');
-      }).firstOrNull;
-      final systemLocale = persianLocale == null ? await speech.systemLocale() : null;
+        if (id == 'fa' || id.startsWith('fa_')) {
+          persianLocaleId = locale.localeId;
+          break;
+        }
+      }
+      final systemLocale = persianLocaleId == null ? await speech.systemLocale() : null;
       final systemId = systemLocale?.localeId.toLowerCase().replaceAll('-', '_') ?? '';
-      final localeId = persianLocale?.localeId ??
+      final localeId = persianLocaleId ??
           ((systemId == 'fa' || systemId.startsWith('fa_')) ? systemLocale!.localeId : null);
       if (localeId == null) {
         if (mounted) {
