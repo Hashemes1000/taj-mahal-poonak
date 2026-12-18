@@ -75,6 +75,28 @@ void main() {
     });
   });
 
+  group('incremental contact import rules', () {
+    test('only purchase and owner keywords are classified', () {
+      expect(phoneContactCategory('محمودی خرید'), 'مشتری');
+      expect(phoneContactCategory('آقای رضایی مالک'), 'مالک');
+      expect(phoneContactCategory('محمودی مشتری'), isNull);
+      expect(phoneContactCategory('اجاره آپارتمان'), isNull);
+      expect(phoneContactCategory('محمودی'), isNull);
+    });
+  });
+
+  group('spoken real-estate amounts', () {
+    test('keeps the spoken remainder after billion as millions', () {
+      expect(spokenAmountToman('چهل و هفت میلیارد و پانصد'), 47500000000);
+      expect(spokenAmountToman('چهل و پنج میلیارد و پانصد'), 45500000000);
+      expect(spokenAmountToman('چهل و هفت میلیارد و پانصد میلیون'), 47500000000);
+    });
+    test('supports English and Persian digits with units', () {
+      expect(spokenAmountToman('47 میلیارد و 500'), 47500000000);
+      expect(spokenAmountToman('۴۵ میلیارد و ۵۰۰'), 45500000000);
+    });
+  });
+
   group('voice customer grade intent', () {
     test('customer color commands change grade, not customer name', () {
       expect(customerGradeFromVoice('مشتری زرد'), 'زرد');
