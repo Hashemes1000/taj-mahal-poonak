@@ -1,4 +1,4 @@
-name: Build Taj Mahal Poonak APK
+name: Build Taj Mahal Poonak APK — Rebuild verification
 
 on:
   push:
