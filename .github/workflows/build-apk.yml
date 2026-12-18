@@ -186,6 +186,7 @@ jobs:
                       pendingContactResult = result
                       ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), contactRequest)
                     } else {
+                      initializeContactBaseline()
                       registerContactObserver()
                       result.success(readContactsChangedSince())
                     }
@@ -239,6 +240,20 @@ jobs:
               }
             }
 
+            // Snapshot every contact ID once, immediately after READ_CONTACTS is granted.
+            // This prevents edits to old contacts from being mistaken for new registrations.
+            private fun initializeContactBaseline() {
+              val prefs = getSharedPreferences("taj_contact_import", MODE_PRIVATE)
+              if (prefs.getBoolean("baseline_initialized", false)) return
+              val ids = HashSet<String>()
+              val projection = arrayOf(ContactsContract.Contacts._ID)
+              contentResolver.query(ContactsContract.Contacts.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.Contacts._ID)
+                while (cursor.moveToNext()) cursor.getString(idColumn)?.let { ids.add(it) }
+              }
+              prefs.edit().putStringSet("baseline_contact_ids", ids).putBoolean("baseline_initialized", true).commit()
+            }
+
             private fun registerContactObserver() {
               if (contactObserver != null) return
               val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -275,10 +290,18 @@ jobs:
                 }
               }
               if (ids.isEmpty()) return emptyList()
-              val placeholders = ids.joinToString(",") { "?" }
+              val prefs = getSharedPreferences("taj_contact_import", MODE_PRIVATE)
+              val knownIds = HashSet(prefs.getStringSet("baseline_contact_ids", emptySet()) ?: emptySet())
+              val newIds = ids.filterNot { knownIds.contains(it) }
+              if (newIds.isEmpty()) return emptyList()
+              // Mark each newly observed ID before returning it, so repeated provider
+              // notifications cannot flood Flutter with the same contact.
+              knownIds.addAll(newIds)
+              prefs.edit().putStringSet("baseline_contact_ids", knownIds).apply()
+              val placeholders = newIds.joinToString(",") { "?" }
               val phoneProjection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.NUMBER)
               val output = ArrayList<Map<String, String>>()
-              contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, phoneProjection, "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} IN ($placeholders)", ids.toTypedArray(), null)?.use { cursor ->
+              contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, phoneProjection, "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} IN ($placeholders)", newIds.toTypedArray(), null)?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
                 val phoneColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 while (cursor.moveToNext()) {
