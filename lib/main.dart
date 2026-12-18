@@ -64,7 +64,7 @@ String? extractSpokenFullName(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
   const stops = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|است|هست|میباشد|برای|با|در|از';
   const token = r'[آ-یءئ\u200c]{2,24}';
-  final trailingNameParts = '(?:\\s+(?!(?:$stops)(?:\\s|$))$token){0,2}';
+  final trailingNameParts = '(?:\\s+(?!(?:$stops)(?:\\s|\$))$token){0,2}';
   final titled = RegExp(
     '(?:خانم|آقای|اقای|آقا)\\s*($token$trailingNameParts)',
   ).firstMatch(text);
