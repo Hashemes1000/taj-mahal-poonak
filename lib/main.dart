@@ -287,10 +287,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
   bool _dailyBackupInProgress = false;
-  // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
   final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
+  final Map<String, List<String>> _matchingClientIdsByFile = <String, List<String>>{};
   final Map<String, Map<String, dynamic>> _matchingFilesById = <String, Map<String, dynamic>>{};
+  final Map<String, Map<String, dynamic>> _matchingClientsById = <String, Map<String, dynamic>>{};
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -692,7 +693,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           tasks = nextTasks;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
+          _matchingClientIdsByFile.clear();
           _matchingFilesById.clear();
+          _matchingClientsById.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
@@ -770,6 +773,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         nextFiles[targetIndex] = Map<String, dynamic>.from(result);
       }
       files = nextFiles;
+      _refreshMatchingForFile(result);
       try {
         await persist();
         final prefs = await SharedPreferences.getInstance();
@@ -803,6 +807,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     } else {
       setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+      if (kind == 'مشتری') _refreshMatchingForClient(result);
     }
     if (kind == 'مشتری' && old != null) {
       result.remove('isDraft'); result.remove('draftSource'); result.remove('sourceContactId');
@@ -849,10 +854,77 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _matchesClientBudget(Map<String, dynamic> client, Map<String, dynamic> file) =>
       matchesClientBudgetRecords(client, file);
 
+  String _matchKey(Map<String, dynamic> record) {
+    final id = (record['recordId'] ?? '').toString().trim();
+    return id.isNotEmpty ? id : 'legacy_${identityHashCode(record)}';
+  }
+
+  void _ensureMatchingCache() {
+    if (_matchingCacheReady) return;
+    _matchingFileIdsByClient.clear();
+    _matchingClientIdsByFile.clear();
+    _matchingFilesById.clear();
+    _matchingClientsById.clear();
+    for (final file in files.where((item) => item['archived'] != true)) {
+      _matchingFilesById[_matchKey(file)] = file;
+    }
+    for (final client in clients.where((item) => item['isDraft'] != true)) {
+      final clientKey = _matchKey(client);
+      _matchingClientsById[clientKey] = client;
+      final matchedFileIds = <String>[];
+      for (final entry in _matchingFilesById.entries) {
+        if (_matchesClientBudget(client, entry.value)) {
+          matchedFileIds.add(entry.key);
+          _matchingClientIdsByFile.putIfAbsent(entry.key, () => <String>[]).add(clientKey);
+        }
+      }
+      _matchingFileIdsByClient[clientKey] = matchedFileIds;
+    }
+    _matchingCacheReady = true;
+  }
+
+  void _refreshMatchingForClient(Map<String, dynamic> client) {
+    if (!_matchingCacheReady) return;
+    final clientKey = _matchKey(client);
+    for (final ids in _matchingClientIdsByFile.values) {
+      ids.remove(clientKey);
+    }
+    _matchingFileIdsByClient.remove(clientKey);
+    _matchingClientsById.remove(clientKey);
+    if (client['isDraft'] == true) return;
+    _matchingClientsById[clientKey] = client;
+    final matchedFileIds = <String>[];
+    for (final entry in _matchingFilesById.entries) {
+      if (_matchesClientBudget(client, entry.value)) {
+        matchedFileIds.add(entry.key);
+        _matchingClientIdsByFile.putIfAbsent(entry.key, () => <String>[]).add(clientKey);
+      }
+    }
+    _matchingFileIdsByClient[clientKey] = matchedFileIds;
+  }
+
+  void _refreshMatchingForFile(Map<String, dynamic> file) {
+    if (!_matchingCacheReady) return;
+    final fileKey = _matchKey(file);
+    for (final ids in _matchingFileIdsByClient.values) {
+      ids.remove(fileKey);
+    }
+    _matchingClientIdsByFile.remove(fileKey);
+    _matchingFilesById.remove(fileKey);
+    if (file['archived'] == true) return;
+    _matchingFilesById[fileKey] = file;
+    for (final entry in _matchingClientsById.entries) {
+      if (_matchesClientBudget(entry.value, file)) {
+        _matchingFileIdsByClient.putIfAbsent(entry.key, () => <String>[]).add(fileKey);
+        _matchingClientIdsByFile.putIfAbsent(fileKey, () => <String>[]).add(entry.key);
+      }
+    }
+  }
+
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    final matches = files.where((file) =>
-      file['archived'] != true && _matchesClientBudget(client, file)
-    ).toList();
+    _ensureMatchingCache();
+    final ids = _matchingFileIdsByClient[_matchKey(client)] ?? const <String>[];
+    final matches = ids.map((id) => _matchingFilesById[id]).whereType<Map<String, dynamic>>().toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
       if (difference != 0) return difference;
@@ -862,9 +934,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
-    final matches = clients.where((client) =>
-      client['isDraft'] != true && _matchesClientBudget(client, file)
-    ).toList();
+    _ensureMatchingCache();
+    final ids = _matchingClientIdsByFile[_matchKey(file)] ?? const <String>[];
+    final matches = ids.map((id) => _matchingClientsById[id]).whereType<Map<String, dynamic>>().toList();
     matches.sort((a, b) =>
       clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file))
     );
