@@ -847,7 +847,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     } else {
       setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
-      if (kind == 'مشتری') _refreshMatchingForClient(result);
     }
     if (kind == 'مشتری' && old != null) {
       result.remove('isDraft'); result.remove('draftSource'); result.remove('sourceContactId');
@@ -866,6 +865,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         });
       }
     }
+    if (kind == 'مشتری') _refreshMatchingForClient(result);
     await persist();
   }
 
