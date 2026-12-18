@@ -45,6 +45,58 @@ jobs:
               s += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
               p.write_text(s)
           PY
+      - name: Configure release signing and stable application ID
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing release keystore secret" && exit 1)
+          test -n "$STORE_PASSWORD" || (echo "Missing keystore password secret" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing key password secret" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing key alias secret" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=../upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+          if "import java.util.Properties" not in s:
+              s = "import java.util.Properties\\n\\n" + s
+          if "val signingProperties" not in s:
+              marker = "android {"
+              setup = """val signingProperties = Properties()
+          val signingPropertiesFile = rootProject.file("key.properties")
+          if (signingPropertiesFile.exists()) {
+              signingProperties.load(signingPropertiesFile.inputStream())
+          }
+
+          """
+              s = s.replace(marker, setup + marker, 1)
+          s = s.replace('applicationId = "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId = "com.tajmahal.poonak.next"')
+          s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+          if 'create("release")' not in s:
+              s = s.replace("    buildTypes {", """    signingConfigs {
+              create("release") {
+                  keyAlias = signingProperties["keyAlias"] as String
+                  keyPassword = signingProperties["keyPassword"] as String
+                  storeFile = file(signingProperties["storeFile"] as String)
+                  storePassword = signingProperties["storePassword"] as String
+              }
+          }
+          \\n    buildTypes {""", 1)
+          if 'applicationId = "com.tajmahal.poonak.next"' not in s:
+              raise SystemExit("Expected generated applicationId line was not found; refusing to build a different package.")
+          if 'signingConfig = signingConfigs.getByName("release")' not in s:
+              raise SystemExit("Release signing configuration was not attached.")
+          p.write_text(s)
+          PY
       - name: Configure app label and permissions
         run: |
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
@@ -278,6 +330,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: taj-mahal-poonak-apk
+          name: taj-mahal-poonak-signed-release
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
