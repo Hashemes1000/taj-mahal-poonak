@@ -467,6 +467,9 @@ String _normalizeAreaName(String value) => value
     .replaceAll('آ', 'ا')
     .replaceAll(RegExp(r'[\s‌ـ\-]+'), '');
 
+String jalaliDateLabel(Jalali date) =>
+    '${date.year.toString().padLeft(4, '0')}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
+
 String fileNeighborhoodLabel(dynamic rawAddress) {
   final address = (rawAddress ?? '').toString().trim();
   final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
@@ -491,9 +494,9 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // Purple neighborhoods take priority over broader keyword matches.
+  // The user's fixed category color for Shahrak Naft and ChaharDivari is orange.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFF70408F);
+    return const Color(0xFFE58A32);
   }
   if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
     return const Color(0xFFE5BD55);
@@ -1372,9 +1375,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     final draftPrefs = await SharedPreferences.getInstance();
     await draftPrefs.remove('taj_draft_${kind}_${old?['createdAt'] ?? 'new'}');
-    if (old != null || kind == 'پیگیری') {
-      final label = kind == 'فایل' ? 'ویرایش فایل' : kind == 'مشتری' ? 'ویرایش مشتری' : old == null ? 'ثبت پیگیری' : 'ویرایش پیگیری';
-      _recordActivity(old == null ? 'ثبت پیگیری' : 'ویرایش', kind, '$label: ${(result['name'] ?? result['subject'] ?? result['address'] ?? '').toString()}', person: (result['name'] ?? result['personName'] ?? '').toString(), phone: (result['phone'] ?? result['ownerPhone'] ?? '').toString(), persistNow: false);
+    {
+      final label = kind == 'فایل'
+          ? (old == null ? 'ثبت فایل' : 'ویرایش فایل')
+          : kind == 'مشتری'
+              ? (old == null ? 'ثبت مشتری' : 'ویرایش مشتری')
+              : (old == null ? 'ثبت پیگیری' : 'ویرایش پیگیری');
+      final personName = (result['name'] ?? result['personName'] ?? result['owner'] ?? '').toString();
+      final phone = (result['phone'] ?? result['ownerPhone'] ?? '').toString();
+      final subject = (result['subject'] ?? result['address'] ?? '').toString();
+      _recordActivity(old == null ? 'ثبت' : 'ویرایش', kind, '$label: ${personName.isNotEmpty ? personName : subject}', person: personName, phone: phone, persistNow: false);
       await persist();
     }
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
@@ -2068,8 +2078,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final periodLabel = notebookPeriod == 'ماه'
         ? '${startJalali.formatter.mN} ${startJalali.year}'
         : notebookPeriod == 'هفته'
-            ? '${startJalali.formatter.yyyy/MM/dd} تا ${endJalali.formatter.yyyy/MM/dd}'
-            : '${startJalali.formatter.yyyy/MM/dd}';
+            ? '${jalaliDateLabel(startJalali)} تا ${jalaliDateLabel(endJalali)}'
+            : jalaliDateLabel(startJalali);
     return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
       Row(children: [
         Expanded(child: SegmentedButton<String>(
