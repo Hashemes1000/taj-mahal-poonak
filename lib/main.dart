@@ -1672,7 +1672,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         child: OutlinedButton.icon(
           onPressed: showDailyLogs,
           icon: const Icon(Icons.menu_book_outlined),
-          label: Text('دفترچه بایگانی فعالیت‌های روزانه (${dailyLogs.length})'),
+          label: Text('دفترچه بایگانی فعالیت‌های روزانه (${dailyLogs.where((log) => !['مشتری', 'فایل'].contains(log['category'])).length})'),
         ),
       ),
       const SizedBox(height: 18),
@@ -1888,7 +1888,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           Align(alignment: Alignment.centerRight, child: OutlinedButton.icon(
             onPressed: showDailyLogs,
             icon: const Icon(Icons.menu_book_outlined),
-            label: Text('دفتر گزارش روزانه (${dailyLogs.length})'),
+            label: Text('دفتر گزارش روزانه (${dailyLogs.where((log) => !['مشتری', 'فایل'].contains(log['category'])).length})'),
           )),
         ]),
       );
