@@ -563,6 +563,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      final current = DateTime.now();
+      if (notebookPeriod == 'روز' &&
+          (notebookDate.year != current.year || notebookDate.month != current.month || notebookDate.day != current.day)) {
+        if (mounted) setState(() => notebookDate = current);
+      }
       unawaited(_archiveExpiredFiles());
       if (!_contactWatcherStarted) {
         _startContactWatcher();
@@ -710,6 +715,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> activityLog = [];
   String notebookPeriod = 'روز';
   DateTime notebookDate = DateTime.now();
+  Timer? _notebookMidnightTimer;
   String fileSearch = '';
   String fileNeighborhood = 'همه محله‌ها';
   String fileBedrooms = 'همه خواب‌ها';
@@ -828,12 +834,31 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   @override
-  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); }
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleNotebookMidnightRefresh();
+    load();
+  }
+
+  void _scheduleNotebookMidnightRefresh() {
+    _notebookMidnightTimer?.cancel();
+    final now = DateTime.now();
+    final nextMidnight = DateTime(now.year, now.month, now.day + 1);
+    _notebookMidnightTimer = Timer(nextMidnight.difference(now), () {
+      if (!mounted) return;
+      if (notebookPeriod == 'روز') {
+        setState(() => notebookDate = DateTime.now());
+      }
+      _scheduleNotebookMidnightRefresh();
+    });
+  }
 
   @override
   void dispose() {
     fileSearchController.dispose();
     _contactImportTimer?.cancel();
+    _notebookMidnightTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
