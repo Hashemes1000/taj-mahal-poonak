@@ -405,6 +405,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _contactImportInProgress = false;
   Timer? _contactImportTimer;
   bool _dailyBackupInProgress = false;
+  bool showArchivedFiles = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
   final Map<String, List<String>> _matchingFileIdsByClient = <String, List<String>>{};
@@ -413,6 +414,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      unawaited(_archiveExpiredFiles());
       if (!_contactWatcherStarted) {
         _startContactWatcher();
       } else {
@@ -442,8 +444,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     _contactImportInProgress = true;
     final previousClients = List<Map<String, dynamic>>.from(clients);
     try {
-      // Native queue is read without deleting it. Acknowledge only after the
-      // corresponding customer records are durably persisted.
+      // Acknowledge the native queue only after successful persistence.
+      // Unrelated contacts are intentionally ignored instead of becoming customers.
       final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
       if (rows.isEmpty || !mounted) return;
       var changed = false;
@@ -453,24 +455,37 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
         if (normalized.length < 7) continue;
+        final name = (rawContact['name'] ?? '').toString().trim().replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+        final category = name.contains('مالک') ? 'owner' : name.contains('خرید') ? 'client' : 'ignore';
+        if (category == 'ignore') { acknowledgedPhones.add(phone); continue; }
+        final existingIndex = clients.indexWhere((c) => c['draftSource'] == 'phone_contact' &&
+          (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+        if (existingIndex >= 0) {
+          final existing = clients[existingIndex];
+          if ((existing['contactCategory'] ?? 'client') != category || (existing['name'] ?? '').toString() != name) {
+            existing['name'] = name;
+            existing['contactCategory'] = category;
+            existing['updatedAt'] = DateTime.now().toIso8601String();
+            existing['sourceContactId'] = (rawContact['contactId'] ?? '').toString();
+            existing['isDraft'] = category == 'client';
+            changed = true;
+          }
+        } else {
+          final manualMatch = category == 'client' && clients.any((c) => c['draftSource'] != 'phone_contact' &&
+            c['contactCategory'] != 'owner' && (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+          if (!manualMatch) {
+            clients.insert(0, {
+              'name': name, 'phone': phone, 'contactCategory': category,
+              'grade': 'خاکستری', 'isDraft': category == 'client', 'draftSource': 'phone_contact',
+              'sourceContactId': (rawContact['contactId'] ?? '').toString(), 'recordId': 'contact_$normalized',
+              'createdAt': DateTime.now().toIso8601String(), 'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
+            });
+            changed = true;
+          }
+        }
         acknowledgedPhones.add(phone);
-        final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
-        if (alreadyExists) continue;
-        clients.insert(0, {
-          'name': (rawContact['name'] ?? '').toString(),
-          'phone': phone,
-          'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
-          'sourceContactId': (rawContact['contactId'] ?? '').toString(),
-          'recordId': 'contact_$normalized',
-          'createdAt': DateTime.now().toIso8601String(),
-          'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
-        });
-        changed = true;
       }
-      if (changed) {
-        await persist();
-        if (mounted) setState(() {});
-      }
+      if (changed) { await persist(); if (mounted) setState(() {}); }
       if (acknowledgedPhones.isNotEmpty) {
         await _contactChannel.invokeMethod<void>('ackPendingContacts', {'phones': acknowledgedPhones});
       }
@@ -478,8 +493,36 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       clients = previousClients;
       if (mounted) setState(() {});
       debugPrint('Pending contact import failed: $e');
-    } finally {
-      _contactImportInProgress = false;
+    } finally { _contactImportInProgress = false; }
+  }
+
+  Future<void> _archiveExpiredFiles() async {
+    final now = DateTime.now();
+    var changed = false;
+    for (final file in files) {
+      if (file['archived'] == true) continue;
+      final created = DateTime.tryParse((file['createdAt'] ?? '').toString());
+      if (created == null || now.isBefore(created)) continue;
+      if (now.difference(created) >= const Duration(days: 60)) {
+        file['archived'] = true;
+        file['archivedAt'] = now.toIso8601String();
+        changed = true;
+      }
+    }
+    if (changed) { await persist(); if (mounted) setState(() {}); }
+  }
+
+  Future<void> _restoreArchivedFile(Map<String, dynamic> file) async {
+    final index = files.indexWhere((item) => item['recordId'] == file['recordId']);
+    if (index < 0) return;
+    files[index].remove('archived');
+    files[index].remove('archivedAt');
+    try {
+      await persist();
+      if (mounted) setState(() {});
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فایل به دفتر فایل‌های فعال بازگردانده شد.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازگردانی فایل انجام نشد: $error')));
     }
   }
 
@@ -653,6 +696,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
+    await _archiveExpiredFiles();
     // Start phone-contact capture immediately after loading the saved records;
     // do not make it wait behind restoring many scheduled alarms.
     unawaited(_startContactWatcher());
@@ -1260,7 +1304,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
-    final matches = clients.where((client) => client['isDraft'] != true && _matchesClientBudget(client, file)).toList();
+    final matches = clients.where((client) => client['contactCategory'] != 'owner' && client['isDraft'] != true && _matchesClientBudget(client, file)).toList();
     matches.sort((a, b) => clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file)));
     return matches;
   }
@@ -1532,7 +1576,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       return t['completed'] != true && key.isNotEmpty && key.compareTo(today) <= 0;
     }).toList();
     final todaysFiles = files.where(_createdToday).toList();
-    final todaysClients = clients.where(_createdToday).toList();
+    final todaysClients = clients.where((item) => item['contactCategory'] != 'owner' && _createdToday(item)).toList();
     final completedInspections = completedTasks.where((t) => (t['type'] ?? '').toString() == 'کارشناسی').toList();
     final completedVisits = completedTasks.where((t) => (t['type'] ?? '').toString() == 'بازدید').toList();
     final completedCalls = completedTasks.where((t) => (t['type'] ?? '').toString() == 'تماس').toList();
@@ -1547,7 +1591,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       const SizedBox(height: 14),
       Row(children: [
         Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
-        Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
+        Expanded(child: metric('مشتری‌ها', clients.where((item) => item['contactCategory'] != 'owner').length, Icons.people)),
         Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
       ]),
       const SizedBox(height: 14),
@@ -1573,6 +1617,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Widget ownersPage() {
     final grouped = <String, Map<String, dynamic>>{};
+    for (final contact in clients.where((item) => item['contactCategory'] == 'owner')) {
+      final name = (contact['name'] ?? '').toString().trim();
+      final phone = (contact['phone'] ?? '').toString().trim();
+      if (name.isEmpty && phone.isEmpty) continue;
+      final key = phone.isNotEmpty ? phone : name;
+      grouped.putIfAbsent(key, () => {'name': name.isEmpty ? 'مالک بدون نام' : name, 'phone': phone, 'files': <Map<String, dynamic>>[]});
+    }
     for (final file in files) {
       final name = (file['owner'] ?? '').toString().trim();
       final phone = (file['ownerPhone'] ?? '').toString().trim();
@@ -1698,9 +1749,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   ])));
 
   Widget records(String kind, List<Map<String, dynamic>> list) {
-    if (list.isEmpty && kind != 'فایل' && kind != 'پیگیری') return Center(child: Text('هنوز موردی ثبت نشده است.'));
+    final visibleCount = kind == 'مشتری' ? list.where((item) => item['contactCategory'] != 'owner').length : list.length;
+    if (visibleCount == 0 && kind != 'فایل' && kind != 'پیگیری') return Center(child: Text('هنوز موردی ثبت نشده است.'));
     var ordered = List<Map<String, dynamic>>.from(list);
+    if (kind == 'مشتری') ordered = ordered.where((item) => item['contactCategory'] != 'owner').toList();
     if (kind == 'فایل') {
+      ordered = ordered.where((item) => (item['archived'] == true) == showArchivedFiles).toList();
       final q = fileSearch.trim().toLowerCase();
       ordered = ordered.where((r) {
         final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
@@ -1757,10 +1811,17 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + headerCount + (headerCount == 1 && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
       if (hasFileHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: Row(children: [
-          Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
-          const SizedBox(width: 8),
-          IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+        child: Column(children: [
+          SegmentedButton<bool>(segments: const [
+            ButtonSegment<bool>(value: false, label: Text('فایل‌های فعال')),
+            ButtonSegment<bool>(value: true, label: Text('بایگانی ۶۰روزه')),
+          ], selected: <bool>{showArchivedFiles}, onSelectionChanged: (value) => setState(() => showArchivedFiles = value.first)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+          ]),
         ]),
       );
       if (hasTaskHeader && i == 0) return Padding(
@@ -1865,7 +1926,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             inlineMatchSummary(kind, r),
             Row(children: [
               const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
+              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'restore') _restoreArchivedFile(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [if (kind == 'فایل' && r['archived'] == true) const PopupMenuItem(value: 'restore', child: Text('بازگردانی به فایل‌های فعال')), if (kind != 'فایل' || r['archived'] != true) const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
             ])
           ]))
         ]))),
@@ -1885,7 +1946,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Widget matchingPage() {
     final grouped = <Map<String, dynamic>>[];
-    for (final client in clients) {
+    for (final client in clients.where((item) => item['contactCategory'] != 'owner')) {
       final matches = clientFiles(client);
       if (matches.isNotEmpty) grouped.add({'client': client, 'files': matches});
     }
