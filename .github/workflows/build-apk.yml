@@ -466,13 +466,15 @@ jobs:
           PY
       - name: Install packages
         run: flutter pub get
-      - name: Set file_picker compileSdk to 36
+      - name: Set Android plugin compileSdk to 36
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          files = list((Path.home() / ".pub-cache/hosted/pub.dev").glob("file_picker-*/android/build.gradle*"))
+          root = Path.home() / ".pub-cache/hosted/pub.dev"
+          files = sorted(root.glob("*/android/build.gradle*"))
           if not files:
-              raise SystemExit("Could not find file_picker Android Gradle file")
+              raise SystemExit("Could not find Android plugin Gradle files")
+          patched = []
           for path in files:
               lines = path.read_text().splitlines()
               changed = False
@@ -489,10 +491,13 @@ jobs:
                       else:
                           lines[index] = indent + "compileSdk 36"
                       changed = True
-              if not changed:
-                  raise SystemExit(f"No compileSdk declaration found in {path}")
-              path.write_text("\n".join(lines) + "\n")
-              print(f"Verified compileSdk 36 in {path}")
+              if changed:
+                  path.write_text("\\n".join(lines) + "\\n")
+                  patched.append(str(path))
+          if not patched:
+              raise SystemExit("No Android plugin compileSdk declarations were found")
+          print("Patched Android plugin compileSdk declarations:")
+          print("\\n".join(patched))
           PY
       - name: Run regression tests
         run: flutter test
