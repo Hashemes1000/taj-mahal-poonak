@@ -119,7 +119,7 @@ String customerNameFromContactTitle(String title) {
   value = value.replaceAll(RegExp(r'^[\s\-–—_]+|[\s\-–—_]+$'), ' ');
   final extracted = extractSpokenFullName(title);
   if (extracted != null && extracted.isNotEmpty) return extracted;
-  return value;
+  return value.trim();
 }
 
 String? customerGradeFromVoice(String input) {
