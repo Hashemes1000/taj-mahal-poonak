@@ -3,6 +3,8 @@ name: Build Taj Mahal Poonak APK — Rebuild verification
 on:
   push:
     branches: [main, taj-mahal-rebuild-2026-12-18]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
