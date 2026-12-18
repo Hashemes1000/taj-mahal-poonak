@@ -326,17 +326,23 @@ String _normalizeAreaName(String value) => value
 
 String fileNeighborhoodLabel(dynamic rawAddress) {
   final address = (rawAddress ?? '').toString().trim();
+  final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
+  final firstNormalized = _normalizeAreaName(firstPart);
   final normalized = _normalizeAreaName(address);
   const known = <String>[
     'سازمان برنامه شمالی', 'جنت‌آباد شمالی', 'جنت‌آباد جنوبی',
-    'جنت‌آباد مرکزی', 'چهار دیواری', 'سردار جنگل', 'شهرک نفت',
+    'جنت‌آباد مرکزی', 'چهار دیواری', 'پونک', 'سردار جنگل', 'شهرک نفت',
     'شهرک هما', 'باغ فیض', 'سازمان برنامه', 'اباذر', 'شهر زیبا',
-    'شهران', 'فردوس', 'همیلا', 'پونک', 'میرزابابایی', 'گیشا',
+    'شهران', 'فردوس', 'همیلا', 'میرزابابایی', 'گیشا',
   ];
+  // The first address component is the primary neighborhood. For example,
+  // "پونک، سردار جنگل، خیابان بهار غربی" must be titled "پونک".
+  for (final name in known) {
+    if (firstNormalized.contains(_normalizeAreaName(name))) return name;
+  }
   for (final name in known) {
     if (normalized.contains(_normalizeAreaName(name))) return name;
   }
-  final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
   return firstPart.isEmpty ? address : firstPart;
 }
 
@@ -1749,16 +1755,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       FilledButton.icon(onPressed: scheduleTestAlarm, icon: const Icon(Icons.notifications_active), label: const Text('آزمایش صدای آلارم (۳۰ ثانیه‌ای)')),
     ]))),
     const SizedBox(height: 10),
-    Card(child: ListTile(
-      leading: const Icon(Icons.business, color: brand),
-      title: const Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
-      subtitle: const Text('مشاور تخصصی خرید و فروش منطقه ۲ و ۵'),
-    )),
-    const SizedBox(height: 10),
     const Card(child: ListTile(
       leading: Icon(Icons.info_outline, color: brand),
       title: Text('دستیار هوشمند تاج محل'),
-      subtitle: Text('نسخه خصوصی اندروید | برنامه‌نویس: هاشم اسماعیلی'),
+      subtitle: Text('نسخه خصوصی اندروید | طراح و پیاده‌ساز: هاشم اسماعیلی'),
     )),
   ]);
 
