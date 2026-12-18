@@ -481,6 +481,19 @@ String _normalizeAreaName(String value) => value
     .replaceAll('آ', 'ا')
     .replaceAll(RegExp(r'[\s‌ـ\-]+'), '');
 
+String normalizePhoneForSearch(dynamic raw) {
+  var value = (raw ?? '').toString();
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    value = value.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  value = value.replaceAll(RegExp(r'[^0-9]'), '');
+  if (value.startsWith('0098') && value.length == 14) return '0' + value.substring(4);
+  if (value.startsWith('98') && value.length == 12) return '0' + value.substring(2);
+  return value;
+}
+
 String jalaliDateLabel(Jalali date) =>
     '${date.year.toString().padLeft(4, '0')}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
 
@@ -510,7 +523,7 @@ Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
   // The user's fixed category color for Shahrak Naft and ChaharDivari is orange.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFFE58A32);
+    return const Color(0xFFB85C1A);
   }
   if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
     return const Color(0xFFE5BD55);
@@ -733,6 +746,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   DateTime notebookDate = DateTime.now();
   Timer? _notebookMidnightTimer;
   String fileSearch = '';
+  String phoneSearchQuery = '';
+  final TextEditingController phoneSearchController = TextEditingController();
   String fileNeighborhood = 'همه محله‌ها';
   String fileBedrooms = 'همه خواب‌ها';
   String fileDateFilter = 'همه تاریخ‌ها';
@@ -898,6 +913,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     fileSearchController.dispose();
+    phoneSearchController.dispose();
     _contactImportTimer?.cancel();
     _notebookMidnightTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -1937,6 +1953,110 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget phoneSearchPanel() {
+    final query = normalizePhoneForSearch(phoneSearchQuery);
+    final results = <Map<String, dynamic>>[];
+    if (query.length >= 3) {
+      for (final client in clients) {
+        if (client['contactCategory'] == 'owner') continue;
+        final phone = normalizePhoneForSearch(client['phone']);
+        if (phone.contains(query)) results.add({'kind': 'مشتری', 'record': client});
+      }
+      final owners = <String, Map<String, dynamic>>{};
+      for (final contact in clients.where((item) => item['contactCategory'] == 'owner')) {
+        final phone = normalizePhoneForSearch(contact['phone']);
+        if (phone.isEmpty || !phone.contains(query)) continue;
+        owners.putIfAbsent(phone, () => {
+          'name': (contact['name'] ?? 'مالک').toString(),
+          'phone': (contact['phone'] ?? '').toString(),
+          'files': <Map<String, dynamic>>[],
+        });
+      }
+      for (final file in files) {
+        final phone = normalizePhoneForSearch(file['ownerPhone']);
+        if (phone.isEmpty || !phone.contains(query)) continue;
+        final owner = owners.putIfAbsent(phone, () => {
+          'name': (file['owner'] ?? 'مالک').toString(),
+          'phone': (file['ownerPhone'] ?? '').toString(),
+          'files': <Map<String, dynamic>>[],
+        });
+        (owner['files'] as List<Map<String, dynamic>>).add(file);
+      }
+      for (final owner in owners.values) {
+        results.add({'kind': 'مالک', 'record': owner});
+      }
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('جست‌وجوی مرکزی شماره مشتری یا مالک', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: phoneSearchController,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'شماره تماس را وارد کن',
+              suffixIcon: phoneSearchQuery.isEmpty ? null : IconButton(
+                tooltip: 'پاک‌کردن جست‌وجو',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  phoneSearchController.clear();
+                  setState(() => phoneSearchQuery = '');
+                },
+              ),
+            ),
+            onChanged: (value) => setState(() => phoneSearchQuery = value),
+          ),
+          if (phoneSearchQuery.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            if (query.length < 3)
+              const Text('برای جست‌وجو حداقل ۳ رقم وارد کن.', style: TextStyle(fontSize: 12))
+            else if (results.isEmpty)
+              const Text('مشتری یا مالکی با این شماره پیدا نشد.', style: TextStyle(fontSize: 12))
+            else ...[
+              Text('${results.length} نتیجه پیدا شد', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ...results.take(8).map((item) {
+                final kind = item['kind'].toString();
+                final record = item['record'] as Map<String, dynamic>;
+                final phone = (kind == 'مالک' ? record['phone'] : record['phone'])?.toString() ?? '';
+                final name = (record['name'] ?? (kind == 'مالک' ? 'مالک' : 'مشتری')).toString();
+                final ownerFiles = kind == 'مالک'
+                    ? List<Map<String, dynamic>>.from(record['files'] as List? ?? const [])
+                    : <Map<String, dynamic>>[];
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(kind == 'مالک' ? Icons.person_pin_circle_outlined : Icons.person_outline, color: brand),
+                  title: Text(name),
+                  subtitle: Text(kind == 'مالک'
+                      ? 'مالک | $phone | ${ownerFiles.length} فایل'
+                      : 'مشتری | $phone'),
+                  trailing: IconButton(
+                    tooltip: 'تماس',
+                    icon: const Icon(Icons.call, color: brand),
+                    onPressed: phone.trim().isEmpty ? null : () => _callPhone(phone),
+                  ),
+                  onTap: () {
+                    if (kind == 'مالک') {
+                      showMatches('فایل‌های مالک $name', ownerFiles, true);
+                    } else {
+                      final index = clients.indexOf(record);
+                      if (index >= 0) openRecordPreview('مشتری', record, index);
+                    }
+                  },
+                );
+              }),
+              if (results.length > 8)
+                Text('۸ نتیجه اول نمایش داده شده است.', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ],
+          ],
+        ]),
+      ),
+    );
+  }
+
   Widget dashboard() {
     final today = _jalaliTodayKey();
     final todaysTasks = tasks.where((t) => _normalizedTaskDateKey(t['date']) == today).toList();
@@ -1958,6 +2078,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         SizedBox(height: 12), Text('طراح و پیاده‌ساز: هاشم اسماعیلی'),
         Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
       ])),
+      const SizedBox(height: 12),
+      phoneSearchPanel(),
       const SizedBox(height: 14),
       Row(children: [
         Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
@@ -2327,7 +2449,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
       final String details = kind == 'فایل'
-        ? fileCardAmenities(r)
+        ? [
+            'واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'} سال',
+            'امکانات: ${fileCardAmenities(r)}',
+            'موقعیت: ${mergeFileAddress(r['address'], r['addressDetails'])}',
+            'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])} | تماس: ${r['ownerPhone'] ?? '-'}',
+            'دفتر: املاک تاج محل | شعبه پونک، میرزابابایی',
+          ].join('\n')
         : kind == 'مشتری'
           ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
@@ -2340,7 +2468,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             ? fileCardColor(address)
             : null;
       // Keep category colors fixed in light/dark mode and choose readable ink by contrast.
-      // Purple and green use white text; gold and pale customer grades use deep charcoal.
+      // Orange and green use white text; gold and pale customer grades use deep charcoal.
       final cardTextColor = cardTint == null
           ? Theme.of(context).colorScheme.onSurface
           : (cardTint.computeLuminance() < 0.40
