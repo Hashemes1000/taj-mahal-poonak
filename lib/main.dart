@@ -551,9 +551,9 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // The user's fixed category color for Shahrak Naft and ChaharDivari is orange.
+  // The user's fixed category color for Shahrak Naft and ChaharDivari is purple.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFFB85C1A);
+    return const Color(0xFF7E57C2);
   }
   if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
     return const Color(0xFFE5BD55);
@@ -2616,7 +2616,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             ? fileCardColor(address)
             : null;
       // Keep category colors fixed in light/dark mode and choose readable ink by contrast.
-      // Orange and green use white text; gold and pale customer grades use deep charcoal.
+      // Purple and green use white text; gold and pale customer grades use deep charcoal.
       final cardTextColor = cardTint == null
           ? Theme.of(context).colorScheme.onSurface
           : (cardTint.computeLuminance() < 0.40
