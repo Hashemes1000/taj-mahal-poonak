@@ -1096,6 +1096,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       return;
     }
+    final draftPrefs = await SharedPreferences.getInstance();
+    await draftPrefs.remove('taj_draft_${kind}_${old?['createdAt'] ?? 'new'}');
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -2811,7 +2813,8 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> save() async {
-    draftFinalized = true;
+    // Keep a final draft snapshot until the parent page confirms that the
+    // permanent customer/file/task database write has succeeded.
     draftTimer?.cancel();
     final data = <String, dynamic>{};
     for (final e in c.entries) { data[e.key] = e.value.text.trim(); }
@@ -2848,7 +2851,8 @@ class _RecordFormState extends State<RecordForm> {
       if (widget.old?['alarmId'] is int) data['alarmId'] = widget.old?['alarmId'];
     }
     final p = await SharedPreferences.getInstance();
-    await p.remove(draftKey);
+    await p.setString(draftKey, jsonEncode(data));
+    draftFinalized = true;
     if (mounted) Navigator.pop(context, data);
   }
 
