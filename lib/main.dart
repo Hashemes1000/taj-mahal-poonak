@@ -1893,12 +1893,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
                 onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
-            if (kind == 'مشتری')
-              Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: cardTextColor),
-                onPressed: () => createImmediateFollowUp(r),
-                icon: const Icon(Icons.flash_on, size: 17),
-                label: const Text('پیگیری همین الان'))),
             Row(children: [
               const Spacer(),
               PopupMenuButton<String>(
