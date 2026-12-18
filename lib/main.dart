@@ -191,7 +191,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
       Map<String, dynamic>? nextTask;
       final now = tz.TZDateTime.now(tz.local);
       final note = _resultController.text.trim();
-      final fullResult = note.isEmpty ? outcome : 'outcome؛ note';
+      final fullResult = outcome + (note.isEmpty ? '' : '؛ ' + note);
       if (taskIndex >= 0) {
         final task = tasks[taskIndex];
         task['completed'] = true;
@@ -204,14 +204,14 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
           nextTask = <String, dynamic>{
             'recordId': nextId,
             'createdAt': DateTime.now().toIso8601String(),
-            'subject': 'پیگیری روزانه: (task['personName'] ?? 'مشتری').toString()',
+            'subject': 'پیگیری روزانه: ' + (task['personName'] ?? 'مشتری').toString(),
             'type': 'تماس',
             'person': task['person'] ?? 'مشتری',
             'personName': task['personName'] ?? '',
             'phone': task['phone'] ?? '',
-            'date': 'jalali.year-jalali.month-jalali.day',
-            'time': 'due.hour:due.minute',
-            'description': 'پیگیری خودکار بعدی؛ نتیجه تماس قبلی: fullResult',
+            'date': jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0'),
+            'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
+            'description': 'پیگیری خودکار بعدی؛ نتیجه تماس قبلی: ' + fullResult,
             'completed': false,
             'autoFollowup': true,
             'followupSequence': ((task['followupSequence'] ?? 0) as num).toInt() + 1,
@@ -223,7 +223,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
           'recordId': now.microsecondsSinceEpoch.toString(),
           'action': 'تأیید اعلان و ثبت نتیجه',
           'category': 'پیگیری',
-          'description': 'نتیجه پیگیری (task['personName'] ?? task['subject'] ?? '').toString(): fullResult',
+          'description': 'نتیجه پیگیری ' + (task['personName'] ?? task['subject'] ?? '').toString() + ': ' + fullResult,
           'person': (task['personName'] ?? '').toString(),
           'phone': (task['phone'] ?? '').toString(),
           'createdAt': now.toIso8601String(),
@@ -286,10 +286,10 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
         Navigator.pop(context);
       }
     } catch (error) {
-      debugPrint('Alarm follow-up result save failed: error');
+      debugPrint('Alarm follow-up result save failed: ' + error.toString());
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ثبت نتیجه انجام نشد: error')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ثبت نتیجه انجام نشد: ' + error.toString())));
       }
     }
   }
@@ -318,7 +318,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
         Text((widget.data['description'] ?? '').toString(), style: const TextStyle(color: Colors.white70, fontSize: 16), textAlign: TextAlign.center),
         if ((widget.data['phone'] ?? '').toString().isNotEmpty) ...[
           const SizedBox(height: 10),
-          Text('شماره تماس: (widget.data['phone'])', style: const TextStyle(color: Colors.white70, fontSize: 16)),
+          Text('شماره تماس: ' + widget.data['phone'].toString(), style: const TextStyle(color: Colors.white70, fontSize: 16)),
         ],
         const SizedBox(height: 18),
         TextField(
