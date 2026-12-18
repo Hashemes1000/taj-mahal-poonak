@@ -111,6 +111,13 @@ String? customerGradeFromVoice(String input) {
   return null;
 }
 
+String? phoneContactCategory(String name) {
+  final normalized = name.replaceAll('ي', 'ی').replaceAll('ك', 'ک').trim();
+  if (normalized.contains('مالک')) return 'مالک';
+  if (normalized.contains('مشتری') || normalized.contains('خرید')) return 'مشتری';
+  return null;
+}
+
 const brand = Color(0xFF167C68);
 const tiffany = Color(0xFF81D8D0);
 const dataKey = 'taj_mahal_poonak_v1';
@@ -314,7 +321,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         );
         if (alreadyExists) continue;
         final name = (rawContact['name'] ?? '').toString().trim();
-        final normalizedName = name.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+        final category = phoneContactCategory(name);
+        if (category == null) continue;
         final now = DateTime.now().toIso8601String();
         final contactRecord = <String, dynamic>{
           'name': name,
@@ -325,7 +333,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           'updatedAt': now,
           'media': <String>[],
         };
-        if (normalizedName.contains('مالک')) {
+        if (category == 'مالک') {
           owners.insert(0, contactRecord);
         } else {
           contactRecord['grade'] = 'خاکستری';
