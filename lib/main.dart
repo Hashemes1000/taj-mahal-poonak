@@ -211,7 +211,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
           const SizedBox(height: 32),
           SizedBox(width: double.infinity, child: FilledButton.icon(
             onPressed: _stopAndClose,
-            icon: const Icon(Icons.stop_circle), label: const Text('توقف و تأیید پیگیری'),
+            icon: const Icon(Icons.stop_circle), label: const Text('توقف هشدار'),
           )),
 
         ]),
@@ -524,6 +524,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (now.difference(created) >= const Duration(days: 60)) {
         file['archived'] = true;
         file['archivedAt'] = now.toIso8601String();
+        _recordActivity('بایگانی خودکار', 'فایل', 'بایگانی خودکار فایل ${file['area'] ?? ''} متری پس از ۶۰ روز', person: (file['owner'] ?? '').toString(), phone: (file['ownerPhone'] ?? '').toString(), persistNow: false);
         changed = true;
       }
     }
@@ -543,6 +544,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final previous = Map<String, dynamic>.from(files[index]);
     files[index].remove('archived');
     files[index].remove('archivedAt');
+    _recordActivity('بازگردانی فایل', 'فایل', 'بازگردانی فایل ${files[index]['area'] ?? ''} متری به فهرست فعال', person: (files[index]['owner'] ?? '').toString(), phone: (files[index]['ownerPhone'] ?? '').toString(), persistNow: false);
     try {
       await persist();
       if (mounted) setState(() {});
@@ -1196,6 +1198,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     final draftPrefs = await SharedPreferences.getInstance();
     await draftPrefs.remove('taj_draft_${kind}_${old?['createdAt'] ?? 'new'}');
+    if (old != null || kind == 'پیگیری') {
+      final label = kind == 'فایل' ? 'ویرایش فایل' : kind == 'مشتری' ? 'ویرایش مشتری' : old == null ? 'ثبت پیگیری' : 'ویرایش پیگیری';
+      _recordActivity(old == null ? 'ثبت پیگیری' : 'ویرایش', kind, '$label: ${(result['name'] ?? result['subject'] ?? result['address'] ?? '').toString()}', person: (result['name'] ?? result['personName'] ?? '').toString(), phone: (result['phone'] ?? result['ownerPhone'] ?? '').toString(), persistNow: false);
+      await persist();
+    }
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -1316,6 +1323,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
     final tomorrow = Jalali.fromDateTime(tz.TZDateTime.now(tz.local)).addDays(1);
+    _recordActivity('انتقال پیگیری', 'پیگیری', 'انتقال پیگیری «${task['subject'] ?? 'پیگیری'}» به فردا', person: (task['personName'] ?? '').toString(), phone: (task['phone'] ?? '').toString(), persistNow: false);
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
     task['completed'] = false;
     final alarmScheduled = await scheduleTaskAlarm(task);
@@ -1332,6 +1340,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
+    _recordActivity('حذف', kind, 'حذف ${kind == 'فایل' ? 'فایل ملک' : kind == 'مشتری' ? 'مشتری' : 'پیگیری'}: ${(removed['name'] ?? removed['subject'] ?? removed['address'] ?? '').toString()}', person: (removed['name'] ?? removed['personName'] ?? '').toString(), phone: (removed['phone'] ?? removed['ownerPhone'] ?? '').toString(), persistNow: false);
     if (kind == 'پیگیری') {
       final alarmId = removed['alarmId'];
       if (alarmId is int && alarmId > 0) {
@@ -1348,6 +1357,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       matchesClientBudgetRecords(client, file);
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
+    if (client['contactCategory'] == 'owner' || client['isDraft'] == true) return <Map<String, dynamic>>[];
     final matches = files.where((file) => file['archived'] != true && _matchesClientBudget(client, file)).toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
@@ -2039,18 +2049,23 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           if (kind == 'پیگیری') Checkbox(
             value: r['completed'] == true,
             onChanged: (v) async {
-              setState(() {
-                r['completed'] = v == true;
-                if (v == true) {
-                  r['completedAt'] = DateTime.now().toIso8601String();
-                } else {
-                  r.remove('completedAt');
-                }
-              });
               if (v == true) {
+                final outcome = await _askFollowUpOutcome(r);
+                if (outcome == null) return;
+                setState(() {
+                  r['completed'] = true;
+                  r['completedAt'] = DateTime.now().toIso8601String();
+                  r['result'] = outcome;
+                });
+                _recordActivity('انجام پیگیری', 'پیگیری', 'نتیجه پیگیری «${r['subject'] ?? 'پیگیری'}»: $outcome', person: (r['personName'] ?? '').toString(), phone: (r['phone'] ?? '').toString(), persistNow: false);
                 final alarmId = r['alarmId'];
                 if (alarmId is int && alarmId > 0) await notifications.cancel(alarmId);
               } else {
+                setState(() {
+                  r['completed'] = false;
+                  r.remove('completedAt');
+                  r.remove('result');
+                });
                 await scheduleTaskAlarm(r);
               }
               await persist();
