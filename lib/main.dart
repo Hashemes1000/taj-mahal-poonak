@@ -50,6 +50,7 @@ Future<void> _scheduleClientReminder(Map<String, dynamic> client) async {
     tz.TZDateTime.from(scheduled, tz.local),
     const NotificationDetails(android: _clientReminderDetails),
     androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
     matchDateTimeComponents: DateTimeComponents.time,
     payload: id,
   );
