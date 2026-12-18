@@ -98,6 +98,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       'clients': restoreList('clients'),
       'tasks': restoreList('tasks'),
       'activityLog': restoredActivityLog,
+      'settings': data['settings'] is Map ? Map<String, dynamic>.from(data['settings'] as Map) : <String, dynamic>{},
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
     };
@@ -177,6 +178,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
 
   Future<void> _finish(String outcome) async {
     if (_saving) return;
+    int? stagedNextAlarmId;
     setState(() => _saving = true);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -188,68 +190,65 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
       final activityLog = (stored['activityLog'] as List? ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final taskId = (widget.data['recordId'] ?? '').toString();
       final taskIndex = tasks.indexWhere((task) => (task['recordId'] ?? '').toString() == taskId);
+      if (taskIndex < 0) {
+        throw StateError('پیگیری مربوط به این هشدار در دفترچه پیدا نشد؛ برای جلوگیری از حذف اشتباه، هشدار لغو نشد.');
+      }
       Map<String, dynamic>? nextTask;
       final now = tz.TZDateTime.now(tz.local);
       final note = _resultController.text.trim();
       final fullResult = outcome + (note.isEmpty ? '' : '؛ ' + note);
-      if (taskIndex >= 0) {
-        final task = tasks[taskIndex];
-        task['completed'] = true;
-        task['completedAt'] = now.toIso8601String();
-        task['result'] = fullResult;
-        if (_continueDaily && task['autoFollowup'] == true) {
-          final due = now.add(const Duration(hours: 24));
-          final jalali = Jalali.fromDateTime(due);
-          final nextId = DateTime.now().microsecondsSinceEpoch.toString();
-          nextTask = <String, dynamic>{
-            'recordId': nextId,
-            'createdAt': DateTime.now().toIso8601String(),
-            'subject': 'پیگیری روزانه: ' + (task['personName'] ?? 'مشتری').toString(),
-            'type': 'تماس',
-            'person': task['person'] ?? 'مشتری',
-            'personName': task['personName'] ?? '',
-            'phone': task['phone'] ?? '',
-            'date': jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0'),
-            'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
-            'description': 'پیگیری خودکار بعدی؛ نتیجه تماس قبلی: ' + fullResult,
-            'completed': false,
-            'autoFollowup': true,
-            'followupSequence': ((task['followupSequence'] ?? 0) as num).toInt() + 1,
-            'customerRecordId': task['customerRecordId'] ?? '',
-          };
-          tasks.insert(0, nextTask);
-        }
-        activityLog.insert(0, {
-          'recordId': now.microsecondsSinceEpoch.toString(),
-          'action': 'تأیید اعلان و ثبت نتیجه',
-          'category': 'پیگیری',
-          'description': 'نتیجه پیگیری ' + (task['personName'] ?? task['subject'] ?? '').toString() + ': ' + fullResult,
-          'person': (task['personName'] ?? '').toString(),
-          'phone': (task['phone'] ?? '').toString(),
-          'createdAt': now.toIso8601String(),
-        });
+      final task = tasks[taskIndex];
+      task['completed'] = true;
+      task['completedAt'] = now.toIso8601String();
+      task['result'] = fullResult;
+      if (_continueDaily && task['autoFollowup'] == true) {
+        final due = now.add(const Duration(hours: 24));
+        final jalali = Jalali.fromDateTime(due);
+        final nextId = DateTime.now().microsecondsSinceEpoch.toString();
+        nextTask = <String, dynamic>{
+          'recordId': nextId,
+          'createdAt': DateTime.now().toIso8601String(),
+          'subject': 'پیگیری روزانه: ' + (task['personName'] ?? 'مشتری').toString(),
+          'type': 'تماس',
+          'person': task['person'] ?? 'مشتری',
+          'personName': task['personName'] ?? '',
+          'phone': task['phone'] ?? '',
+          'date': jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0'),
+          'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
+          'description': 'پیگیری خودکار بعدی؛ نتیجه تماس قبلی: ' + fullResult,
+          'completed': false,
+          'autoFollowup': true,
+          'followupSequence': ((task['followupSequence'] ?? 0) as num).toInt() + 1,
+          'customerRecordId': task['customerRecordId'] ?? '',
+        };
+        tasks.insert(0, nextTask);
       }
-      final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog});
-      final written = await prefs.setString(dataKey, encoded);
-      if (!written || prefs.getString(dataKey) != encoded) {
-        throw StateError('ذخیره نتیجه پیگیری تأیید نشد.');
-      }
-      await notifications.cancel(widget.notificationId);
+      activityLog.insert(0, {
+        'recordId': now.microsecondsSinceEpoch.toString(),
+        'action': 'تأیید اعلان و ثبت نتیجه',
+        'category': 'پیگیری',
+        'description': 'نتیجه پیگیری ' + (task['personName'] ?? task['subject'] ?? '').toString() + ': ' + fullResult,
+        'person': (task['personName'] ?? '').toString(),
+        'phone': (task['phone'] ?? '').toString(),
+        'createdAt': now.toIso8601String(),
+      });
+
+      // Schedule the next daily reminder first. If scheduling or saving fails,
+      // keep the current reminder and do not mark the task as safely completed.
       if (nextTask != null) {
         final identity = (nextTask['createdAt'] ?? nextTask['recordId']).toString();
         var hash = 2166136261;
         for (final unit in identity.codeUnits) {
           hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
         }
-        final nextAlarmId = hash == 0 ? 1 : hash;
-        nextTask['alarmId'] = nextAlarmId;
-        await prefs.setString(dataKey, jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog}));
+        stagedNextAlarmId = hash == 0 ? 1 : hash;
+        nextTask['alarmId'] = stagedNextAlarmId;
         final dueParts = (nextTask['date'] as String).split('-').map(int.parse).toList();
         final timeParts = (nextTask['time'] as String).split(':').map(int.parse).toList();
         final gregorian = Jalali(dueParts[0], dueParts[1], dueParts[2]).toGregorian();
         final when = tz.TZDateTime(tz.local, gregorian.year, gregorian.month, gregorian.day, timeParts[0], timeParts[1]);
         await notifications.zonedSchedule(
-          nextAlarmId,
+          stagedNextAlarmId!,
           'پیگیری روزانه تاج محل',
           (nextTask['subject'] ?? 'پیگیری مشتری').toString(),
           when,
@@ -262,9 +261,6 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             audioAttributesUsage: AudioAttributesUsage.alarm,
             visibility: NotificationVisibility.public, fullScreenIntent: true,
             ongoing: true, autoCancel: false,
-            actions: <AndroidNotificationAction>[
-              AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
-            ],
           )),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -279,6 +275,21 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             'type': nextTask['type'],
           }),
         );
+        final pending = await notifications.pendingNotificationRequests();
+        if (!pending.any((item) => item.id == stagedNextAlarmId)) {
+          throw StateError('یادآور بعدی در گوشی ثبت نشد؛ پیگیری فعلی تکمیل‌شده محسوب نمی‌شود.');
+        }
+      }
+
+      final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog});
+      final written = await prefs.setString(dataKey, encoded);
+      if (!written || prefs.getString(dataKey) != encoded) {
+        throw StateError('ذخیره نتیجه پیگیری تأیید نشد.');
+      }
+      try {
+        await notifications.cancel(widget.notificationId);
+      } catch (error) {
+        debugPrint('Previous alarm cancellation failed: ' + error.toString());
       }
       await FlutterRingtonePlayer().stop();
       if (mounted) {
@@ -286,6 +297,9 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
         Navigator.pop(context);
       }
     } catch (error) {
+      if (stagedNextAlarmId != null) {
+        try { await notifications.cancel(stagedNextAlarmId!); } catch (_) {}
+      }
       debugPrint('Alarm follow-up result save failed: ' + error.toString());
       if (mounted) {
         setState(() => _saving = false);
@@ -501,8 +515,7 @@ Color? fileCardColor(String rawAddress) {
   if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
     return const Color(0xFFE5BD55);
   }
-  if (address.contains('جنتاباد') &&
-      ['شمالی', 'جنوبی', 'مرکزی'].any(address.contains)) {
+  if (address.contains('جنتاباد')) {
     return const Color(0xFF287A50);
   }
   return null;
@@ -823,7 +836,32 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     try {
       if (!await launchUrl(uri)) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازکردن شماره‌گیر ممکن نشد.')));
+        return;
       }
+      var person = '';
+      var category = 'تماس';
+      for (final client in clients) {
+        final candidate = (client['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+        if (candidate == cleaned) {
+          person = (client['name'] ?? '').toString();
+          category = client['contactCategory'] == 'owner' ? 'مالک' : 'مشتری';
+          break;
+        }
+      }
+      if (person.isEmpty) {
+        for (final file in files) {
+          final candidate = (file['ownerPhone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+          if (candidate == cleaned) {
+            person = (file['owner'] ?? '').toString();
+            category = 'مالک';
+            break;
+          }
+        }
+      }
+      _recordActivity('بازکردن شماره‌گیر', category,
+          person.isEmpty ? 'بازکردن شماره‌گیر برای $cleaned' : 'بازکردن شماره‌گیر برای $person',
+          person: person, phone: cleaned, persistNow: false);
+      await persist();
     } catch (error) {
       debugPrint('Taj Mahal call action failed: $error');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('شماره‌گیر گوشی در دسترس نیست.')));
@@ -961,6 +999,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _writeBackupFile(File target) async {
     // Snapshot record metadata so the exported database and media paths belong
     // to one consistent point in time while files are streamed to disk.
+    final preferences = await SharedPreferences.getInstance();
+    final settingsSnapshot = <String, dynamic>{
+      'darkMode': preferences.getBool('taj_dark_mode') ?? darkMode.value,
+      'fileFilters': preferences.getString('taj_file_filters_v1'),
+    };
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
@@ -980,7 +1023,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot, 'activityLog': activitySnapshot}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot, 'activityLog': activitySnapshot, 'settings': settingsSnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -1166,15 +1209,51 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
       final prefs = await SharedPreferences.getInstance();
       final previousStoredData = prefs.getString(dataKey);
+      final previousDarkMode = prefs.getBool('taj_dark_mode');
+      final previousFileFilters = prefs.getString('taj_file_filters_v1');
       final written = await prefs.setString(dataKey, encoded);
       if (!written || prefs.getString(dataKey) != encoded) {
-        // Roll back the persisted database if verification fails.
         if (previousStoredData == null) {
           await prefs.remove(dataKey);
         } else {
           await prefs.setString(dataKey, previousStoredData);
         }
         throw StateError('بررسی اطلاعات بازیابی‌شده ناموفق بود؛ اطلاعات قبلی حفظ شد.');
+      }
+      try {
+        final restoredSettings = Map<String, dynamic>.from(restored['settings'] as Map? ?? const {});
+        if (restoredSettings['darkMode'] is bool) {
+          final ok = await prefs.setBool('taj_dark_mode', restoredSettings['darkMode'] as bool);
+          if (!ok) throw StateError('بازیابی حالت نمایش انجام نشد.');
+        }
+        if (restoredSettings.containsKey('fileFilters')) {
+          final filters = restoredSettings['fileFilters'];
+          final ok = filters is String
+              ? await prefs.setString('taj_file_filters_v1', filters)
+              : await prefs.remove('taj_file_filters_v1');
+          if (!ok) throw StateError('بازیابی تنظیمات فیلتر فایل‌ها انجام نشد.');
+        }
+        if (restoredSettings['darkMode'] is bool) {
+          darkMode.value = restoredSettings['darkMode'] as bool;
+        }
+      } catch (error) {
+        if (previousStoredData == null) {
+          await prefs.remove(dataKey);
+        } else {
+          await prefs.setString(dataKey, previousStoredData);
+        }
+        if (previousDarkMode == null) {
+          await prefs.remove('taj_dark_mode');
+        } else {
+          await prefs.setBool('taj_dark_mode', previousDarkMode);
+        }
+        if (previousFileFilters == null) {
+          await prefs.remove('taj_file_filters_v1');
+        } else {
+          await prefs.setString('taj_file_filters_v1', previousFileFilters);
+        }
+        if (previousDarkMode != null) darkMode.value = previousDarkMode;
+        rethrow;
       }
 
       if (mounted) {
