@@ -70,7 +70,7 @@ jobs:
           if p.exists():
               s = p.read_text()
               if "import java.util.Properties" not in s:
-                  s = "import java.util.Properties\\n\\n" + s
+                  s = "import java.util.Properties\n\n" + s
               if "val signingProperties" not in s:
                   setup = """val signingProperties = Properties()
           val signingPropertiesFile = rootProject.file("key.properties")
@@ -98,7 +98,7 @@ jobs:
               p = Path("android/app/build.gradle")
               s = p.read_text()
               if "import java.util.Properties" not in s:
-                  s = "import java.util.Properties\\n\\n" + s
+                  s = "import java.util.Properties\n\n" + s
               if "def signingProperties" not in s:
                   setup = """def signingProperties = new Properties()
           def signingPropertiesFile = rootProject.file("key.properties")
