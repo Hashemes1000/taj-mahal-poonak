@@ -89,10 +89,15 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
         return record;
       }).toList();
     }
+    final rawActivityLog = data['activityLog'];
+    final restoredActivityLog = rawActivityLog is List
+        ? rawActivityLog.map((item) => Map<String, dynamic>.from(item as Map)).toList()
+        : <Map<String, dynamic>>[];
     return <String, dynamic>{
       'files': restoreList('files'),
       'clients': restoreList('clients'),
       'tasks': restoreList('tasks'),
+      'activityLog': restoredActivityLog,
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
     };
@@ -554,6 +559,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> clients = [];
   List<Map<String, dynamic>> tasks = [];
+  List<Map<String, dynamic>> activityLog = [];
+  String notebookPeriod = 'روز';
+  DateTime notebookDate = DateTime.now();
   String fileSearch = '';
   String fileNeighborhood = 'همه محله‌ها';
   String fileBedrooms = 'همه خواب‌ها';
@@ -716,6 +724,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        activityLog = (d['activityLog'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         // Reclassify legacy auto-imported contacts created by older builds.
         for (final record in clients.where((item) => item['draftSource'] == 'phone_contact')) {
           if (record['contactCategory'] != null) continue;
@@ -756,7 +765,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
-    final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks});
+    final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
     final readBack = p.getString(dataKey);
@@ -779,6 +788,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
+    final activitySnapshot = activityLog.map((item) => Map<String, dynamic>.from(item)).toList();
     final mediaPaths = <String>{};
     for (final record in <Map<String, dynamic>>[...fileSnapshot, ...clientSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
@@ -794,7 +804,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       sink.write('"createdAt":');
       sink.write(jsonEncode(DateTime.now().toIso8601String()));
       sink.write(',"data":');
-      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot}));
+      sink.write(jsonEncode({'files': fileSnapshot, 'clients': clientSnapshot, 'tasks': taskSnapshot, 'activityLog': activitySnapshot}));
       sink.write(',"media":{');
 
       var first = true;
@@ -970,10 +980,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
       final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
+      final nextActivityLog = List<Map<String, dynamic>>.from(restored['activityLog'] as List? ?? const []);
       final encoded = jsonEncode({
         'files': nextFiles,
         'clients': nextClients,
         'tasks': nextTasks,
+        'activityLog': nextActivityLog,
       });
 
       final prefs = await SharedPreferences.getInstance();
@@ -994,6 +1006,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           files = nextFiles;
           clients = nextClients;
           tasks = nextTasks;
+          activityLog = nextActivityLog;
           _matchingCacheReady = false;
           _matchingFileIdsByClient.clear();
           _matchingFilesById.clear();
