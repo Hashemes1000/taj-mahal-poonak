@@ -35,6 +35,15 @@ void main() {
     });
   });
 
+  group('Phone contact classification', () {
+    test('routes only explicit customer, purchase, and owner labels', () {
+      expect(app.phoneContactCategory('مشتری علی رضایی'), 'مشتری');
+      expect(app.phoneContactCategory('خرید خانم رضایی'), 'مشتری');
+      expect(app.phoneContactCategory('مالک آقای محمدی'), 'مالک');
+      expect(app.phoneContactCategory('علی رضایی'), isNull);
+    });
+  });
+
   group('Persian voice classification', () {
     test('recognizes customer grade phrases', () {
       expect(app.customerGradeFromVoice('درجه مشتری طلایی'), 'طلایی');
