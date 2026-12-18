@@ -2073,6 +2073,7 @@ class _RecordFormState extends State<RecordForm> {
   final picker = ImagePicker();
   final speech = stt.SpeechToText();
   bool listening = false;
+  bool speechInitialized = false;
   bool draftFinalized = false;
   Timer? draftTimer;
   String recognized = '';
@@ -2282,39 +2283,68 @@ class _RecordFormState extends State<RecordForm> {
     recognized = '';
     voiceTransferredFields.clear();
     try {
-      final ok = await speech.initialize(
-        onStatus: (status) {
-          if (status == 'done' || status == 'notListening') {
-            Future.delayed(const Duration(milliseconds: 350), () {
-              if (!mounted || !listening) return;
-              final finalTranscript = [voiceBase, recognized]
-                  .where((part) => part.trim().isNotEmpty)
-                  .join(' ')
-                  .trim();
-              if (finalTranscript.isNotEmpty) {
-                _persistCompleteVoiceText(finalTranscript);
-                parseVoice(finalTranscript, finalChunk: true);
-              }
-              if (mounted) setState(() => listening = false);
-            });
-          }
-        },
-        onError: (error) {
-          if (mounted) {
-            setState(() => listening = false);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطای تشخیص صدا: ' + error.errorMsg)));
-          }
-        },
-      );
-      if (!ok) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار فعال نیست یا مجوز میکروفون داده نشده است.')));
-        return;
+      if (!speechInitialized) {
+        final ok = await speech.initialize(
+          onStatus: (status) {
+            if (status == 'done' || status == 'notListening') {
+              Future.delayed(const Duration(milliseconds: 450), () {
+                if (!mounted || !listening) return;
+                final finalTranscript = [voiceBase, recognized]
+                    .where((part) => part.trim().isNotEmpty)
+                    .join(' ')
+                    .trim();
+                if (finalTranscript.isNotEmpty) {
+                  _persistCompleteVoiceText(finalTranscript);
+                  parseVoice(finalTranscript, finalChunk: true);
+                }
+                recognized = '';
+                if (mounted) setState(() => listening = false);
+              });
+            }
+          },
+          onError: (error) {
+            final finalTranscript = [voiceBase, recognized]
+                .where((part) => part.trim().isNotEmpty)
+                .join(' ')
+                .trim();
+            if (finalTranscript.isNotEmpty) {
+              _persistCompleteVoiceText(finalTranscript);
+              parseVoice(finalTranscript, finalChunk: true);
+            }
+            recognized = '';
+            if (mounted) {
+              setState(() => listening = false);
+              final code = error.errorMsg.toLowerCase();
+              final message = code.contains('no_match') || code.contains('no-match')
+                  ? 'صدای واضحی تشخیص داده نشد؛ متن‌های قبلی حفظ شدند. کمی نزدیک‌تر و شمرده‌تر صحبت کن.'
+                  : 'تشخیص صدا با خطا روبه‌رو شد؛ متن‌های قبلی حفظ شدند. دوباره تلاش کن. ($code)';
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+            }
+          },
+        );
+        if (!ok) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار فعال نیست یا مجوز میکروفون داده نشده است.')));
+          return;
+        }
+        speechInitialized = true;
       }
       final locales = await speech.locales();
-      var localeId = 'fa_IR';
-      for (final locale in locales) {
+      final persianLocale = locales.where((locale) {
         final id = locale.localeId.toLowerCase().replaceAll('-', '_');
-        if (id == 'fa_ir' || id == 'fa') { localeId = locale.localeId; break; }
+        return id == 'fa' || id.startsWith('fa_');
+      }).firstOrNull;
+      final systemLocale = persianLocale == null ? await speech.systemLocale() : null;
+      final systemId = systemLocale?.localeId.toLowerCase().replaceAll('-', '_') ?? '';
+      final localeId = persianLocale?.localeId ??
+          ((systemId == 'fa' || systemId.startsWith('fa_')) ? systemLocale!.localeId : null);
+      if (localeId == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('زبان فارسی در سرویس تشخیص گفتار گوشی فعال نیست. زبان فارسی را در تنظیمات تایپ صوتی یا Google Speech Services فعال کن.'),
+            duration: Duration(seconds: 5),
+          ));
+        }
+        return;
       }
       setState(() => listening = true);
       await speech.listen(
