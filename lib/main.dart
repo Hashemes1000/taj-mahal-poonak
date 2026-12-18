@@ -1462,7 +1462,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: tiffany, borderRadius: BorderRadius.circular(18)), child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('دستیار هوشمند تاج محل', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
         SizedBox(height: 8), Text('مدیریت فایل‌های ملکی، مشتریان و پیگیری‌ها'),
-        SizedBox(height: 12), Text('برنامه‌نویس: هاشم اسماعیلی'),
+        SizedBox(height: 12), Text('طراح و پیاده‌ساز: هاشم اسماعیلی'),
         Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
       ])),
       const SizedBox(height: 14),
@@ -1590,7 +1590,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     const Card(child: ListTile(
       leading: Icon(Icons.info_outline, color: brand),
       title: Text('دستیار هوشمند تاج محل'),
-      subtitle: Text('نسخه خصوصی اندروید | برنامه‌نویس: هاشم اسماعیلی'),
+      subtitle: Text('نسخه خصوصی اندروید | طراح و پیاده‌ساز: هاشم اسماعیلی'),
     )),
   ]);
 
