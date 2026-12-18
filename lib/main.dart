@@ -2526,6 +2526,21 @@ class _RecordFormState extends State<RecordForm> {
       if (parsedBudget != null && parsedBudget > 0) {
         _setVoiceField('budget', _toman(parsedBudget));
       }
+      // Extract minimum requested area into the structured Request field,
+      // while preserving the original full dictation in Notes below.
+      const areaNumberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد)';
+      final minimumAreaMatch = RegExp(
+        r'(?:حداقل(?:\\s*متراژ)?\\s*|از\\s*)?([0-9]+|' + areaNumberWords +
+        r'(?:\\s+و\\s+' + areaNumberWords + r')?)\\s*متر\\s*(?:به\\s*بالا|و\\s*بیشتر|به\\s*بیشتر)?'
+      ).firstMatch(text);
+      if (minimumAreaMatch != null &&
+          (RegExp(r'حداقل|به\\s*بالا|بیشتر').hasMatch(text))) {
+        final rawArea = minimumAreaMatch.group(1)!.trim();
+        final minimumArea = int.tryParse(rawArea) ?? _persianNumberWords(rawArea);
+        if (minimumArea > 0) {
+          _setVoiceField('request', 'حداقل متراژ: $minimumArea متر به بالا');
+        }
+      }
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       if (finalChunk) {
