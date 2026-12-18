@@ -333,11 +333,15 @@ jobs:
               "takePendingContacts", "ackPendingContacts",
               "Timer.periodic(const Duration(seconds: 2)",
               "unawaited(_startContactWatcher())",
+              "const Duration(days: 60)", "file['archived'] = true",
+              "بایگانی ۶۰روزه", "contactCategory", "name.contains('مالک')", "name.contains('خرید')",
           ]
           required_native = [
               '"takePendingContacts" ->', '"ackPendingContacts" ->',
               'HandlerThread("TajContactWatcher")',
               "android.permission.READ_CONTACTS",
+              "migratingLegacyIndex",
+              'val signature = "$norm|${name.trim().lowercase()}"',
           ]
           missing = [item for item in required_dart if item not in dart]
           missing += [item for item in required_native if item not in workflow]
