@@ -48,10 +48,10 @@ jobs:
           # flutter_plugin_android_lifecycle now requires compileSdk 36.
           if p.name == "build.gradle.kts":
               import re
-              s, count = re.subn(r"compileSdk\\s*=\\s*[^\\n]+", "compileSdk = 36", s, count=1)
+              s, count = re.subn(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 36", s, count=1)
           else:
               import re
-              s, count = re.subn(r"compileSdkVersion\\s+[^\\n]+", "compileSdkVersion 36", s, count=1)
+              s, count = re.subn(r"compileSdkVersion\s+[^\n]+", "compileSdkVersion 36", s, count=1)
           if count != 1:
               raise SystemExit("Could not set Android compileSdk to 36")
           p.write_text(s)
