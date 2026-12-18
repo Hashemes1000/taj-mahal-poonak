@@ -613,6 +613,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   bool _contactImportInProgress = false;
   Timer? _contactImportTimer;
   bool _dailyBackupInProgress = false;
+  bool _dailyBackupPending = false;
   bool showArchivedFiles = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
@@ -1055,11 +1056,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (readBack != encoded) {
       throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
     }
-    // Keep the interactive save path short. The full daily snapshot is written
-    // asynchronously so large media collections cannot block the filing screen.
-    unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
-      debugPrint('Automatic local backup failed: $error');
-    }));
+    // Serialize local snapshots. If data changes while a large backup is being
+    // written, queue one more snapshot so the latest saved state is included.
+    if (_dailyBackupInProgress) {
+      _dailyBackupPending = true;
+    } else {
+      unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
+        debugPrint('Automatic local backup failed: $error');
+      }));
+    }
   }
 
   // Write the existing v1 JSON backup format incrementally. Media bytes are
@@ -1169,6 +1174,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       await _writeBackupFile(File('${dir.path}/$name'));
     } finally {
       _dailyBackupInProgress = false;
+      if (_dailyBackupPending && mounted) {
+        _dailyBackupPending = false;
+        unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
+          debugPrint('Queued automatic local backup failed: $error');
+        }));
+      }
     }
   }
 
@@ -1240,6 +1251,18 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
 
       if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تأیید بازیابی اطلاعات'),
+          content: const Text('اطلاعات فعلی برنامه با اطلاعات نسخه پشتیبان جایگزین می‌شود. قبل از ادامه مطمئن شو فایل پشتیبان موردنظر را انتخاب کرده‌ای.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('تأیید و بازیابی')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
       showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -1291,6 +1314,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       try {
         final restoredSettings = Map<String, dynamic>.from(restored['settings'] as Map? ?? const {});
+        Map<String, dynamic>? restoredFilters;
+        if (restoredSettings['fileFilters'] is String) {
+          restoredFilters = Map<String, dynamic>.from(jsonDecode(restoredSettings['fileFilters'] as String) as Map);
+        }
         if (restoredSettings['darkMode'] is bool) {
           final ok = await prefs.setBool('taj_dark_mode', restoredSettings['darkMode'] as bool);
           if (!ok) throw StateError('بازیابی حالت نمایش انجام نشد.');
@@ -1301,6 +1328,22 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               ? await prefs.setString('taj_file_filters_v1', filters)
               : await prefs.remove('taj_file_filters_v1');
           if (!ok) throw StateError('بازیابی تنظیمات فیلتر فایل‌ها انجام نشد.');
+          fileSearch = (restoredFilters?['search'] ?? '').toString();
+          fileSearchController.text = fileSearch;
+          fileNeighborhood = (restoredFilters?['neighborhood'] ?? 'همه محله‌ها').toString();
+          fileBedrooms = (restoredFilters?['bedrooms'] ?? 'همه خواب‌ها').toString();
+          fileDateFilter = (restoredFilters?['dateFilter'] ?? 'همه تاریخ‌ها').toString();
+          fileSort = (restoredFilters?['sort'] ?? 'جدیدترین').toString();
+          fileMinArea = (restoredFilters?['minArea'] ?? '').toString();
+          fileMaxArea = (restoredFilters?['maxArea'] ?? '').toString();
+          fileMinPrice = (restoredFilters?['minPrice'] ?? '').toString();
+          fileMaxPrice = (restoredFilters?['maxPrice'] ?? '').toString();
+          fileFloor = (restoredFilters?['floor'] ?? '').toString();
+          fileYear = (restoredFilters?['year'] ?? '').toString();
+          fileParking = (restoredFilters?['parking'] ?? 'همه').toString();
+          fileElevator = (restoredFilters?['elevator'] ?? 'همه').toString();
+          fileStorage = (restoredFilters?['storage'] ?? 'همه').toString();
+          fileBalcony = (restoredFilters?['balcony'] ?? 'همه').toString();
         }
         if (restoredSettings['darkMode'] is bool) {
           darkMode.value = restoredSettings['darkMode'] as bool;
