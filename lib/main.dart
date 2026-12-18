@@ -1954,7 +1954,7 @@ class _RecordFormState extends State<RecordForm> {
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
-      : ['subject','type','person','personName','phone','date','time','description'];
+      : ['subject','type','person','personName','phone','date','time','priority','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
@@ -1962,13 +1962,14 @@ class _RecordFormState extends State<RecordForm> {
     'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'توضیحات تکمیلی',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
-    'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','description':'شرح پیگیری'
+    'type':'نوع پیگیری','personName':'نام مشتری یا مالک','date':'تاریخ پیگیری','time':'ساعت پیگیری','priority':'اولویت پیگیری','description':'شرح پیگیری'
   };
 
   @override
   void initState() {
     super.initState();
     for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    if (widget.kind == 'پیگیری' && widget.old == null) c['priority']?.text = 'عادی';
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
       c['price']?.addListener(_recalculatePricePerMeter);
@@ -2857,6 +2858,8 @@ class _RecordFormState extends State<RecordForm> {
             )
           : widget.kind == 'پیگیری' && k == 'person'
           ? DropdownButtonFormField<String>(value: ['مشتری','مالک'].contains(c[k]?.text) ? c[k]!.text : 'مشتری', decoration: InputDecoration(labelText: labels[k]), items: const [DropdownMenuItem(value: 'مشتری', child: Text('پیگیری مشتری')), DropdownMenuItem(value: 'مالک', child: Text('پیگیری مالک'))], onChanged: (v) { if (v != null) { c[k]!.text = v; scheduleDraftSave(); } })
+          : widget.kind == 'پیگیری' && k == 'priority'
+          ? DropdownButtonFormField<String>(value: ['فوری','بالا','عادی'].contains(c[k]?.text) ? c[k]!.text : 'عادی', decoration: InputDecoration(labelText: labels[k]), items: const [DropdownMenuItem(value: 'فوری', child: Text('فوری')), DropdownMenuItem(value: 'بالا', child: Text('بالا')), DropdownMenuItem(value: 'عادی', child: Text('عادی'))], onChanged: (v) { if (v != null) { c[k]!.text = v; scheduleDraftSave(); setState(() {}); } })
           : widget.kind == 'مشتری' && k == 'gender'
           ? DropdownButtonFormField<String>(value: ['خانم','آقا'].contains(c[k]?.text) ? c[k]!.text : null, decoration: InputDecoration(labelText: labels[k]), hint: const Text('تشخیص خودکار با ویس یا انتخاب دستی'), items: const [DropdownMenuItem(value: 'خانم', child: Text('خانم')), DropdownMenuItem(value: 'آقا', child: Text('آقا'))], onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); })
           : widget.kind == 'مشتری' && k == 'grade'
