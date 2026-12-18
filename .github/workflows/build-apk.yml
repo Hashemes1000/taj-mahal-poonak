@@ -373,7 +373,14 @@ jobs:
                       val source = File(sourcePath)
                       if (!source.isFile) throw IllegalStateException("Staged backup file does not exist")
                       val destination = Uri.parse(rawUri)
-                      val output = contentResolver.openOutputStream(destination, "wt")
+                      // Some Android document providers reject the truncate mode
+                      // even though they support ordinary write mode. Try both so the
+                      // selected destination works across SAF providers.
+                      val output = try {
+                        contentResolver.openOutputStream(destination, "wt")
+                      } catch (_: Exception) {
+                        null
+                      } ?: contentResolver.openOutputStream(destination, "w")
                         ?: throw IllegalStateException("Cannot open selected backup destination")
                       var total = 0L
                       FileInputStream(source).use { input ->
