@@ -462,9 +462,7 @@ jobs:
       - name: Analyze
         run: flutter analyze lib test --no-fatal-infos --no-fatal-warnings
       - name: Build release APK
-        run: |
-          cd android
-          ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
+        run: flutter build apk --release
       - name: Verify APK package, label, version and signature
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
