@@ -749,6 +749,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Future<void> _archiveExpiredFiles() async {
     final snapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
+    final activitySnapshot = activityLog.map((item) => Map<String, dynamic>.from(item)).toList();
     final now = DateTime.now();
     var changed = false;
     for (final file in files) {
@@ -768,6 +769,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (mounted) setState(() {});
     } catch (error) {
       files = snapshot;
+      activityLog = activitySnapshot;
       debugPrint('Automatic 60-day archive failed: $error');
     }
   }
@@ -776,6 +778,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final index = files.indexWhere((item) => item['recordId'] == file['recordId']);
     if (index < 0) return;
     final previous = Map<String, dynamic>.from(files[index]);
+    final previousActivityLog = activityLog.map((item) => Map<String, dynamic>.from(item)).toList();
     files[index].remove('archived');
     files[index].remove('archivedAt');
     _recordActivity('بازگردانی فایل', 'فایل', 'بازگردانی فایل ${files[index]['area'] ?? ''} متری به فهرست فعال', person: (files[index]['owner'] ?? '').toString(), phone: (files[index]['ownerPhone'] ?? '').toString(), persistNow: false);
@@ -785,6 +788,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فایل به دفتر فایل‌های فعال بازگردانده شد.')));
     } catch (error) {
       files[index] = previous;
+      activityLog = previousActivityLog;
       if (mounted) setState(() {});
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازگردانی فایل انجام نشد: $error')));
     }
@@ -1738,25 +1742,73 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
+    final previousTask = Map<String, dynamic>.from(task);
+    final previousActivityLog = activityLog.map((item) => Map<String, dynamic>.from(item)).toList();
     final tomorrow = Jalali.fromDateTime(tz.TZDateTime.now(tz.local)).addDays(1);
     _recordActivity('انتقال پیگیری', 'پیگیری', 'انتقال پیگیری «${task['subject'] ?? 'پیگیری'}» به فردا', person: (task['personName'] ?? '').toString(), phone: (task['phone'] ?? '').toString(), persistNow: false);
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
     task['completed'] = false;
-    final alarmScheduled = await scheduleTaskAlarm(task);
-    await persist();
-    if (mounted) {
-      setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(alarmScheduled ? 'پیگیری به فردا منتقل و آلارم آن ثبت شد.' : 'پیگیری به فردا منتقل شد؛ خطای آلارم: ${lastAlarmError ?? 'علت مشخص نشد'}'),
-      ));
+    try {
+      final alarmScheduled = await scheduleTaskAlarm(task);
+      await persist();
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(alarmScheduled ? 'پیگیری به فردا منتقل و آلارم آن ثبت شد.' : 'پیگیری به فردا منتقل شد؛ خطای آلارم: ${lastAlarmError ?? 'علت مشخص نشد'}'),
+        ));
+      }
+    } catch (error) {
+      task
+        ..clear()
+        ..addAll(previousTask);
+      activityLog = previousActivityLog;
+      final oldAlarm = task['alarmId'];
+      if (oldAlarm is int && oldAlarm > 0) {
+        try { await scheduleTaskAlarm(task); } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('انتقال پیگیری ذخیره نشد؛ اطلاعات قبلی حفظ شد: $error')));
+      }
     }
   }
 
   Future<void> remove(String kind, int index) async {
     final list = listFor(kind);
-    if (index < 0 || index >= list.length) return;
+    if (index < 0 || index >= list.length || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('تأیید حذف'),
+        content: Text('آیا از حذف این ${kind == 'فایل' ? 'فایل ملک' : kind == 'مشتری' ? 'مشتری' : 'پیگیری'} مطمئن هستی؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || index >= list.length) return;
     final removed = list[index];
+    final previousActivityLog = activityLog.map((item) => Map<String, dynamic>.from(item)).toList();
+    final prefs = await SharedPreferences.getInstance();
+    final previousStoredData = prefs.getString(dataKey);
     _recordActivity('حذف', kind, 'حذف ${kind == 'فایل' ? 'فایل ملک' : kind == 'مشتری' ? 'مشتری' : 'پیگیری'}: ${(removed['name'] ?? removed['subject'] ?? removed['address'] ?? '').toString()}', person: (removed['name'] ?? removed['personName'] ?? '').toString(), phone: (removed['phone'] ?? removed['ownerPhone'] ?? '').toString(), persistNow: false);
+    setState(() => list.removeAt(index));
+    try {
+      await persist();
+    } catch (error) {
+      setState(() {
+        list.insert(index, removed);
+        activityLog = previousActivityLog;
+      });
+      if (previousStoredData == null) {
+        await prefs.remove(dataKey);
+      } else {
+        await prefs.setString(dataKey, previousStoredData);
+      }
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('حذف ذخیره نشد؛ اطلاعات قبلی حفظ شد: $error')));
+      return;
+    }
     if (kind == 'پیگیری') {
       final alarmId = removed['alarmId'];
       if (alarmId is int && alarmId > 0) {
@@ -1764,8 +1816,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         catch (error) { debugPrint('Taj Mahal alarm cancellation failed: $error'); }
       }
     }
-    setState(() => list.removeAt(index));
-    await persist();
   }
 
   // تنها معیار تطبیق: اختلاف قیمت کل فایل با بودجه مشتری حداکثر ۳ میلیارد.
@@ -2309,9 +2359,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     )),
   ]);
 
-  void _recordActivity(String action, String category, String description, {String person = '', String phone = '', bool persistNow = true}) {
+  Map<String, dynamic> _recordActivity(String action, String category, String description, {String person = '', String phone = '', bool persistNow = true}) {
     final now = DateTime.now();
-    activityLog.insert(0, {
+    final entry = <String, dynamic>{
       'recordId': now.microsecondsSinceEpoch.toString(),
       'action': action,
       'category': category,
@@ -2319,10 +2369,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       'person': person,
       'phone': phone,
       'createdAt': now.toIso8601String(),
-    });
+    };
+    activityLog.insert(0, entry);
     if (activityLog.length > 10000) activityLog.removeRange(10000, activityLog.length);
     if (mounted) setState(() {});
     if (persistNow) unawaited(persist());
+    return entry;
   }
 
   Future<String?> _askFollowUpOutcome(Map<String, dynamic> task) async {
