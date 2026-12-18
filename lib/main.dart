@@ -227,11 +227,10 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // Purple neighborhoods take priority over broader keyword matches.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFF70408F);
+    return const Color(0xFFE67E22);
   }
-  if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
+  if (['شهرکهما', 'همیلا'].any(address.contains)) {
     return const Color(0xFFE5BD55);
   }
   if (address.contains('جنتاباد') &&
