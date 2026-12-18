@@ -1276,7 +1276,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'createdAt': now.toIso8601String(),
       };
       entry['text'] = controller.text.trim();
-      entry['date'] = _jalaliTodayKey();
+      entry['date'] = existing == null ? _jalaliTodayKey() : (existing['date'] ?? _jalaliTodayKey());
       entry['updatedAt'] = now.toIso8601String();
       if (existing == null) dailyLogs.insert(0, entry);
       await persist();
@@ -1379,7 +1379,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       Row(children: [
         Expanded(child: metric('فایل‌ها', files.length, Icons.apartment)),
         Expanded(child: metric('مشتری‌ها', clients.length, Icons.people)),
-        Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.alarm)),
+        Expanded(child: metric('پیگیری‌ها', tasks.length, Icons.event_note)),
       ]),
       const SizedBox(height: 14),
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
