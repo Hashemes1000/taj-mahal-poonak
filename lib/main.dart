@@ -295,7 +295,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _importPendingContactDrafts();
+    if (state == AppLifecycleState.resumed) {
+      _archiveExpiredFiles();
+      _importPendingContactDrafts();
+    }
   }
 
   Future<void> _startContactWatcher() async {
@@ -373,6 +376,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
   bool showTaskHistory = false;
+  bool showArchivedFiles = false;
   final TextEditingController fileSearchController = TextEditingController();
 
   Future<void> _callPhone(String phone) async {
@@ -443,8 +447,40 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
+    await _archiveExpiredFiles();
     if (mounted) setState(() => busy = false);
     await _startContactWatcher();
+  }
+
+  Future<void> _archiveExpiredFiles() async {
+    final now = DateTime.now();
+    var changed = false;
+    for (final file in files) {
+      if (file['archived'] == true) continue;
+      final createdAt = DateTime.tryParse((file['createdAt'] ?? '').toString());
+      if (createdAt == null) continue;
+      if (now.difference(createdAt).inDays >= 60) {
+        file['archived'] = true;
+        file['archivedAt'] = now.toIso8601String();
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    _matchingCacheReady = false;
+    _matchingFileIdsByClient.clear();
+    _matchingClientIdsByFile.clear();
+    _matchingFilesById.clear();
+    _matchingClientsById.clear();
+    await persist();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> restoreArchivedFile(Map<String, dynamic> file) async {
+    file['archived'] = false;
+    file.remove('archivedAt');
+    _refreshMatchingForFile(file);
+    await persist();
+    if (mounted) setState(() {});
   }
 
   Future<void> persist() async {
@@ -1385,6 +1421,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (list.isEmpty && kind != 'فایل' && kind != 'پیگیری') return Center(child: Text('هنوز موردی ثبت نشده است.'));
     var ordered = List<Map<String, dynamic>>.from(list);
     if (kind == 'فایل') {
+      ordered = ordered.where((r) => (r['archived'] == true) == showArchivedFiles).toList();
       final q = fileSearch.trim().toLowerCase();
       ordered = ordered.where((r) {
         final hay = r.values.map((v) => v?.toString() ?? '').join(' ').toLowerCase();
@@ -1441,10 +1478,21 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return ListView.builder(padding: const EdgeInsets.fromLTRB(10, 10, 10, 90), itemCount: ordered.length + headerCount + (headerCount == 1 && ordered.isEmpty ? 1 : 0), itemBuilder: (context, i) {
       if (hasFileHeader && i == 0) return Padding(
         padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: Row(children: [
-          Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
-          const SizedBox(width: 8),
-          IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+        child: Column(children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment<bool>(value: false, label: Text('فایل‌های فعال'), icon: Icon(Icons.apartment)),
+              ButtonSegment<bool>(value: true, label: Text('بایگانی'), icon: Icon(Icons.archive_outlined)),
+            ],
+            selected: <bool>{showArchivedFiles},
+            onSelectionChanged: (value) => setState(() => showArchivedFiles = value.first),
+          ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: TextField(controller: fileSearchController, decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی مالک، شماره، محله یا مشخصات'), onChanged: (v) { setState(() => fileSearch = v); _saveFileFilters(); })),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
+          ]),
         ]),
       );
       if (hasTaskHeader && i == 0) return Padding(
@@ -1461,7 +1509,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final recordIndex = i - headerCount;
       if (headerCount == 1 && ordered.isEmpty) return Padding(
         padding: const EdgeInsets.all(24),
-        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
+        child: Center(child: Text(hasFileHeader
+          ? (showArchivedFiles ? 'فایل بایگانی‌شده‌ای پیدا نشد.' : 'فایلی با این فیلترها پیدا نشد.')
+          : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
       );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
@@ -1561,7 +1611,22 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 label: const Text('پیگیری همین الان'))),
             Row(children: [
               const Spacer(),
-              PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'edit') edit(kind, old: r, index: originalIndex);
+                  if (v == 'tomorrow') moveTaskToTomorrow(r);
+                  if (v == 'restore') restoreArchivedFile(r);
+                  if (v == 'delete') remove(kind, originalIndex);
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('ویرایش')),
+                  if (kind == 'فایل' && r['archived'] == true)
+                    const PopupMenuItem(value: 'restore', child: Text('بازگرداندن به فایل‌های فعال')),
+                  if (kind == 'پیگیری' && r['completed'] != true)
+                    const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')),
+                  const PopupMenuItem(value: 'delete', child: Text('حذف')),
+                ],
+              )
             ])
           ]))
         ]))),
