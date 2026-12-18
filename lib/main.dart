@@ -442,7 +442,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _importPendingContactDrafts() async {
     if (_contactImportInProgress || !mounted) return;
     _contactImportInProgress = true;
-    final previousClients = List<Map<String, dynamic>>.from(clients);
+    final previousClients = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     try {
       // Acknowledge the native queue only after successful persistence.
       // Unrelated contacts are intentionally ignored instead of becoming customers.
