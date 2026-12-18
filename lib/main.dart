@@ -402,6 +402,8 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   bool _contactWatcherStarted = false;
+  bool _contactImportInProgress = false;
+  Timer? _contactImportTimer;
   bool _dailyBackupInProgress = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
@@ -410,7 +412,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _importPendingContactDrafts();
+    if (state == AppLifecycleState.resumed) {
+      if (!_contactWatcherStarted) {
+        _startContactWatcher();
+      } else {
+        _importPendingContactDrafts();
+      }
+    }
   }
 
   Future<void> _startContactWatcher() async {
@@ -418,20 +426,33 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     try {
       final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
       _contactWatcherStarted = started;
-      if (started) await _importPendingContactDrafts();
+      if (started) {
+        _contactImportTimer ??= Timer.periodic(const Duration(seconds: 2), (_) {
+          if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+            _importPendingContactDrafts();
+          }
+        });
+        await _importPendingContactDrafts();
+      }
     } catch (e) { debugPrint('Contact watcher start failed: $e'); }
   }
 
   Future<void> _importPendingContactDrafts() async {
+    if (_contactImportInProgress || !mounted) return;
+    _contactImportInProgress = true;
     try {
+      // Native queue is read without deleting it. Acknowledge only after the
+      // corresponding customer records are durably persisted.
       final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
       if (rows.isEmpty || !mounted) return;
       var changed = false;
+      final acknowledgedPhones = <String>[];
       for (final rawContact in rows) {
         if (rawContact is! Map) continue;
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
         if (normalized.length < 7) continue;
+        acknowledgedPhones.add(phone);
         final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (alreadyExists) continue;
         clients.insert(0, {
@@ -449,7 +470,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         await persist();
         if (mounted) setState(() {});
       }
-    } catch (e) { debugPrint('Pending contact import failed: $e'); }
+      if (acknowledgedPhones.isNotEmpty) {
+        await _contactChannel.invokeMethod<void>('ackPendingContacts', {'phones': acknowledgedPhones});
+      }
+    } catch (e) {
+      debugPrint('Pending contact import failed: $e');
+    } finally {
+      _contactImportInProgress = false;
+    }
   }
 
   int tab = 0;
@@ -580,6 +608,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     fileSearchController.dispose();
+    _contactImportTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
