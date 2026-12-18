@@ -1195,6 +1195,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> showDailyLogs() async {
+    final todayKey = _jalaliTodayKey();
+    final todayFiles = files.where(_createdToday).length;
+    final todayClients = clients.where(_createdToday).length;
+    final todayTasks = tasks.where((task) => _normalizedTaskDateKey(task['date']) == todayKey).length;
+    final completedToday = tasks.where(_completedToday).length;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1215,6 +1220,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   label: const Text('یادداشت جدید'),
                 ),
               ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text('امروز: $todayFiles فایل ثبت‌شده | $todayClients مشتری | $todayTasks پیگیری | $completedToday انجام‌شده',
+                  style: TextStyle(fontSize: 12, color: Theme.of(sheetContext).colorScheme.onSurfaceVariant)),
+              ),
             ),
             Expanded(
               child: dailyLogs.isEmpty
