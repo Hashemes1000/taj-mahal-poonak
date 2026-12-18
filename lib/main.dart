@@ -113,10 +113,77 @@ String? customerGradeFromVoice(String input) {
 }
 
 String? phoneContactCategory(String name) {
-  final normalized = name.replaceAll('ي', 'ی').replaceAll('ك', 'ک').trim();
+  final normalized = name
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[\u200c\s]+'), ' ')
+      .trim();
   if (normalized.contains('مالک')) return 'مالک';
-  if (normalized.contains('مشتری') || normalized.contains('خرید')) return 'مشتری';
+  if (normalized.contains('خرید')) return 'مشتری';
   return null;
+}
+
+const Map<String, int> _spokenPersianNumbers = <String, int>{
+  'یک': 1, 'یه': 1, 'دو': 2, 'سه': 3, 'چهار': 4, 'پنج': 5,
+  'شش': 6, 'شیش': 6, 'هفت': 7, 'هشت': 8, 'نه': 9, 'ده': 10,
+  'یازده': 11, 'دوازده': 12, 'سیزده': 13, 'چهارده': 14,
+  'پانزده': 15, 'شانزده': 16, 'هفده': 17, 'هجده': 18,
+  'هیجده': 18, 'نوزده': 19, 'بیست': 20, 'سی': 30, 'چهل': 40,
+  'پنجاه': 50, 'شصت': 60, 'هفتاد': 70, 'هشتاد': 80, 'نود': 90,
+  'صد': 100, 'دویست': 200, 'سیصد': 300, 'چهارصد': 400,
+  'پانصد': 500, 'ششصد': 600, 'هفتصد': 700, 'هشتصد': 800,
+  'نهصد': 900,
+};
+
+int _spokenNumberValue(String token) {
+  final digits = token.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+  final normalizedDigits = digits
+      .replaceAll('۰','0').replaceAll('۱','1').replaceAll('۲','2')
+      .replaceAll('۳','3').replaceAll('۴','4').replaceAll('۵','5')
+      .replaceAll('۶','6').replaceAll('۷','7').replaceAll('۸','8')
+      .replaceAll('۹','9').replaceAll('٠','0').replaceAll('١','1')
+      .replaceAll('٢','2').replaceAll('٣','3').replaceAll('٤','4')
+      .replaceAll('٥','5').replaceAll('٦','6').replaceAll('٧','7')
+      .replaceAll('٨','8').replaceAll('٩','9');
+  return int.tryParse(normalizedDigits) ?? _spokenPersianNumbers[digits] ?? 0;
+}
+
+/// Converts spoken Persian money into Toman. A remainder after "میلیارد"
+/// without an explicit unit is interpreted as millions (e.g. 47 billion + 500
+/// means 47.5 billion), matching common real-estate speech.
+int spokenAmountToman(String input) {
+  final normalized = input
+      .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+      .replaceAll('٬', ' ').replaceAll(',', ' ')
+      .replaceAll('،', ' ').replaceAll('و', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final tokens = normalized.split(' ').where((x) => x.isNotEmpty).toList();
+  var total = 0;
+  var current = 0;
+  var lastScale = 0;
+  var foundScale = false;
+  for (final token in tokens) {
+    final number = _spokenNumberValue(token);
+    if (number > 0) {
+      current += number;
+      continue;
+    }
+    if (token == 'میلیارد' || token == 'میلیون' || token == 'هزار') {
+      final scale = token == 'میلیارد'
+          ? 1000000000
+          : token == 'میلیون' ? 1000000 : 1000;
+      total += (current == 0 ? 1 : current) * scale;
+      current = 0;
+      lastScale = scale;
+      foundScale = true;
+    }
+  }
+  if (current > 0) {
+    total += current * (lastScale == 1000000000 ? 1000000 : 1);
+  }
+  if (foundScale) return total;
+  return _spokenNumberValue(normalized);
 }
 
 const brand = Color(0xFF167C68);
@@ -296,8 +363,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // Do not re-query the entire Android address book on every app resume.
+      // Contact import runs once after the initial data load.
       _archiveExpiredFiles();
-      _importPendingContactDrafts();
     }
   }
 
@@ -312,15 +380,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
       if (rows.isEmpty || !mounted) return;
       var changed = false;
+      // Build the phone index once instead of copying and scanning thousands
+      // of records for every contact (the old path was quadratic).
+      final knownPhones = <String>{};
+      for (final record in <Map<String, dynamic>>[...clients, ...owners]) {
+        final value = (record['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+        if (value.length >= 7) knownPhones.add(value);
+      }
+      var importedSinceYield = 0;
       for (final rawContact in rows) {
         if (rawContact is! Map) continue;
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
-        if (normalized.length < 7) continue;
-        final alreadyExists = [...clients, ...owners].any((record) =>
-          (record['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized
-        );
-        if (alreadyExists) continue;
+        if (normalized.length < 7 || !knownPhones.add(normalized)) continue;
         final name = (rawContact['name'] ?? '').toString().trim();
         final category = phoneContactCategory(name);
         if (category == null) continue;
@@ -343,6 +415,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           clients.insert(0, contactRecord);
         }
         changed = true;
+        importedSinceYield++;
+        if (importedSinceYield >= 40) {
+          importedSinceYield = 0;
+          await Future<void>.delayed(Duration.zero);
+          if (!mounted) return;
+        }
       }
       if (changed) {
         await persist();
@@ -1827,7 +1905,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             IconButton(tooltip: 'تماس با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(m['ownerPhone'].toString())),
           const Icon(Icons.chevron_left),
         ]),
-        onTap: showFile ? () { Navigator.pop(context); final idx = files.indexOf(m); if (idx >= 0) openRecordPreview('فایل', m, idx); } : null,
+        onTap: () {
+          // Keep the matched-results sheet underneath the preview. Android
+          // Back then returns to the same matched list instead of exiting it.
+          final source = showFile ? files : clients;
+          final idx = source.indexOf(m);
+          if (idx >= 0) openRecordPreview(showFile ? 'فایل' : 'مشتری', m, idx);
+        },
       )).toList())),
     ]))));
   }
@@ -2196,17 +2280,9 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String _amountFromSpeech(String text) {
+    final parsed = spokenAmountToman(text);
+    if (parsed > 0) return parsed.toString();
     final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
-    final unit = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)').allMatches(t).toList();
-    if (unit.isNotEmpty) {
-      final m = unit.first;
-      final n = double.tryParse(m.group(1) ?? '') ?? 0;
-      final u = m.group(2);
-      final mult = u == 'میلیارد' ? 1000000000 : u == 'میلیون' ? 1000000 : 1000;
-      return (n * mult).round().toString();
-    }
-    final words = _persianNumberWords(text);
-    if (words > 0) return words.toString();
     final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
     return m?.group(1) ?? '';
   }
@@ -2387,11 +2463,8 @@ class _RecordFormState extends State<RecordForm> {
     } else if (widget.kind == 'مشتری') {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
       if (phone != null) _setVoiceField('phone', phone.group(1)!);
-      final budget = _amountFromSpeech(text);
-      if (budget.isNotEmpty) {
-        final parsedBudget = int.tryParse(budget) ?? 0;
-        if (parsedBudget > 0) _setVoiceField('budget', _toman(parsedBudget));
-      }
+      final parsedBudget = spokenAmountToman(text);
+      if (parsedBudget > 0) _setVoiceField('budget', _toman(parsedBudget));
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       if (finalChunk) {
