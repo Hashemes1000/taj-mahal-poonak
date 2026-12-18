@@ -864,6 +864,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       throw StateError('نوع فرم ذخیره‌شده با بخش مقصد یکسان نیست: $savedKind / $kind');
     }
     final list = listFor(kind);
+    final previousRecords = List<Map<String, dynamic>>.from(list);
+    final previousDailyLogs = List<Map<String, dynamic>>.from(dailyLogs);
     if (kind == 'فایل') {
       // Commit file records to the dedicated files collection and verify the
       // SharedPreferences write before showing the new card in the UI.
@@ -933,7 +935,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     if (kind == 'مشتری') _refreshMatchingForClient(result);
-    if (kind == 'مشتری' && index == null) await _scheduleClientReminder(result);
     final activityTitle = '${kind} ${old == null ? 'ثبت شد' : 'ویرایش شد'}';
     final activityDetail = kind == 'فایل'
         ? '${result['area'] ?? '-'} متر | ${result['bedrooms'] ?? '-'} خواب | ${result['address'] ?? ''}'
@@ -941,7 +942,52 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             ? '${result['name'] ?? 'مشتری'} | تماس: ${result['phone'] ?? '-'} | بودجه: ${result['budget'] ?? '-'}'
             : '${result['subject'] ?? 'پیگیری'} | ${result['type'] ?? ''} | ${result['date'] ?? ''} ${result['time'] ?? ''}';
     _logDailyActivity(activityTitle, activityDetail, category: kind);
-    await persist();
+    try {
+      // Persist the record before scheduling optional notifications. A failure
+      // in Android notification APIs must never prevent a customer from saving.
+      await persist();
+      final prefs = await SharedPreferences.getInstance();
+      final rawSaved = prefs.getString(dataKey);
+      if (rawSaved == null) throw StateError('اطلاعات در حافظه گوشی پیدا نشد.');
+      final decoded = jsonDecode(rawSaved) as Map<String, dynamic>;
+      final collectionName = kind == 'مشتری' ? 'clients' : kind == 'پیگیری' ? 'tasks' : 'files';
+      final savedRecords = (decoded[collectionName] as List? ?? const []);
+      final expectedId = (result['recordId'] ?? '').toString();
+      final confirmed = expectedId.isNotEmpty && savedRecords.any((item) =>
+        item is Map && (item['recordId'] ?? '').toString() == expectedId);
+      if (!confirmed) throw StateError('تأیید ذخیره اطلاعات در حافظه گوشی انجام نشد.');
+    } catch (error) {
+      if (kind != 'فایل') {
+        list
+          ..clear()
+          ..addAll(previousRecords);
+        dailyLogs
+          ..clear()
+          ..addAll(previousDailyLogs);
+      }
+      debugPrint('Taj Mahal $kind save failed: $error');
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('ذخیره $kind انجام نشد: $error'),
+          duration: const Duration(seconds: 6),
+        ));
+      }
+      return;
+    }
+    if (kind == 'مشتری' && index == null) {
+      try {
+        await _scheduleClientReminder(result);
+      } catch (error) {
+        // Keep the saved customer even if Android refuses to schedule a reminder.
+        debugPrint('Customer reminder scheduling failed after save: $error');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('مشتری ذخیره شد؛ اما تنظیم اعلان یادآوری ناموفق بود.'),
+          ));
+        }
+      }
+    }
   }
 
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
@@ -2609,10 +2655,21 @@ class _RecordFormState extends State<RecordForm> {
       }
       final spokenGrade = customerGradeFromVoice(s);
       if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
-      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
-      final explicitName = RegExp(r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
-      final name = titledName ?? explicitName;
-      if (name != null) _setVoiceField('name', name.group(1)!);
+      // Names are finalized only after a complete speech result. Parsing a
+      // partial hypothesis like «آقای علی» used to lock the field before the
+      // surname «رضایی» arrived in the next recognition chunk.
+      if (finalChunk) {
+        const nameStops = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|است|هست|میباشد|برای|با|در|از';
+        final titledName = RegExp(
+          r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r') [آ-یءئ\u200c]{2,24}){0,2})'
+              .replaceAll(') [', ')[]
+        ).firstMatch(s);
+        final explicitName = RegExp(
+          r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r')[آ-یءئ\u200c]{2,24}){0,2})'
+        ).firstMatch(s);
+        final name = titledName ?? explicitName;
+        if (name != null) _setVoiceField('name', name.group(1)!.trim());
+      }
     } else if (widget.kind == 'پیگیری') {
       match('phone', r'(09[0-9]{9})');
       if (s.contains('مالک')) _setVoiceField('person', 'مالک');
