@@ -275,6 +275,18 @@ jobs:
         run: |
           cd android
           ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
+      - name: Verify APK package, signature, and privacy permissions
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          BUILD_TOOLS="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 1
+          PERMISSIONS="$("$ANDROID_HOME/build-tools/$BUILD_TOOLS/aapt" dump permissions "$APK")"
+          echo "$PERMISSIONS"
+          if echo "$PERMISSIONS" | grep -Eq "android.permission.(INTERNET|SCHEDULE_EXACT_ALARM|USE_FULL_SCREEN_INTENT|POST_NOTIFICATIONS)"; then
+            echo "Unexpected network or phone-notification permission is present in the release APK."
+            exit 1
+          fi
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
