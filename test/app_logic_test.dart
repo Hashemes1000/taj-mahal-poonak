@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 import 'package:taj_mahal_poonak/main.dart';
 
 void main() {
@@ -16,8 +17,8 @@ void main() {
       expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
-      expect(fileCardColor('شهرک نفت'), const Color(0xFF70408F));
-      expect(fileCardColor('چهار دیواری'), const Color(0xFF70408F));
+      expect(fileCardColor('شهرک نفت'), const Color(0xFFE58A32));
+      expect(fileCardColor('چهار دیواری'), const Color(0xFFE58A32));
       expect(fileCardColor('گیشا'), isNull);
     });
 
@@ -31,6 +32,10 @@ void main() {
       expect(mergeFileAddress('همیلا', 'خیابان نمونه، پلاک ۲۱'), 'همیلا، خیابان نمونه، پلاک ۲۱');
       expect(mergeFileAddress('همیلا، خیابان نمونه', 'خیابان نمونه'), 'همیلا، خیابان نمونه');
     });
+  });
+
+  test('formats Jalali dates without invalid formatter interpolation', () {
+    expect(jalaliDateLabel(Jalali(1405, 9, 28)), '1405/09/28');
   });
 
   group('money parsing', () {
