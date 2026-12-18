@@ -438,7 +438,8 @@ jobs:
               "Timer.periodic(const Duration(seconds: 2)",
               "unawaited(_startContactWatcher())",
               "const Duration(days: 60)", "file['archived'] = true",
-              "بایگانی ۶۰روزه", "contactCategory", "name.contains('مالک')", "name.contains('خرید')",
+              "بایگانی ۶۰روزه", "contactCategory", "rawName.contains('مالک')", "rawName.contains('خرید')",
+    "parseContactTitle(rawName)", "budgetValue > 0",
               "contactClassificationMigrated", "_removeUnrelatedLegacyContact",
           ]
           required_native = [
