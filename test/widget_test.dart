@@ -36,10 +36,11 @@ void main() {
   });
 
   group('Phone contact classification', () {
-    test('routes only explicit customer, purchase, and owner labels', () {
-      expect(app.phoneContactCategory('مشتری علی رضایی'), 'مشتری');
+    test('imports only explicit purchase and owner labels, never generic customer labels', () {
+      expect(app.phoneContactCategory('مشتری علی رضایی'), isNull);
       expect(app.phoneContactCategory('خرید خانم رضایی'), 'مشتری');
       expect(app.phoneContactCategory('مالک آقای محمدی'), 'مالک');
+      expect(app.phoneContactCategory('اجاره علی رضایی'), isNull);
       expect(app.phoneContactCategory('علی رضایی'), isNull);
     });
   });
