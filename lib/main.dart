@@ -2519,8 +2519,13 @@ class _RecordFormState extends State<RecordForm> {
     } else if (widget.kind == 'مشتری') {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
       if (phone != null) _setVoiceField('phone', phone.group(1)!);
-      final parsedBudget = spokenAmountToman(text);
-      if (parsedBudget > 0) _setVoiceField('budget', _toman(parsedBudget));
+      // Prefer the shared money-phrase parser for customer budgets. It extracts
+      // the amount even when the transcript continues with words such as
+      // «خرید» or «تومان» (e.g. «سی و هشت میلیارد خرید»).
+      final parsedBudget = parseMoneyPhraseToman(s) ?? spokenAmountToman(text);
+      if (parsedBudget != null && parsedBudget > 0) {
+        _setVoiceField('budget', _toman(parsedBudget));
+      }
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
       if (finalChunk) {
