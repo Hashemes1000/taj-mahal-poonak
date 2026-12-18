@@ -1387,7 +1387,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'دفترچه', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
@@ -1396,9 +1396,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         records('مشتری', clients),
         ownersPage(),
         records('پیگیری', tasks),
+        notebookPage(),
         settingsPage(),
       ]),
-      floatingActionButton: tab == 0 || tab == 3 || tab == 5 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
@@ -1409,6 +1410,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         NavigationDestination(icon: Icon(Icons.people_outline), label: 'مشتری‌ها'),
         NavigationDestination(icon: Icon(Icons.person_outline), label: 'مالکین'),
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
+        NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'دفترچه'),
         NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
       ]),
     );
@@ -1774,6 +1776,123 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       subtitle: Text('نسخه خصوصی اندروید | طراح و پیاده‌ساز: هاشم اسماعیلی'),
     )),
   ]);
+
+  void _recordActivity(String action, String category, String description, {String person = '', String phone = '', bool persistNow = true}) {
+    final now = DateTime.now();
+    activityLog.insert(0, {
+      'recordId': now.microsecondsSinceEpoch.toString(),
+      'action': action,
+      'category': category,
+      'description': description,
+      'person': person,
+      'phone': phone,
+      'createdAt': now.toIso8601String(),
+    });
+    if (activityLog.length > 10000) activityLog.removeRange(10000, activityLog.length);
+    if (mounted) setState(() {});
+    if (persistNow) unawaited(persist());
+  }
+
+  Future<String?> _askFollowUpOutcome(Map<String, dynamic> task) async {
+    final controller = TextEditingController(text: (task['result'] ?? '').toString());
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('ثبت نتیجه پیگیری'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 2,
+          maxLines: 4,
+          decoration: const InputDecoration(labelText: 'نتیجه تماس / بازدید / مذاکره'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
+          FilledButton(onPressed: () {
+            final value = controller.text.trim();
+            if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+          }, child: const Text('ثبت نتیجه و اتمام')),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
+  Widget notebookPage() {
+    final anchor = DateTime(notebookDate.year, notebookDate.month, notebookDate.day);
+    late DateTime start;
+    late DateTime end;
+    if (notebookPeriod == 'هفته') {
+      start = anchor.subtract(Duration(days: anchor.weekday - 1));
+      end = start.add(const Duration(days: 7));
+    } else if (notebookPeriod == 'ماه') {
+      start = DateTime(anchor.year, anchor.month, 1);
+      end = DateTime(anchor.year, anchor.month + 1, 1);
+    } else {
+      start = anchor;
+      end = start.add(const Duration(days: 1));
+    }
+    final entries = activityLog.where((entry) {
+      final created = DateTime.tryParse((entry['createdAt'] ?? '').toString());
+      return created != null && !created.isBefore(start) && created.isBefore(end);
+    }).toList()
+      ..sort((a, b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
+    final startJalali = Jalali.fromDateTime(start);
+    final endJalali = Jalali.fromDateTime(end.subtract(const Duration(days: 1)));
+    final periodLabel = notebookPeriod == 'ماه'
+        ? '${startJalali.formatter.mN} ${startJalali.year}'
+        : notebookPeriod == 'هفته'
+            ? '${startJalali.formatter.yyyy/MM/dd} تا ${endJalali.formatter.yyyy/MM/dd}'
+            : '${startJalali.formatter.yyyy/MM/dd}';
+    return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
+      Row(children: [
+        Expanded(child: SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'روز', label: Text('روز')),
+            ButtonSegment(value: 'هفته', label: Text('هفته')),
+            ButtonSegment(value: 'ماه', label: Text('ماه')),
+          ],
+          selected: <String>{notebookPeriod},
+          onSelectionChanged: (value) => setState(() => notebookPeriod = value.first),
+        )),
+        const SizedBox(width: 6),
+        IconButton(tooltip: 'انتخاب تاریخ دفترچه', onPressed: () async {
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: notebookDate,
+            firstDate: DateTime(2020),
+            lastDate: DateTime.now().add(const Duration(days: 366)),
+          );
+          if (picked != null) setState(() => notebookDate = picked);
+        }, icon: const Icon(Icons.calendar_month)),
+      ]),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text('گزارش $notebookPeriod: $periodLabel | ${entries.length} فعالیت', style: const TextStyle(fontWeight: FontWeight.bold)),
+      ),
+      if (entries.isEmpty)
+        const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('در این بازه فعالیتی ثبت نشده است.')))
+      else
+        ...entries.map((entry) {
+          final created = DateTime.tryParse((entry['createdAt'] ?? '').toString());
+          final time = created == null ? '-' : '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
+          final person = (entry['person'] ?? '').toString();
+          return Card(
+            margin: const EdgeInsets.only(bottom: 7),
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.history, color: brand),
+              title: Text((entry['description'] ?? 'فعالیت ثبت‌شده').toString()),
+              subtitle: Text('${entry['category'] ?? ''} | ${entry['action'] ?? ''} | $time${person.isEmpty ? '' : ' | $person'}'),
+              trailing: (entry['phone'] ?? '').toString().isEmpty
+                  ? null
+                  : IconButton(icon: const Icon(Icons.call), onPressed: () => _callPhone(entry['phone'].toString())),
+            ),
+          );
+        }),
+    ]);
+  }
 
   Widget _reportMetric(String title, int value, VoidCallback onTap) => Material(
     color: brand.withOpacity(.10),
