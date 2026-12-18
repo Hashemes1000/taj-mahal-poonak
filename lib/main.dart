@@ -1119,10 +1119,25 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   int _dueFollowUpCount() {
     final today = _jalaliTodayKey();
+    final now = tz.TZDateTime.now(tz.local);
+    final currentMinutes = now.hour * 60 + now.minute;
     return tasks.where((task) {
       if (task['completed'] == true) return false;
       final date = _normalizedTaskDateKey(task['date']);
-      return date.isNotEmpty && date.compareTo(today) <= 0;
+      if (date.isEmpty || date.compareTo(today) > 0) return false;
+      if (date.compareTo(today) < 0) return true;
+      var rawTime = (task['time'] ?? '').toString().trim();
+      const fa = '۰۱۲۳۴۵۶۷۸۹';
+      const ar = '٠١٢٣٤٥٦٧٨٩';
+      for (var i = 0; i < 10; i++) {
+        rawTime = rawTime.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+      }
+      final parts = rawTime.split(':');
+      if (parts.length != 2) return true;
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1]);
+      if (hour == null || minute == null || hour < 0 || hour > 23 || minute < 0 || minute > 59) return true;
+      return hour * 60 + minute <= currentMinutes;
     }).length;
   }
 
