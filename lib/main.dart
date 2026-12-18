@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'smart_file_parser.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -19,6 +21,43 @@ import 'package:url_launcher/url_launcher.dart';
 import 'backup_streaming.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
+final FlutterLocalNotificationsPlugin _clientNotifications = FlutterLocalNotificationsPlugin();
+const AndroidNotificationDetails _clientReminderDetails = AndroidNotificationDetails(
+  'taj_mahal_client_followups', 'یادآوری پیگیری مشتریان',
+  channelDescription: 'یادآوری خودکار برای پیگیری مشتریان ثبت‌شده',
+  importance: Importance.max, priority: Priority.high, ticker: 'پیگیری مشتری',
+);
+int _clientReminderId(String recordId) {
+  var hash = 0;
+  for (final unit in recordId.codeUnits) { hash = (hash * 31 + unit) & 0x7fffffff; }
+  return hash == 0 ? 1 : hash;
+}
+Future<void> _initializeClientNotifications() async {
+  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+  await _clientNotifications.initialize(settings);
+  final android = _clientNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await android?.requestNotificationsPermission();
+}
+Future<void> _scheduleClientReminder(Map<String, dynamic> client) async {
+  final id = (client['recordId'] ?? '').toString();
+  if (id.isEmpty) return;
+  final created = DateTime.tryParse((client['createdAt'] ?? '').toString()) ?? DateTime.now();
+  final firstReminder = created.add(const Duration(hours: 2));
+  final scheduled = firstReminder.isBefore(DateTime.now()) ? DateTime.now().add(const Duration(minutes: 1)) : firstReminder;
+  await _clientNotifications.zonedSchedule(
+    _clientReminderId(id), 'یادآوری پیگیری مشتری',
+    'مشتری ${(client['name'] ?? '').toString().trim()} را پیگیری کن.',
+    tz.TZDateTime.from(scheduled, tz.local),
+    const NotificationDetails(android: _clientReminderDetails),
+    androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    matchDateTimeComponents: DateTimeComponents.time,
+    payload: id,
+  );
+}
+Future<void> _cancelClientReminder(Map<String, dynamic> client) async {
+  final id = (client['recordId'] ?? '').toString();
+  if (id.isNotEmpty) await _clientNotifications.cancel(_clientReminderId(id));
+}
 
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
@@ -113,6 +152,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
+  await _initializeClientNotifications();
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
   runApp(const TajMahalApp());
@@ -215,7 +255,7 @@ Color? fileCardColor(String rawAddress) {
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
     return const Color(0xFFE67E22);
   }
-  if (['شهرکهما', 'همیلا'].any(address.contains)) {
+  if (['شهرکهما', 'همیلا', 'پونک'].any(address.contains)) {
     return const Color(0xFFE5BD55);
   }
   if (address.contains('جنتاباد') &&
@@ -351,6 +391,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         contactRecord['isDraft'] = true;
         contactRecord['draftSource'] = 'phone_contact';
         clients.insert(0, contactRecord);
+        await _scheduleClientReminder(contactRecord);
       }
       changed = true;
     }
@@ -875,6 +916,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     if (kind == 'مشتری') _refreshMatchingForClient(result);
+    if (kind == 'مشتری' && index == null) await _scheduleClientReminder(result);
     await persist();
   }
 
@@ -895,6 +937,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
+    if (kind == 'مشتری') await _cancelClientReminder(removed);
     if (_matchingCacheReady && kind == 'فایل') {
       final key = _matchKey(removed);
       _matchingFilesById.remove(key);
@@ -1949,6 +1992,7 @@ class _RecordFormState extends State<RecordForm> {
   final Set<String> voiceLockedFields = <String>{};
   final Set<String> voiceTransferredFields = <String>{};
   final Map<String, String> voiceFieldValues = <String, String>{};
+  String sourceText = '';
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
@@ -1969,6 +2013,7 @@ class _RecordFormState extends State<RecordForm> {
   void initState() {
     super.initState();
     for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    sourceText = (widget.old?['sourceText'] ?? widget.old?['voiceTranscript'] ?? '').toString();
     if (widget.kind == 'پیگیری' && widget.old == null) c['priority']?.text = 'عادی';
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
@@ -2095,6 +2140,14 @@ class _RecordFormState extends State<RecordForm> {
         }
       }
     } else {
+      if (widget.kind == 'فایل') {
+        sourceText = combined;
+        final parsed = parseFileListing(combined);
+        for (final entry in parsed.entries) {
+          final field = c[entry.key];
+          if (field != null && field.text.trim().isEmpty) field.text = entry.value;
+        }
+      }
       voiceTranscriptController.value = TextEditingValue(
         text: combined,
         selection: TextSelection.collapsed(offset: combined.length),
@@ -2319,6 +2372,8 @@ class _RecordFormState extends State<RecordForm> {
         'سایت یا نرم‌افزار بله': ['سایت بله','وب سایت بله','وب‌سایت بله'],
         'سایت کاشانو': ['کاشانو','سایت کاشانو','از کاشانو'],
         'املاک پلاس': ['املاک پلاس','املاک‌پلاس','از املاک پلاس'],
+        'همکار': ['همکار','از همکار','فایل همکار'],
+        'فایل دفتر': ['فایل دفتر','از فایل دفتر','دفتر فایل'],
       };
       for (final entry in sourceRules.entries) {
         if (entry.value.any((phrase) => text.contains(phrase))) {
@@ -2704,6 +2759,37 @@ class _RecordFormState extends State<RecordForm> {
     }
   }
 
+  Future<void> pasteAndParseFileText() async {
+    final controller = TextEditingController();
+    final pasted = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('متن کامل فایل را وارد کن'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: TextField(controller: controller, autofocus: true, minLines: 8, maxLines: 14,
+            decoration: const InputDecoration(hintText: 'متن آگهی را اینجا Paste کن؛ متن اصلی بدون تغییر حفظ می‌شود.', alignLabelWithHint: true)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('استخراج اطلاعات')),
+        ],
+      ),
+    );
+    if (pasted == null || pasted.trim().isEmpty || !mounted) return;
+    sourceText = pasted;
+    voiceTranscriptController.text = pasted;
+    final parsed = parseFileListing(pasted);
+    for (final entry in parsed.entries) {
+      final field = c[entry.key];
+      if (field != null && field.text.trim().isEmpty) field.text = entry.value;
+    }
+    c['features']?.text = pasted;
+    _recalculatePricePerMeter();
+    scheduleDraftSave();
+    if (mounted) setState(() {});
+  }
+
   Future<void> save() async {
     draftFinalized = true;
     draftTimer?.cancel();
@@ -2713,6 +2799,8 @@ class _RecordFormState extends State<RecordForm> {
       data['voiceTranscript'] = voiceTranscriptController.text;
     }
     if (widget.kind == 'فایل') {
+      data['sourceText'] = sourceText.isNotEmpty ? sourceText : voiceTranscriptController.text;
+      data['features'] = sourceText.isNotEmpty ? sourceText : (data['features'] ?? '');
       data['address'] = mergeFileAddress(data['address'], widget.old?['addressDetails']);
       data.remove('addressDetails');
     }
@@ -2752,7 +2840,9 @@ class _RecordFormState extends State<RecordForm> {
     child: Scaffold(
     appBar: AppBar(title: Text(widget.old == null ? 'ثبت ' + widget.kind : 'ویرایش ' + widget.kind)),
     body: ListView(padding: const EdgeInsets.all(16), children: [
-      if (widget.kind == 'فایل')
+      if (widget.kind == 'فایل') ...[
+        OutlinedButton.icon(onPressed: pasteAndParseFileText, icon: const Icon(Icons.content_paste_search), label: const Text('چسباندن متن کامل فایل و استخراج خودکار')),
+        if (sourceText.isNotEmpty) Text('متن اصلی فایل حفظ شده و قفل است.', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12)),
         AnimatedBuilder(
           animation: c['address']!,
           builder: (context, _) {
@@ -2822,6 +2912,7 @@ class _RecordFormState extends State<RecordForm> {
             );
           },
         ),
+      ],
       FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: listening ? Colors.red : brand, padding: const EdgeInsets.all(14)),
         onPressed: voiceInput,
@@ -2842,10 +2933,10 @@ class _RecordFormState extends State<RecordForm> {
         padding: const EdgeInsets.only(bottom: 11),
         child: widget.kind == 'فایل' && k == 'source'
           ? DropdownButtonFormField<String>(
-              value: ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
+              value: ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','همکار','فایل دفتر','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
               decoration: InputDecoration(labelText: labels[k]),
               hint: const Text('منبع پیدا کردن این فایل را انتخاب کن'),
-              items: const ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+              items: const ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','همکار','فایل دفتر','سایر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
               onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); },
             )
           : widget.kind == 'پیگیری' && k == 'type'
@@ -2876,7 +2967,7 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
-          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && k == 'pricePerMeter'),
+          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && (k == 'pricePerMeter' || (k == 'features' && sourceText.isNotEmpty))),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
