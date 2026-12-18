@@ -846,6 +846,21 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
+    if (_matchingCacheReady && kind == 'فایل') {
+      final key = _matchKey(removed);
+      _matchingFilesById.remove(key);
+      _matchingClientIdsByFile.remove(key);
+      for (final ids in _matchingFileIdsByClient.values) {
+        ids.remove(key);
+      }
+    } else if (_matchingCacheReady && kind == 'مشتری') {
+      final key = _matchKey(removed);
+      _matchingClientsById.remove(key);
+      _matchingFileIdsByClient.remove(key);
+      for (final ids in _matchingClientIdsByFile.values) {
+        ids.remove(key);
+      }
+    }
     setState(() => list.removeAt(index));
     await persist();
   }
