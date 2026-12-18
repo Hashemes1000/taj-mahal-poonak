@@ -16,91 +16,9 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'backup_streaming.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
-
-Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
-  final backupPath = args['backupPath'] as String;
-  final rootPath = args['rootPath'] as String;
-  // Release the original 326MB-class JSON text as soon as it has been
-  // decoded; keeping both the source string and decoded media map alive
-  // needlessly doubles peak memory during legacy backup restoration.
-  var sourceJson = await File(backupPath).readAsString();
-  final payload = jsonDecode(sourceJson) as Map<String, dynamic>;
-  sourceJson = '';
-  if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
-    throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
-  }
-  final data = Map<String, dynamic>.from(payload['data'] as Map);
-  final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
-  payload.clear();
-  final mediaDirPath = '$rootPath/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}';
-  final mediaDir = Directory(mediaDirPath);
-  await mediaDir.create(recursive: true);
-  try {
-    final restoredPaths = <String, String>{};
-    final mediaKeys = mediaMap.keys.toList(growable: false);
-    var mediaIndex = 0;
-    for (final rawKey in mediaKeys) {
-      final oldKey = rawKey.toString();
-      final encodedMedia = mediaMap.remove(rawKey);
-      final oldName = oldKey.split(RegExp(r'[/\\\\]')).last;
-      final safeName = oldName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-      final target = '${mediaDir.path}/${mediaIndex.toString().padLeft(5, '0')}_$safeName';
-      final encodedText = encodedMedia.toString();
-      final output = File(target).openWrite();
-      try {
-        final decoder = base64.decoder.startChunkedConversion(output);
-        const chunkSize = 64 * 1024;
-        for (var offset = 0; offset < encodedText.length; offset += chunkSize) {
-          final end = (offset + chunkSize < encodedText.length) ? offset + chunkSize : encodedText.length;
-          decoder.add(encodedText.substring(offset, end));
-        }
-        decoder.close();
-        await output.flush();
-      } finally {
-        await output.close();
-      }
-      restoredPaths[oldKey] = target;
-      mediaIndex++;
-    }
-    List<Map<String, dynamic>> restoreList(String key) {
-      final raw = data[key];
-      if (raw is! List) throw FormatException('بخش $key در نسخه پشتیبان معتبر نیست.');
-      return raw.map((item) {
-        final record = Map<String, dynamic>.from(item as Map);
-        final media = record['media'];
-        if (media is List) {
-          final restoredRecordMedia = <String>[];
-          for (final rawPath in media) {
-            final oldPath = rawPath.toString();
-            final restoredPath = restoredPaths[oldPath];
-            if (restoredPath == null) {
-              throw FormatException('رسانه یکی از رکوردها در نسخه پشتیبان موجود نیست: $oldPath');
-            }
-            restoredRecordMedia.add(restoredPath);
-          }
-          record['media'] = restoredRecordMedia;
-        } else {
-          record['media'] = <String>[];
-        }
-        return record;
-      }).toList();
-    }
-    return <String, dynamic>{
-      'files': restoreList('files'),
-      'clients': restoreList('clients'),
-      'owners': data['owners'] == null ? <Map<String, dynamic>>[] : restoreList('owners'),
-      'dailyLogs': (data['dailyLogs'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList(),
-      'tasks': restoreList('tasks'),
-      'mediaDirPath': mediaDir.path,
-      'mediaCount': mediaIndex,
-    };
-  } catch (_) {
-    if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
-    rethrow;
-  }
-}
 
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
@@ -352,6 +270,8 @@ class MainPage extends StatefulWidget {
 
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
+  static const EventChannel _contactEvents = EventChannel('taj_mahal/contacts/events');
+  StreamSubscription<dynamic>? _contactSubscription;
   bool _contactWatcherStarted = false;
   bool _dailyBackupInProgress = false;
   bool _matchingCacheReady = false;
@@ -372,61 +292,72 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _startContactWatcher() async {
     if (_contactWatcherStarted) return;
     _contactWatcherStarted = true;
-    await _importPendingContactDrafts();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      // This timestamp is set once on first activation. Android queries only
+      // contacts changed after it; it never imports the existing address book.
+      var activation = prefs.getInt('taj_contacts_activation_ms');
+      if (activation == null) {
+        activation = DateTime.now().millisecondsSinceEpoch;
+        await prefs.setInt('taj_contacts_activation_ms', activation);
+      }
+      _contactSubscription ??= _contactEvents.receiveBroadcastStream().listen(
+        (event) {
+          if (event is List) _importContactRows(event);
+        },
+        onError: (Object error) => debugPrint('Contact watcher error: $error'),
+      );
+      final rows = await _contactChannel.invokeListMethod<dynamic>(
+        'startWatchingContacts',
+        <String, dynamic>{'since': activation},
+      ) ?? <dynamic>[];
+      await _importContactRows(rows);
+    } catch (e) {
+      debugPrint('Contact watcher start failed: $e');
+      _contactWatcherStarted = false;
+    }
   }
 
-  Future<void> _importPendingContactDrafts() async {
-    try {
-      final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
-      if (rows.isEmpty || !mounted) return;
-      var changed = false;
-      // Build the phone index once instead of copying and scanning thousands
-      // of records for every contact (the old path was quadratic).
-      final knownPhones = <String>{};
-      for (final record in <Map<String, dynamic>>[...clients, ...owners]) {
-        final value = (record['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
-        if (value.length >= 7) knownPhones.add(value);
+  Future<void> _importContactRows(List<dynamic> rows) async {
+    if (rows.isEmpty || !mounted) return;
+    var changed = false;
+    final knownPhones = <String>{};
+    for (final record in <Map<String, dynamic>>[...clients, ...owners]) {
+      final value = (record['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+      if (value.length >= 7) knownPhones.add(value);
+    }
+    for (final rawContact in rows) {
+      if (rawContact is! Map) continue;
+      final phone = (rawContact['phone'] ?? '').toString().trim();
+      final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+      if (normalized.length < 7 || !knownPhones.add(normalized)) continue;
+      final name = (rawContact['name'] ?? '').toString().trim();
+      final category = phoneContactCategory(name);
+      if (category == null) continue; // Ignore rental and unrelated contacts.
+      final now = DateTime.now().toIso8601String();
+      final contactRecord = <String, dynamic>{
+        'name': name,
+        'phone': phone,
+        'sourceContactId': (rawContact['contactId'] ?? '').toString(),
+        'recordId': 'contact_$normalized',
+        'createdAt': now,
+        'updatedAt': now,
+        'media': <String>[],
+      };
+      if (category == 'مالک') {
+        owners.insert(0, contactRecord);
+      } else {
+        contactRecord['grade'] = 'خاکستری';
+        contactRecord['isDraft'] = true;
+        contactRecord['draftSource'] = 'phone_contact';
+        clients.insert(0, contactRecord);
       }
-      var importedSinceYield = 0;
-      for (final rawContact in rows) {
-        if (rawContact is! Map) continue;
-        final phone = (rawContact['phone'] ?? '').toString().trim();
-        final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
-        if (normalized.length < 7 || !knownPhones.add(normalized)) continue;
-        final name = (rawContact['name'] ?? '').toString().trim();
-        final category = phoneContactCategory(name);
-        if (category == null) continue;
-        final now = DateTime.now().toIso8601String();
-        final contactRecord = <String, dynamic>{
-          'name': name,
-          'phone': phone,
-          'sourceContactId': (rawContact['contactId'] ?? '').toString(),
-          'recordId': 'contact_$normalized',
-          'createdAt': now,
-          'updatedAt': now,
-          'media': <String>[],
-        };
-        if (category == 'مالک') {
-          owners.insert(0, contactRecord);
-        } else {
-          contactRecord['grade'] = 'خاکستری';
-          contactRecord['isDraft'] = true;
-          contactRecord['draftSource'] = 'phone_contact';
-          clients.insert(0, contactRecord);
-        }
-        changed = true;
-        importedSinceYield++;
-        if (importedSinceYield >= 40) {
-          importedSinceYield = 0;
-          await Future<void>.delayed(Duration.zero);
-          if (!mounted) return;
-        }
-      }
-      if (changed) {
-        await persist();
-        if (mounted) setState(() {});
-      }
-    } catch (e) { debugPrint('Pending contact import failed: $e'); }
+      changed = true;
+    }
+    if (changed) {
+      await persist();
+      if (mounted) setState(() {});
+    }
   }
 
   int tab = 0;
@@ -480,6 +411,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _contactSubscription?.cancel();
     fileSearchController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -770,7 +702,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       // Parsing the large JSON and extracting base64 media happens in a worker
       // isolate. The current live records remain untouched until all files have
       // been restored and the new database payload has been verified.
-      final restored = await compute(_restoreBackupSnapshot, <String, dynamic>{
+      final restored = await compute(restoreBackupSnapshot, <String, dynamic>{
         'backupPath': backupPath,
         'rootPath': root.path,
       });
