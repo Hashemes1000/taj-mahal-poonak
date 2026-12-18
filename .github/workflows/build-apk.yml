@@ -31,19 +31,20 @@ jobs:
           rm -f test/widget_test.dart
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          p = Path('android/app/build.gradle.kts')
+          p = Path("android/app/build.gradle.kts")
           if p.exists():
               s = p.read_text()
-              s = re.sub(r'namespace\\s*=\\s*"[^"]+"', 'namespace = "com.tajmahal.poonak.original"', s, count=1)
-              s = re.sub(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.tajmahal.poonak.original"', s, count=1)
+              s = s.replace('namespace = "com.tajmahal.poonak.taj_mahal_poonak"', 'namespace = "com.tajmahal.poonak.original"')
+              s = s.replace('applicationId = "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId = "com.tajmahal.poonak.original"')
           else:
-              p = Path('android/app/build.gradle')
+              p = Path("android/app/build.gradle")
               s = p.read_text()
-              s = re.sub(r'namespace\\s+["\\\'][^"\\\']+["\\\']', 'namespace "com.tajmahal.poonak.original"', s, count=1)
-              s = re.sub(r'applicationId\\s+["\\\'][^"\\\']+["\\\']', 'applicationId "com.tajmahal.poonak.original"', s, count=1)
-          if 'com.tajmahal.poonak.original' not in s or 'applicationId' not in s or 'namespace' not in s:
-              raise SystemExit('Could not set the separate original app ID')
+              s = s.replace('namespace "com.tajmahal.poonak.taj_mahal_poonak"', 'namespace "com.tajmahal.poonak.original"')
+              s = s.replace('applicationId "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId "com.tajmahal.poonak.original"')
+          if 'namespace = "com.tajmahal.poonak.original"' not in s and 'namespace "com.tajmahal.poonak.original"' not in s:
+              raise SystemExit("Could not set the separate Android namespace")
+          if 'applicationId = "com.tajmahal.poonak.original"' not in s and 'applicationId "com.tajmahal.poonak.original"' not in s:
+              raise SystemExit("Could not set the separate Android application ID")
           p.write_text(s)
           PY
       - name: Enable core library desugaring
