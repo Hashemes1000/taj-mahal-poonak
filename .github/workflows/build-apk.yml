@@ -68,7 +68,7 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           s = p.read_text()
           if "import java.util.Properties" not in s:
-              s = "import java.util.Properties\\n\\n" + s
+              s = "import java.util.Properties\n\n" + s
           if "val signingProperties" not in s:
               marker = "android {"
               setup = """val signingProperties = Properties()
@@ -90,7 +90,7 @@ jobs:
                   storePassword = signingProperties["storePassword"] as String
               }
           }
-          \\n    buildTypes {""", 1)
+          \n    buildTypes {""", 1)
           if 'applicationId = "com.tajmahal.poonak.next"' not in s:
               raise SystemExit("Expected generated applicationId line was not found; refusing to build a different package.")
           if 'signingConfig = signingConfigs.getByName("release")' not in s:
