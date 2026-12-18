@@ -200,6 +200,8 @@ jobs:
       - name: Install contact watcher native service
         run: |
           PKG="com/tajmahal/poonak/original"
+          # Remove Flutter-generated MainActivity under the old package to avoid duplicate classes.
+          rm -f android/app/src/main/kotlin/com/tajmahal/poonak/taj_mahal_poonak/MainActivity.kt
           mkdir -p "android/app/src/main/kotlin/$PKG"
           cat > "android/app/src/main/kotlin/$PKG/ContactWatcherService.kt" <<'KOTLIN'
           package com.tajmahal.poonak.original
@@ -293,7 +295,7 @@ jobs:
           }
           KOTLIN
           cat > "android/app/src/main/kotlin/$PKG/MainActivity.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.taj_mahal_poonak
+          package com.tajmahal.poonak.original
           import android.Manifest
           import android.app.Activity
           import android.content.Intent
