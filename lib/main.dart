@@ -440,6 +440,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _importPendingContactDrafts() async {
     if (_contactImportInProgress || !mounted) return;
     _contactImportInProgress = true;
+    final previousClients = List<Map<String, dynamic>>.from(clients);
     try {
       // Native queue is read without deleting it. Acknowledge only after the
       // corresponding customer records are durably persisted.
@@ -474,6 +475,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         await _contactChannel.invokeMethod<void>('ackPendingContacts', {'phones': acknowledgedPhones});
       }
     } catch (e) {
+      clients = previousClients;
+      if (mounted) setState(() {});
       debugPrint('Pending contact import failed: $e');
     } finally {
       _contactImportInProgress = false;
@@ -971,6 +974,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     var alarmScheduled = true;
     final list = listFor(kind);
+    final previousList = kind == 'فایل' ? null : List<Map<String, dynamic>>.from(list);
+    final previousTasks = kind == 'مشتری' ? List<Map<String, dynamic>>.from(tasks) : null;
     if (kind == 'فایل') {
       // Commit file records to the dedicated files collection and verify the
       // SharedPreferences write before showing the new card in the UI.
@@ -1055,7 +1060,40 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         });
       }
     }
-    await persist();
+    try {
+      await persist();
+      if (kind == 'مشتری') {
+        final prefs = await SharedPreferences.getInstance();
+        final saved = prefs.getString(dataKey);
+        final decoded = saved == null ? <String, dynamic>{} : jsonDecode(saved) as Map<String, dynamic>;
+        final savedClients = (decoded['clients'] as List? ?? []);
+        final expectedRecordId = (result['recordId'] ?? '').toString();
+        final confirmed = expectedRecordId.isNotEmpty && savedClients.any((item) {
+          if (item is! Map) return false;
+          return (item['recordId'] ?? '').toString() == expectedRecordId;
+        });
+        if (!confirmed) throw StateError('تأیید ذخیره مشتری در حافظه گوشی انجام نشد.');
+      }
+    } catch (error) {
+      if (previousList != null) {
+        list
+          ..clear()
+          ..addAll(previousList);
+      }
+      if (previousTasks != null) {
+        tasks
+          ..clear()
+          ..addAll(previousTasks);
+      }
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('ذخیره ${kind == 'مشتری' ? 'مشتری' : kind == 'پیگیری' ? 'پیگیری' : 'پرونده'} تأیید نشد؛ اطلاعات قبلی حفظ شد: $error'),
+          duration: const Duration(seconds: 7),
+        ));
+      }
+      return;
+    }
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
