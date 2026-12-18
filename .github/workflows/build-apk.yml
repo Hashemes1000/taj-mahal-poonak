@@ -139,6 +139,10 @@ jobs:
               val known = prefs.getStringSet("known", emptySet())?.toMutableSet() ?: mutableSetOf()
               val current = mutableSetOf<String>()
               val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
+              val pendingPhones = mutableSetOf<String>()
+              for (i in 0 until pending.length()) {
+                pendingPhones.add(pending.getJSONObject(i).optString("phone").replace(Regex("[^0-9+]"), ""))
+              }
               val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
               contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
                 val idCol=c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
@@ -151,7 +155,10 @@ jobs:
                   val norm=number.replace(Regex("[^0-9+]"), "")
                   if(norm.length < 7) continue
                   current.add(norm)
-                  if(!initial && !known.contains(norm)) pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
+                  if(!initial && !known.contains(norm) && !pendingPhones.contains(norm)) {
+                    pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
+                    pendingPhones.add(norm)
+                  }
                 }
               }
               if(initial && known.isEmpty()) prefs.edit().putStringSet("known", current).apply()
@@ -198,12 +205,25 @@ jobs:
                     } else { startWatcher(); result.success(true) }
                   }
                   "takePendingContacts" -> {
+                    // Read without deleting. Dart acknowledges only after its
+                    // customer database has been durably persisted.
                     val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
                     val raw=p.getString("pending","[]") ?: "[]"
-                    p.edit().putString("pending","[]").apply()
                     val a=JSONArray(raw); val out=ArrayList<Map<String,String>>()
                     for(i in 0 until a.length()) { val o=a.getJSONObject(i); out.add(mapOf("contactId" to o.optString("contactId"),"name" to o.optString("name"),"phone" to o.optString("phone"))) }
                     result.success(out)
+                  }
+                  "ackPendingContacts" -> {
+                    val phones=call.argument<ArrayList<String>>("phones")?.toSet() ?: emptySet()
+                    val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
+                    val old=JSONArray(p.getString("pending","[]") ?: "[]")
+                    val keep=JSONArray()
+                    for(i in 0 until old.length()) {
+                      val item=old.getJSONObject(i)
+                      if(!phones.contains(item.optString("phone"))) keep.put(item)
+                    }
+                    p.edit().putString("pending",keep.toString()).apply()
+                    result.success(true)
                   }
                   else -> result.notImplemented()
                 }
