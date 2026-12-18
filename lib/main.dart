@@ -703,17 +703,35 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         debugPrint('Taj Mahal file filters restore failed: $error');
       }
     }
+    var contactClassificationMigrated = false;
     if (raw != null) {
       try {
         final d = jsonDecode(raw) as Map<String, dynamic>;
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        // Reclassify legacy auto-imported contacts created by older builds.
+        for (final record in clients.where((item) => item['draftSource'] == 'phone_contact')) {
+          if (record['contactCategory'] != null) continue;
+          final contactName = (record['name'] ?? '').toString().replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+          if (contactName.contains('مالک')) {
+            record['contactCategory'] = 'owner';
+            record['isDraft'] = false;
+          } else if (contactName.contains('خرید')) {
+            record['contactCategory'] = 'client';
+            record['isDraft'] = true;
+          } else {
+            record['_removeUnrelatedLegacyContact'] = true;
+          }
+          contactClassificationMigrated = true;
+        }
+        clients.removeWhere((item) => item.remove('_removeUnrelatedLegacyContact') == true);
       } catch (error) {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
     await _archiveExpiredFiles();
+    if (contactClassificationMigrated) await persist();
     // Start phone-contact capture immediately after loading the saved records;
     // do not make it wait behind restoring many scheduled alarms.
     unawaited(_startContactWatcher());
