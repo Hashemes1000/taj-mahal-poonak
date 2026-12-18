@@ -60,6 +60,21 @@ Future<void> _cancelClientReminder(Map<String, dynamic> client) async {
   if (id.isNotEmpty) await _clientNotifications.cancel(_clientReminderId(id));
 }
 
+String? extractSpokenFullName(String input) {
+  final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
+  const stops = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|است|هست|میباشد|برای|با|در|از';
+  const token = r'[آ-یءئ\u200c]{2,24}';
+  final trailingNameParts = '(?:\\s+(?!(?:$stops)(?:\\s|$))$token){0,2}';
+  final titled = RegExp(
+    '(?:خانم|آقای|اقای|آقا)\\s*($token$trailingNameParts)',
+  ).firstMatch(text);
+  final explicit = RegExp(
+    '(?:اسمش|نامش|نام\\s*مشتری|اسم\\s*مشتری)\\s*($token$trailingNameParts)',
+  ).firstMatch(text);
+  final match = titled ?? explicit;
+  return match?.group(1)?.trim();
+}
+
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
   if (!RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)').hasMatch(text)) return null;
@@ -2655,19 +2670,11 @@ class _RecordFormState extends State<RecordForm> {
       }
       final spokenGrade = customerGradeFromVoice(s);
       if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
-      // Names are finalized only after a complete speech result. Parsing a
-      // partial hypothesis like «آقای علی» used to lock the field before the
-      // surname «رضایی» arrived in the next recognition chunk.
+      // Wait for the final transcript so a partial first name cannot lock
+      // the field before the surname arrives in the next speech chunk.
       if (finalChunk) {
-        const nameStops = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|است|هست|میباشد|برای|با|در|از';
-        final titledName = RegExp(
-          r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r')[آ-یءئ\u200c]{2,24}){0,2})'
-        ).firstMatch(s);
-        final explicitName = RegExp(
-          r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,24}(?:\s+(?!' + nameStops + r')[آ-یءئ\u200c]{2,24}){0,2})'
-        ).firstMatch(s);
-        final name = titledName ?? explicitName;
-        if (name != null) _setVoiceField('name', name.group(1)!.trim());
+        final name = extractSpokenFullName(s);
+        if (name != null) _setVoiceField('name', name);
       }
     } else if (widget.kind == 'پیگیری') {
       match('phone', r'(09[0-9]{9})');
