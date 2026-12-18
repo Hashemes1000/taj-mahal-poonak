@@ -284,14 +284,23 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
       final encoded = jsonEncode({'files': files, 'clients': clients, 'tasks': tasks, 'activityLog': activityLog});
       final written = await prefs.setString(dataKey, encoded);
       if (!written || prefs.getString(dataKey) != encoded) {
-        throw StateError('ذخیره نتیجه پیگیری تأیید نشد.');
+        if (raw == null) {
+          await prefs.remove(dataKey);
+        } else {
+          await prefs.setString(dataKey, raw);
+        }
+        throw StateError('ذخیره نتیجه پیگیری تأیید نشد؛ اطلاعات قبلی حفظ شد.');
       }
       try {
         await notifications.cancel(widget.notificationId);
       } catch (error) {
         debugPrint('Previous alarm cancellation failed: ' + error.toString());
       }
-      await FlutterRingtonePlayer().stop();
+      try {
+        await FlutterRingtonePlayer().stop();
+      } catch (error) {
+        debugPrint('Alarm sound stop failed: ' + error.toString());
+      }
       if (mounted) {
         setState(() => _allowPop = true);
         Navigator.pop(context);
