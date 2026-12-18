@@ -303,11 +303,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Future<void> _startContactWatcher() async {
     if (_contactWatcherStarted) return;
-    try {
-      final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
-      _contactWatcherStarted = started;
-      if (started) await _importPendingContactDrafts();
-    } catch (e) { debugPrint('Contact watcher start failed: $e'); }
+    _contactWatcherStarted = true;
+    await _importPendingContactDrafts();
   }
 
   Future<void> _importPendingContactDrafts() async {
