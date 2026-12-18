@@ -1943,6 +1943,10 @@ class _RecordFormState extends State<RecordForm> {
   String recognized = '';
   String voiceBase = '';
   String voiceTarget = 'features';
+  bool speechInitialized = false;
+  String speechLocaleId = 'fa_IR';
+  String voiceOriginalCustomerRequest = '';
+  int voiceSession = 0;
   final TextEditingController voiceTranscriptController = TextEditingController();
   final Set<String> voiceLockedFields = <String>{};
   final Set<String> voiceTransferredFields = <String>{};
@@ -2082,14 +2086,18 @@ class _RecordFormState extends State<RecordForm> {
     final combined = value.trim();
     if (combined.isEmpty) return;
     if (widget.kind == 'مشتری') {
-      for (final key in ['notes', 'request']) {
-        final field = c[key];
-        if (field != null) {
-          field.value = TextEditingValue(
-            text: combined,
-            selection: TextSelection.collapsed(offset: combined.length),
-          );
-        }
+      // Customer speech is appended only to the request field. Never copy a
+      // manually typed name, budget, or notes into the speech parser, and never
+      // overwrite the notes field when the microphone starts or stops.
+      final field = c['request'];
+      if (field != null) {
+        final text = [voiceOriginalCustomerRequest, combined]
+            .where((part) => part.trim().isNotEmpty)
+            .join(' ');
+        field.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
       }
     } else {
       voiceTranscriptController.value = TextEditingValue(
@@ -2110,6 +2118,10 @@ class _RecordFormState extends State<RecordForm> {
 
   Future<void> voiceInput() async {
     if (listening) {
+      // Invalidate any delayed status callback before stopping manually; the
+      // final transcript is processed exactly once below.
+      voiceSession++;
+      setState(() => listening = false);
       await speech.stop();
       // Some Android speech services do not emit a finalResult when the user
       // manually stops the microphone. Parse the accumulated transcript here
@@ -2126,58 +2138,71 @@ class _RecordFormState extends State<RecordForm> {
       return;
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
-    voiceBase = widget.kind == 'مشتری'
-        ? ((c['notes']?.text.trim().isNotEmpty == true) ? c['notes']!.text.trim() : (c['request']?.text.trim() ?? ''))
-        : widget.kind == 'پیگیری'
-            ? (c['description']?.text.trim() ?? '')
-            : (voiceTranscriptController.text.trim().isNotEmpty
-                ? voiceTranscriptController.text.trim()
-                : (c['features']?.text.trim() ?? ''));
+    final currentSession = ++voiceSession;
+    // Customer manual fields are not speech input. Start a clean speech
+    // session and keep the existing request as a separate append-only prefix.
+    if (widget.kind == 'مشتری') {
+      voiceBase = '';
+      voiceOriginalCustomerRequest = c['request']?.text.trim() ?? '';
+    } else {
+      voiceBase = widget.kind == 'پیگیری'
+          ? (c['description']?.text.trim() ?? '')
+          : (voiceTranscriptController.text.trim().isNotEmpty
+              ? voiceTranscriptController.text.trim()
+              : (c['features']?.text.trim() ?? ''));
+    }
     recognized = '';
     voiceTransferredFields.clear();
     try {
-      final ok = await speech.initialize(
-        onStatus: (status) {
-          if (status == 'done' || status == 'notListening') {
-            Future.delayed(const Duration(milliseconds: 350), () {
-              if (!mounted || !listening) return;
-              final finalTranscript = [voiceBase, recognized]
-                  .where((part) => part.trim().isNotEmpty)
-                  .join(' ')
-                  .trim();
-              if (finalTranscript.isNotEmpty) {
-                _persistCompleteVoiceText(finalTranscript);
-                parseVoice(finalTranscript, finalChunk: true);
-              }
-              if (mounted) setState(() => listening = false);
-            });
-          }
-        },
-        onError: (error) {
-          if (mounted) {
-            setState(() => listening = false);
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطای تشخیص صدا: ' + error.errorMsg)));
-          }
-        },
-      );
-      if (!ok) {
+      // speech_to_text should be initialized once per SpeechToText instance.
+      // Reinitializing and querying device locales on every tap adds latency.
+      if (!speechInitialized) {
+        final ok = await speech.initialize(
+          onStatus: (status) {
+            if (status == 'done' || status == 'notListening') {
+              final statusSession = voiceSession;
+              Future.delayed(const Duration(milliseconds: 350), () {
+                if (!mounted || !listening || statusSession != voiceSession) return;
+                final finalTranscript = [voiceBase, recognized]
+                    .where((part) => part.trim().isNotEmpty)
+                    .join(' ')
+                    .trim();
+                if (finalTranscript.isNotEmpty) {
+                  _persistCompleteVoiceText(finalTranscript);
+                  parseVoice(finalTranscript, finalChunk: true);
+                }
+                if (mounted && statusSession == voiceSession) setState(() => listening = false);
+              });
+            }
+          },
+          onError: (error) {
+            if (mounted) {
+              setState(() => listening = false);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطای تشخیص صدا: ' + error.errorMsg)));
+            }
+          },
+        );
+        if (!ok) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تشخیص گفتار فعال نیست یا مجوز میکروفون داده نشده است.')));
         return;
+        }
+        speechInitialized = true;
+        final locales = await speech.locales();
+        for (final locale in locales) {
+          final id = locale.localeId.toLowerCase().replaceAll('-', '_');
+          if (id == 'fa_ir' || id == 'fa') { speechLocaleId = locale.localeId; break; }
+        }
       }
-      final locales = await speech.locales();
-      var localeId = 'fa_IR';
-      for (final locale in locales) {
-        final id = locale.localeId.toLowerCase().replaceAll('-', '_');
-        if (id == 'fa_ir' || id == 'fa') { localeId = locale.localeId; break; }
-      }
+      if (!mounted || currentSession != voiceSession) return;
       setState(() => listening = true);
       await speech.listen(
-        localeId: localeId,
+        localeId: speechLocaleId,
         listenFor: const Duration(minutes: 30),
         pauseFor: const Duration(minutes: 5),
         partialResults: true,
         cancelOnError: false,
         onResult: (result) {
+          if (currentSession != voiceSession) return;
           final chunk = result.recognizedWords.trim();
           if (result.finalResult) {
             if (chunk.isNotEmpty) {
@@ -2193,7 +2218,9 @@ class _RecordFormState extends State<RecordForm> {
             // Number-only partial hypotheses (for example "7" before "74 متر")
             // do not match because every numeric field requires its unit/label.
             recognized = result.recognizedWords;
-            if (chunk.isNotEmpty) parseVoice(chunk);
+            // Partial hypotheses can change while Android is decoding. Do not
+            // let unstable fragments fill structured customer fields.
+            if (chunk.isNotEmpty && widget.kind != 'مشتری') parseVoice(chunk);
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
           _persistCompleteVoiceText(combined);
