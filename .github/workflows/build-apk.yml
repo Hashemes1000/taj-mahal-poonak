@@ -474,7 +474,12 @@ jobs:
           test -x "$AAPT"
           test -x "$APKSIGNER"
           BADGING="$("$AAPT" dump badging "$APK")"
-          echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.original' versionCode='2' versionName='1.0.1'"
+          echo "=== APK BADGING OUTPUT ==="
+          printf '%s\\n' "$BADGING"
+          echo "=== END APK BADGING OUTPUT ==="
+          echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.original'"
+          echo "$BADGING" | grep -F "versionCode='2'"
+          echo "$BADGING" | grep -F "versionName='1.0.1'"
           echo "$BADGING" | grep -F "application-label:'تاج محل پونک اورجینال'"
           if echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.taj_mahal_poonak'"; then
             echo "APK unexpectedly uses the old package ID"
