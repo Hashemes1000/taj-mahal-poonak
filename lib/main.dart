@@ -592,6 +592,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (_contactImportInProgress || !mounted) return;
     _contactImportInProgress = true;
     final previousClients = clients.map((item) => Map<String, dynamic>.from(item)).toList();
+    final newlyImportedCustomers = <Map<String, dynamic>>[];
     try {
       // Acknowledge the native queue only after successful persistence.
       // Unrelated contacts are intentionally ignored instead of becoming customers.
@@ -629,18 +630,25 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           final manualMatch = category == 'client' && clients.any((c) => c['draftSource'] != 'phone_contact' &&
             c['contactCategory'] != 'owner' && (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
           if (!manualMatch) {
-            clients.insert(0, {
+            final addedContact = <String, dynamic>{
               'name': name, 'phone': phone, 'contactCategory': category,
               'grade': 'خاکستری', 'isDraft': category == 'client', 'draftSource': 'phone_contact',
               'sourceContactId': (rawContact['contactId'] ?? '').toString(), 'recordId': 'contact_$normalized',
               'createdAt': DateTime.now().toIso8601String(), 'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
-            });
+            };
+            clients.insert(0, addedContact);
+            if (category == 'client') newlyImportedCustomers.add(addedContact);
             changed = true;
           }
         }
         acknowledgedPhones.add(phone);
       }
       if (changed) { await persist(); if (mounted) setState(() {}); }
+      for (final customer in newlyImportedCustomers) {
+        await _scheduleInitialCustomerFollowUp(customer);
+        _recordActivity('ورود مخاطب خرید', 'مشتری', 'ثبت خودکار مخاطب خرید از دفترچه تلفن: ' + (customer['name'] ?? '').toString(), person: (customer['name'] ?? '').toString(), phone: (customer['phone'] ?? '').toString(), persistNow: false);
+      }
+      if (newlyImportedCustomers.isNotEmpty) await persist();
       if (acknowledgedPhones.isNotEmpty) {
         await _contactChannel.invokeMethod<void>('ackPendingContacts', {'phones': acknowledgedPhones});
       }
@@ -1334,6 +1342,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       return;
     }
+    if (kind == 'مشتری' && old == null) {
+      await _scheduleInitialCustomerFollowUp(result);
+    }
     final draftPrefs = await SharedPreferences.getInstance();
     await draftPrefs.remove('taj_draft_${kind}_${old?['createdAt'] ?? 'new'}');
     if (old != null || kind == 'پیگیری') {
@@ -1346,6 +1357,45 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         content: Text(taskSaveMessage),
         duration: const Duration(seconds: 5),
       ));
+    }
+  }
+
+  Future<void> _scheduleInitialCustomerFollowUp(Map<String, dynamic> customer) async {
+    if (customer['autoFollowupScheduled'] == true) return;
+    final now = tz.TZDateTime.now(tz.local);
+    final due = now.add(const Duration(hours: 2));
+    final jalali = Jalali.fromDateTime(due);
+    final name = (customer['name'] ?? 'مشتری').toString().trim();
+    final task = <String, dynamic>{
+      'recordId': DateTime.now().microsecondsSinceEpoch.toString(),
+      'createdAt': DateTime.now().toIso8601String(),
+      'subject': 'پیگیری اولیه مشتری: ' + name,
+      'type': 'تماس',
+      'person': 'مشتری',
+      'personName': name,
+      'phone': (customer['phone'] ?? '').toString(),
+      'date': jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0'),
+      'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
+      'description': 'یادآوری خودکار دو ساعت پس از ثبت مشتری.',
+      'completed': false,
+      'autoFollowup': true,
+      'followupSequence': 0,
+      'customerRecordId': (customer['recordId'] ?? '').toString(),
+    };
+    tasks.insert(0, task);
+    customer['autoFollowupScheduled'] = true;
+    customer['autoFollowupTaskId'] = task['recordId'];
+    final scheduled = await scheduleTaskAlarm(task);
+    _recordActivity('ایجاد پیگیری خودکار', 'پیگیری', 'ایجاد یادآور دو ساعت بعد برای ' + name, person: name, phone: (customer['phone'] ?? '').toString(), persistNow: false);
+    await persist();
+    if (mounted) {
+      setState(() {});
+      if (!scheduled) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('مشتری ذخیره شد؛ یادآور دو ساعته در فهرست پیگیری‌ها ثبت شد، اما آلارم گوشی فعال نشد: ' + (lastAlarmError ?? 'علت نامشخص')),
+          duration: const Duration(seconds: 6),
+        ));
+      }
     }
   }
 
