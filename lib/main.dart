@@ -534,6 +534,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  void _logDailyActivity(String title, String detail, {String category = 'فعالیت'}) {
+    final now = DateTime.now();
+    dailyLogs.insert(0, <String, dynamic>{
+      'recordId': 'activity_${now.microsecondsSinceEpoch}',
+      'date': _jalaliTodayKey(),
+      'createdAt': now.toIso8601String(),
+      'updatedAt': now.toIso8601String(),
+      'text': detail.trim().isEmpty ? title : '$title\n$detail',
+      'category': category,
+      'isAutomatic': true,
+    });
+  }
+
   Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
     final encoded = jsonEncode({'files': files, 'clients': clients, 'owners': owners, 'dailyLogs': dailyLogs, 'tasks': tasks});
@@ -918,6 +931,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     if (kind == 'مشتری') _refreshMatchingForClient(result);
     if (kind == 'مشتری' && index == null) await _scheduleClientReminder(result);
+    final activityTitle = '${kind} ${old == null ? 'ثبت شد' : 'ویرایش شد'}';
+    final activityDetail = kind == 'فایل'
+        ? '${result['area'] ?? '-'} متر | ${result['bedrooms'] ?? '-'} خواب | ${result['address'] ?? ''}'
+        : kind == 'مشتری'
+            ? '${result['name'] ?? 'مشتری'} | تماس: ${result['phone'] ?? '-'} | بودجه: ${result['budget'] ?? '-'}'
+            : '${result['subject'] ?? 'پیگیری'} | ${result['type'] ?? ''} | ${result['date'] ?? ''} ${result['time'] ?? ''}';
+    _logDailyActivity(activityTitle, activityDetail, category: kind);
     await persist();
   }
 
@@ -925,6 +945,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final tomorrow = Jalali.fromDateTime(tz.TZDateTime.now(tz.local)).addDays(1);
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
     task['completed'] = false;
+    _logDailyActivity('پیگیری به فردا منتقل شد', '${task['subject'] ?? task['type'] ?? 'کار'}', category: 'پیگیری');
     await persist();
     if (mounted) {
       setState(() {});
@@ -955,6 +976,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     setState(() => list.removeAt(index));
+    final removedTitle = kind == 'فایل'
+        ? '${removed['area'] ?? '-'} متر | ${removed['address'] ?? ''}'
+        : kind == 'مشتری' ? '${removed['name'] ?? 'مشتری'} | ${removed['phone'] ?? '-'}'
+        : '${removed['subject'] ?? 'پیگیری'}';
+    _logDailyActivity('${kind} حذف شد', removedTitle, category: 'حذف');
     await persist();
   }
 
@@ -1201,6 +1227,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _completeDueTask(Map<String, dynamic> task) async {
     task['completed'] = true;
     task['completedAt'] = DateTime.now().toIso8601String();
+    _logDailyActivity('پیگیری انجام شد', '${task['subject'] ?? task['type'] ?? 'کار'} | ${task['personName'] ?? ''} | ${task['phone'] ?? ''}', category: 'پیگیری');
     await persist();
     if (mounted) setState(() {});
   }
@@ -1208,6 +1235,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _acknowledgeDueTask(Map<String, dynamic> task) async {
     task['acknowledged'] = true;
     task['acknowledgedAt'] = DateTime.now().toIso8601String();
+    _logDailyActivity('اعلان پیگیری تأیید شد', '${task['subject'] ?? task['type'] ?? 'کار'}', category: 'پیگیری');
     await persist();
     if (mounted) setState(() {});
   }
