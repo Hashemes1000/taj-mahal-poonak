@@ -119,6 +119,9 @@ jobs:
 
           class ContactWatcherService : Service() {
             private var observer: ContentObserver? = null
+            private lateinit var workerThread: HandlerThread
+            private lateinit var workerHandler: Handler
+            private val scanRunnable = Runnable { scan(false) }
             private val prefs by lazy { getSharedPreferences("taj_contact_watch", MODE_PRIVATE) }
             override fun onBind(intent: Intent?) = null
             override fun onCreate() {
@@ -127,9 +130,15 @@ jobs:
               if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, "پایش مخاطبین تاج محل", NotificationManager.IMPORTANCE_LOW))
               val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
               startForeground(8271, notification.setContentTitle("تاج محل پونک").setContentText("ذخیره مخاطب‌های جدید برای پیش‌نویس مشتری").setSmallIcon(android.R.drawable.sym_action_call).build())
-              scan(true)
-              observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean, uri: Uri?) { scan(false) }
+              // Query the contacts provider on a worker thread, never the UI thread.
+              workerThread = HandlerThread("TajContactWatcher").apply { start() }
+              workerHandler = Handler(workerThread.looper)
+              workerHandler.post { scan(true) }
+              observer = object : ContentObserver(workerHandler) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                  workerHandler.removeCallbacks(scanRunnable)
+                  workerHandler.postDelayed(scanRunnable, 300)
+                }
               }
               contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer!!)
               contentResolver.registerContentObserver(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, true, observer!!)
@@ -164,7 +173,11 @@ jobs:
               if(initial && known.isEmpty()) prefs.edit().putStringSet("known", current).apply()
               else { prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply() }
             }
-            override fun onDestroy() { observer?.let { contentResolver.unregisterContentObserver(it) }; super.onDestroy() }
+            override fun onDestroy() {
+              observer?.let { contentResolver.unregisterContentObserver(it) }
+              if (::workerThread.isInitialized) workerThread.quitSafely()
+              super.onDestroy()
+            }
           }
           class ContactWatcherBootReceiver : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent?) {
