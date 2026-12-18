@@ -470,26 +470,29 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          matches = list((Path.home() / ".pub-cache/hosted/pub.dev").glob("file_picker-*/android/build.gradle*"))
-          if not matches:
+          files = list((Path.home() / ".pub-cache/hosted/pub.dev").glob("file_picker-*/android/build.gradle*"))
+          if not files:
               raise SystemExit("Could not find file_picker Android Gradle file")
-          for p in matches:
-              source = p.read_text()
-              patterns = [
-                  (r"compileSdk\\s*=\\s*[^\\n]+", "compileSdk = 36"),
-                  (r"compileSdkVersion\\s+[^\\n]+", "compileSdkVersion 36"),
-                  (r"compileSdk\\s+[^\\n]+", "compileSdk 36"),
-              ]
-              updated = source
-              for pattern, replacement in patterns:
-                  updated, count = re.subn(pattern, replacement, updated, count=1)
-                  if count:
-                      break
-              if updated == source:
-                  raise SystemExit(f"Could not update compileSdk in {p}")
-              p.write_text(updated)
-              print(f"Updated {p} to compileSdk 36")
+          for path in files:
+              lines = path.read_text().splitlines()
+              changed = False
+              for index, line in enumerate(lines):
+                  stripped = line.strip()
+                  if stripped.startswith("compileSdkVersion"):
+                      indent = line[:len(line) - len(line.lstrip())]
+                      lines[index] = indent + "compileSdkVersion 36"
+                      changed = True
+                  elif stripped.startswith("compileSdk"):
+                      indent = line[:len(line) - len(line.lstrip())]
+                      if "=" in stripped:
+                          lines[index] = indent + "compileSdk = 36"
+                      else:
+                          lines[index] = indent + "compileSdk 36"
+                      changed = True
+              if not changed:
+                  raise SystemExit(f"No compileSdk declaration found in {path}")
+              path.write_text("\n".join(lines) + "\n")
+              print(f"Verified compileSdk 36 in {path}")
           PY
       - name: Run regression tests
         run: flutter test
