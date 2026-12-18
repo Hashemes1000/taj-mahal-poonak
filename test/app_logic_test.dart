@@ -18,8 +18,8 @@ void main() {
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
       expect(fileCardColor('جنت‌آباد'), const Color(0xFF287A50));
-      expect(fileCardColor('شهرک نفت'), const Color(0xFFB85C1A));
-      expect(fileCardColor('چهار دیواری'), const Color(0xFFB85C1A));
+      expect(fileCardColor('شهرک نفت'), const Color(0xFF7E57C2));
+      expect(fileCardColor('چهار دیواری'), const Color(0xFF7E57C2));
       expect(fileCardColor('گیشا'), isNull);
     });
 
