@@ -320,6 +320,7 @@ jobs:
                 val callback = pendingContactResult
                 pendingContactResult = null
                 if (granted) {
+                  initializeContactBaseline()
                   registerContactObserver()
                   callback?.success(readContactsChangedSince())
                 } else callback?.success(emptyList<Map<String, String>>())
