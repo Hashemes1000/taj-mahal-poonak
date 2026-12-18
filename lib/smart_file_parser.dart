@@ -60,10 +60,41 @@ Map<String, String> parseFileListing(String raw) {
   capture('ownerPhone', RegExp(r'(09[0-9]{9})'));
 
   final moneyLabel = RegExp(r'(?:قیمت\s*امضا|قیمت\s*کل|مبلغ\s*ملک|ارزش\s*ملک|قیمت)\s*[:：]?\s*([^\n،؛]{1,50})');
+  String? moneyText;
   final moneyContext = moneyLabel.firstMatch(text);
   if (moneyContext != null && !moneyContext.group(0)!.contains('کمیسیون')) {
-    final amount = parseMoneyPhraseToman(moneyContext.group(1)!);
-    if (amount != null) result['price'] = amount.toString();
+    moneyText = moneyContext.group(1);
+  } else {
+    for (final line in text.split(RegExp(r'\n+'))) {
+      if (RegExp(r'کمیسیون|شیرینی|همکاری').hasMatch(line)) continue;
+      if (RegExp(r'میلیارد|میلیون|هزار').hasMatch(line)) {
+        moneyText = line;
+        break;
+      }
+    }
+  }
+  if (moneyText != null) {
+    final amount = parseMoneyPhraseToman(moneyText!);
+    if (amount != null) {
+      if (RegExp(r'متری|هر\s*متر').hasMatch(moneyText!)) {
+        result['pricePerMeter'] = amount.toString();
+      } else {
+        result['price'] = amount.toString();
+      }
+    }
+  }
+
+  final floorMatch = RegExp(r'طبقه\s*((?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|[0-9]+)(?:\s*و\s*(?:اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم|[0-9]+))?)').firstMatch(text);
+  if (floorMatch != null) result['floor'] = floorMatch.group(1)!.trim();
+
+  int? parseCustomerBudgetToman(String input) {
+    final text = _normalizeDigits(input);
+    final labelled = RegExp(r'(?:بودجه|تا\s*سقف|حداکثر\s*بودجه|قدرت\s*خرید)\s*[:：]?\s*([^،؛.!؟\n]{1,60})').firstMatch(text);
+    if (labelled != null) {
+      final amount = parseMoneyPhraseToman(labelled.group(1)!);
+      if (amount != null) return amount;
+    }
+    return parseMoneyPhraseToman(text);
   }
 
   final locationWords = <String>[
