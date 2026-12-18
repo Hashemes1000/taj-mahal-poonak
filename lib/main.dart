@@ -1317,6 +1317,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     final result = resultController.text.trim();
     resultController.dispose();
+    if (result.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('برای تکمیل پیگیری، نتیجه تماس را بنویس.'),
+        ));
+      }
+      return;
+    }
     final now = DateTime.now();
     task['result'] = result;
     task['completed'] = true;
