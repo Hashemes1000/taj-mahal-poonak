@@ -639,6 +639,19 @@ bool matchesClientBudgetRecords(Map<String, dynamic> client, Map<String, dynamic
   return (totalPrice - budget).abs() <= clientBudgetMatchRangeToman;
 }
 
+/// Returns only active-file candidates for one customer. The caller supplies
+/// the active collection; archived files and owners are never considered.
+List<Map<String, dynamic>> matchingFilesForClientBudget(
+  Map<String, dynamic> client,
+  Iterable<Map<String, dynamic>> activeFiles,
+) => activeFiles.where((file) => matchesClientBudgetRecords(client, file)).toList();
+
+/// Returns only customer candidates for one active file.
+List<Map<String, dynamic>> matchingClientsForFilePrice(
+  Map<String, dynamic> file,
+  Iterable<Map<String, dynamic>> customers,
+) => customers.where((client) => matchesClientBudgetRecords(client, file)).toList();
+
 class _PriceIndexedRecord {
   final String id;
   final int amount;
@@ -1071,17 +1084,11 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     final id = _matchingRecordKey(client);
     _removeMatchingClientRecord(previous ?? _matchingClientsById[id] ?? client);
     _matchingClientsById[id] = client;
-    final budget = money(client['budget']);
     final matchedFileIds = <String>[];
-    if (budget > 0) {
-      for (final file in files) {
-        final price = money(file['price']);
-        if (price > 0 && (price - budget).abs() <= clientBudgetMatchRangeToman) {
-          final fileId = _matchingRecordKey(file);
-          matchedFileIds.add(fileId);
-          (_matchingClientIdsByFile[fileId] ??= <String>[]).add(id);
-        }
-      }
+    for (final file in matchingFilesForClientBudget(client, files)) {
+      final fileId = _matchingRecordKey(file);
+      matchedFileIds.add(fileId);
+      (_matchingClientIdsByFile[fileId] ??= <String>[]).add(id);
     }
     _matchingFileIdsByClient[id] = matchedFileIds;
   }
@@ -1094,17 +1101,11 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     final id = _matchingRecordKey(file);
     _removeMatchingFileRecord(previous ?? _matchingFilesById[id] ?? file);
     _matchingFilesById[id] = file;
-    final price = money(file['price']);
     final matchedClientIds = <String>[];
-    if (price > 0) {
-      for (final client in clients) {
-        final budget = money(client['budget']);
-        if (budget > 0 && (price - budget).abs() <= clientBudgetMatchRangeToman) {
-          final clientId = _matchingRecordKey(client);
-          matchedClientIds.add(clientId);
-          (_matchingFileIdsByClient[clientId] ??= <String>[]).add(id);
-        }
-      }
+    for (final client in matchingClientsForFilePrice(file, clients)) {
+      final clientId = _matchingRecordKey(client);
+      matchedClientIds.add(clientId);
+      (_matchingFileIdsByClient[clientId] ??= <String>[]).add(id);
     }
     _matchingClientIdsByFile[id] = matchedClientIds;
   }
