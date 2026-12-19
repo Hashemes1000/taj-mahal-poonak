@@ -551,9 +551,9 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // The user's fixed category color for Shahrak Naft and ChaharDivari is purple.
+  // Shahrak Naft and ChaharDivari use the requested orange category.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFF7E57C2);
+    return const Color(0xFFEF8A32);
   }
   if (['شهرکهما', 'همیلا', 'هما', 'پونک'].any(address.contains)) {
     return const Color(0xFFE5BD55);
