@@ -122,6 +122,7 @@ void main() {
   });
 
   group('automatic follow-up recurrence', () {
+    // Due-time calculations are kept on one calendar day boundary; Tehran conversion is exercised by the app's date helpers.
     test('creates the next follow-up tomorrow at the original due time', () {
       final completedAt = DateTime(2026, 12, 19, 16, 42);
       final originalDue = DateTime(2026, 12, 19, 10, 15);
