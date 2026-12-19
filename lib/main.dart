@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -20,31 +19,6 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
-final FlutterLocalNotificationsPlugin _followUpNotifications = FlutterLocalNotificationsPlugin();
-final GlobalKey<_MainPageState> _mainPageKey = GlobalKey<_MainPageState>();
-String? _pendingNotificationTaskId;
-bool _followUpNotificationsReady = false;
-
-int _stableNotificationId(String value) {
-  var hash = 0x811c9dc5;
-  for (final unit in value.codeUnits) {
-    hash ^= unit;
-    hash = (hash * 0x01000193) & 0x7fffffff;
-  }
-  return hash == 0 ? 1 : hash;
-}
-
-Future<void> _initializeFollowUpNotifications() async {
-  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-  await _followUpNotifications.initialize(settings, onDidReceiveNotificationResponse: (response) {
-    if (response.actionId == 'dismiss') return;
-    _pendingNotificationTaskId = response.payload;
-    _mainPageKey.currentState?.openTaskFromNotification(response.payload);
-  });
-  _followUpNotificationsReady = true;
-}
-
-
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupFile = File(args['backupPath'] as String);
   final handle = await backupFile.open();
@@ -393,7 +367,10 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
     }
   }
   capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
-  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه)'));
+  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه|هر\\s*طبقه)'));
+  capture('unitCount', RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'));
+  capture('unitCount', RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحد'));
+  capture('unitCount', RegExp('($token)\\s*واحد\\s*طبقه'));
   capture('buildingAge', RegExp('($token)\\s*سال(?:ه)?(?:\\s*ساخت)?'));
   return result;
 }
@@ -419,14 +396,7 @@ Future<void> main() async {
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
-  await _initializeFollowUpNotifications();
-  final launch = await _followUpNotifications.getNotificationAppLaunchDetails();
-  if (launch?.didNotificationLaunchApp == true) _pendingNotificationTaskId = launch?.notificationResponse?.payload;
   runApp(const TajMahalApp());
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    if (android != null) unawaited(android.requestNotificationsPermission().then((_) {}));
-  });
 }
 
 class TajMahalApp extends StatelessWidget {
@@ -640,6 +610,18 @@ int money(dynamic v) {
   return int.tryParse(digits) ?? 0;
 }
 
+String formatBudgetDisplay(dynamic raw) {
+  final value = money(raw);
+  if (value <= 0) return (raw ?? '').toString();
+  final digits = value.toString();
+  final out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write('/');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
 // Customer-first matching: accept files within 3 billion toman below
 // or above the customer's budget. Location, area and features are not filters.
 const int clientBudgetMatchRangeToman = 3000000000;
@@ -770,38 +752,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     catch (_) { return null; }
   }
 
-Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
-  if (!_followUpNotificationsReady || task['completed'] == true) return;
-  final recordId = (task['recordId'] ?? '').toString();
-  final due = _taskDueDateTime(task);
-  if (recordId.isEmpty || due == null) return;
-  final now = tz.TZDateTime.now(tz.local);
-  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
-  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
-  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
-  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
-  const details = NotificationDetails(android: AndroidNotificationDetails(
-    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
-    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
-    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
-    actions: <AndroidNotificationAction>[
-      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
-      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
-    ],
-  ));
-  final id = _stableNotificationId(recordId);
-  await _followUpNotifications.cancel(id);
-  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
-    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-    uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
-}
-
-Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
-  if (!_followUpNotificationsReady) return;
-  final recordId = (task['recordId'] ?? '').toString();
-  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
-}
-
   Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
     final tehranDue = tz.TZDateTime.from(due, tz.local);
     final jalali = Jalali.fromDateTime(tehranDue);
@@ -826,13 +776,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (hasAutomaticFollowUpForCustomer(tasks, id)) return;
     final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
     tasks.insert(0, task);
-    unawaited(_scheduleFollowUpNotification(task));
-  }
-
-  void openTaskFromNotification(String? taskId) {
-    if (!mounted) return;
-    setState(() { tab = 4; showTaskHistory = false; });
-    _pendingNotificationTaskId = null;
   }
 
   bool _isTaskDue(Map<String, dynamic> task, DateTime now) {
@@ -852,16 +795,22 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   Widget _dueFollowUpBanner() {
-    final due = tasks.where((task) => _isTaskDue(task, DateTime.now())).toList();
-    if (due.isEmpty) return const SizedBox.shrink();
+    final today = _jalaliTodayKey();
+    final pending = tasks.where((task) => task['completed'] != true).toList();
+    final todayCount = pending.where((task) => _normalizedTaskDateKey(task['date']) == today).length;
+    final overdueCount = pending.where((task) {
+      final date = _normalizedTaskDateKey(task['date']);
+      return date.isNotEmpty && date.compareTo(today) < 0;
+    }).length;
+    if (todayCount + overdueCount == 0) return const SizedBox.shrink();
     return Material(
-      color: const Color(0xFFFFE7B5),
-      child: InkWell(onTap: () => setState(() { tab = 4; showTaskHistory = false; }),
+      color: const Color(0xFFE8F4F1),
+      child: InkWell(onTap: openNotificationCenter,
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [
-          const Icon(Icons.notifications_active, color: Color(0xFF8A4B08)),
+          const Icon(Icons.notifications_active_outlined, color: brand),
           const SizedBox(width: 8),
-          Expanded(child: Text('زمان پیگیری ${due.length} مشتری رسیده است؛ برای مشاهده و انجام پیگیری لمس کن.', style: const TextStyle(color: Color(0xFF603500), fontWeight: FontWeight.w700))),
-          const Icon(Icons.chevron_left, color: Color(0xFF8A4B08)),
+          Expanded(child: Text('امروز $todayCount پیگیری | $overdueCount مورد عقب‌افتاده؛ مشاهده مرکز اعلان‌ها', style: const TextStyle(color: Color(0xFF245D52), fontWeight: FontWeight.w700))),
+          const Icon(Icons.chevron_left, color: brand),
         ])),
       ),
     );
@@ -1023,6 +972,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
   bool showTaskHistory = false;
+  String followUpFilter = 'today';
   final TextEditingController fileSearchController = TextEditingController();
 
   Future<void> _callPhone(String phone) async {
@@ -1051,10 +1001,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     WidgetsBinding.instance.addObserver(this);
     load();
     _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final pending = _pendingNotificationTaskId;
-      if (pending != null) openTaskFromNotification(pending);
-    });
   }
 
   @override
@@ -1116,7 +1062,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       await persist();
     }
     if (mounted) setState(() => busy = false);
-    for (final task in tasks) { if (task['completed'] != true) unawaited(_scheduleFollowUpNotification(task)); }
     await _startContactWatcher();
   }
 
@@ -1641,7 +1586,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (kind != 'فایل') {
       await persist();
     }
-    if (kind == 'پیگیری') unawaited(_scheduleFollowUpNotification(result));
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -1662,7 +1606,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     }
     task['completed'] = false;
     await persist();
-    unawaited(_scheduleFollowUpNotification(task));
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1675,7 +1618,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
-    if (kind == 'پیگیری') unawaited(_cancelFollowUpNotification(removed));
     if (kind == 'فایل') _removeMatchingFileRecord(removed);
     if (kind == 'مشتری') _removeMatchingClientRecord(removed);
     setState(() => list.removeAt(index));
@@ -1787,11 +1729,84 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     return matches;
   }
 
+  void openNotificationCenter() {
+    final today = _jalaliTodayKey();
+    final pending = tasks.where((task) => task['completed'] != true).toList();
+    final overdue = pending.where((task) { final date = _normalizedTaskDateKey(task['date']); return date.isNotEmpty && date.compareTo(today) < 0; }).toList();
+    final dueToday = pending.where((task) => _normalizedTaskDateKey(task['date']) == today).toList();
+    final future = pending.where((task) => _normalizedTaskDateKey(task['date']).compareTo(today) > 0).toList();
+    final opportunities = clients.where((client) => clientFiles(client).isNotEmpty).toList();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        List<Widget> taskSection(String title, List<Map<String, dynamic>> rows, IconData icon) {
+          if (rows.isEmpty) return const <Widget>[];
+          return <Widget>[
+            Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 6), child: Text('$title (${rows.length})', style: const TextStyle(fontWeight: FontWeight.bold))),
+            ...rows.map((task) => ListTile(
+              leading: Icon(icon, color: brand),
+              title: Text((task['personName'] ?? task['subject'] ?? 'پیگیری').toString()),
+              subtitle: Text('${task['subject'] ?? task['type'] ?? 'پیگیری'} | ${task['date'] ?? ''} ${task['time'] ?? ''}'),
+              trailing: TextButton(onPressed: () async {
+                await moveTaskToTomorrow(task);
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
+              }, child: const Text('بعداً')),
+              onTap: () {
+                final index = tasks.indexOf(task);
+                Navigator.pop(sheetContext);
+                if (index >= 0) {
+                  setState(() { tab = 4; showTaskHistory = false; followUpFilter = _normalizedTaskDateKey(task['date']).compareTo(today) < 0 ? 'overdue' : _normalizedTaskDateKey(task['date']).compareTo(today) > 0 ? 'future' : 'today'; });
+                  openRecordPreview('پیگیری', task, index);
+                }
+              },
+            )),
+          ];
+        }
+        return SafeArea(child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .82,
+          child: Column(children: [
+            const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 12), child: Row(children: [Icon(Icons.notifications_active_outlined, color: brand), SizedBox(width: 8), Text('مرکز اعلان‌های تاج محل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))])),
+            Expanded(child: ListView(children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('امروز ${dueToday.length} پیگیری | ${overdue.length} عقب‌افتاده | ${opportunities.length} فرصت دارای فایل منطبق', style: Theme.of(sheetContext).textTheme.bodySmall)),
+              ...taskSection('پیگیری‌های عقب‌افتاده', overdue, Icons.warning_amber_rounded),
+              ...taskSection('پیگیری‌های امروز', dueToday, Icons.today_rounded),
+              ...taskSection('پیگیری‌های آینده', future, Icons.event_available_outlined),
+              if (opportunities.isNotEmpty) ...[
+                Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 6), child: Text('فرصت‌های طلایی (${opportunities.length})', style: const TextStyle(fontWeight: FontWeight.bold))),
+                ...opportunities.map((client) => ListTile(
+                  leading: const Icon(Icons.auto_awesome, color: Color(0xFFB88A20)),
+                  title: Text((client['name'] ?? 'مشتری').toString()),
+                  subtitle: Text('${clientFiles(client).length} فایل منطبق | بودجه: ${formatBudgetDisplay(client['budget'])}'),
+                  onTap: () { final index = clients.indexOf(client); Navigator.pop(sheetContext); if (index >= 0) openRecordPreview('مشتری', client, index); },
+                )),
+              ],
+              if (overdue.isEmpty && dueToday.isEmpty && future.isEmpty && opportunities.isEmpty)
+                const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('اعلان و پیگیری تازه‌ای وجود ندارد.'))),
+            ])),
+          ]),
+        ));
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'ثبت پیگیری جدید', icon: const Icon(Icons.event_note), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [
+        IconButton(tooltip: 'مرکز اعلان‌ها', onPressed: openNotificationCenter, icon: Builder(builder: (context) {
+          final today = _jalaliTodayKey();
+          final pendingCount = tasks.where((task) => task['completed'] != true && _normalizedTaskDateKey(task['date']).compareTo(today) <= 0).length;
+          final opportunityCount = clients.where((client) => clientFiles(client).isNotEmpty).length;
+          final count = pendingCount + opportunityCount;
+          return Badge(isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: const Icon(Icons.notifications_none_rounded));
+        })),
+        ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)),
+        IconButton(tooltip: 'ثبت پیگیری جدید', icon: const Icon(Icons.event_note), onPressed: () => edit('پیگیری')),
+        IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)
+      ]),
       body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
         _dueFollowUpBanner(),
         Expanded(child: IndexedStack(index: tab, children: [
@@ -2382,20 +2397,16 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       else if (fileSort == 'بیشترین متراژ') ordered.sort((a,b) => _areaValue(b['area']).compareTo(_areaValue(a['area'])));
       else ordered.sort((a,b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
     } else if (kind == 'پیگیری') {
-      ordered = ordered.where((task) => (task['completed'] == true) == showTaskHistory).toList();
       final today = _jalaliTodayKey();
-      int priority(Map<String, dynamic> task) {
+      ordered = ordered.where((task) {
+        if (showTaskHistory) return task['completed'] == true;
+        if (task['completed'] == true) return false;
         final date = _normalizedTaskDateKey(task['date']);
-        if (task['completed'] == true) return 3;
-        if (date.isEmpty || date.compareTo(today) > 0) return 2;
-        if (date == today) return 1;
-        return 0;
-      }
-      ordered.sort((a, b) {
-        final rank = priority(a).compareTo(priority(b));
-        if (rank != 0) return rank;
-        return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}');
-      });
+        if (followUpFilter == 'overdue') return date.isNotEmpty && date.compareTo(today) < 0;
+        if (followUpFilter == 'future') return date.isNotEmpty && date.compareTo(today) > 0;
+        return date.isEmpty || date == today;
+      }).toList();
+      ordered.sort((a, b) => ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'));
     }
     final hasFileHeader = kind == 'فایل';
     final hasTaskHeader = kind == 'پیگیری';
@@ -2410,28 +2421,29 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
           IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
         ]),
       );
-      if (hasTaskHeader && i == 0) return Padding(
-        padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: Column(children: [
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment<bool>(value: false, label: Text('پیگیری‌های اولویت‌دار'), icon: Icon(Icons.pending_actions)),
-              ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
-            ],
-            selected: <bool>{showTaskHistory},
-            onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
-          ),
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(
-            onPressed: openDailyLog,
-            icon: const Icon(Icons.menu_book_outlined, size: 18),
-            label: const Text('دفتر گزارش کار روزانه'),
-          )),
-        ]),
-      );
+      if (hasTaskHeader && i == 0) {
+        final todayKey = _jalaliTodayKey();
+        final pendingTasks = tasks.where((task) => task['completed'] != true).toList();
+        final todayCount = pendingTasks.where((task) => _normalizedTaskDateKey(task['date']) == todayKey).length;
+        final overdueCount = pendingTasks.where((task) { final date = _normalizedTaskDateKey(task['date']); return date.isNotEmpty && date.compareTo(todayKey) < 0; }).length;
+        final futureCount = pendingTasks.where((task) => _normalizedTaskDateKey(task['date']).compareTo(todayKey) > 0).length;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(spacing: 7, runSpacing: 7, children: [
+              ChoiceChip(label: Text('امروز ($todayCount)'), selected: !showTaskHistory && followUpFilter == 'today', onSelected: (_) => setState(() { showTaskHistory = false; followUpFilter = 'today'; })),
+              ChoiceChip(label: Text('عقب‌افتاده ($overdueCount)'), selected: !showTaskHistory && followUpFilter == 'overdue', onSelected: (_) => setState(() { showTaskHistory = false; followUpFilter = 'overdue'; })),
+              ChoiceChip(label: Text('آینده ($futureCount)'), selected: !showTaskHistory && followUpFilter == 'future', onSelected: (_) => setState(() { showTaskHistory = false; followUpFilter = 'future'; })),
+              ChoiceChip(label: Text('سوابق (${tasks.where((task) => task['completed'] == true).length})'), selected: showTaskHistory, onSelected: (_) => setState(() => showTaskHistory = true)),
+            ]),
+            Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: openDailyLog, icon: const Icon(Icons.menu_book_outlined, size: 18), label: const Text('دفتر گزارش کار روزانه'))),
+          ]),
+        );
+      }
       final recordIndex = i - headerCount;
       if (headerCount == 1 && ordered.isEmpty) return Padding(
         padding: const EdgeInsets.all(24),
-        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
+        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : followUpFilter == 'overdue' ? 'پیگیری عقب‌افتاده‌ای وجود ندارد.' : followUpFilter == 'future' ? 'پیگیری آینده‌ای ثبت نشده است.' : 'برای امروز پیگیری‌ای ثبت نشده است.')),
       );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
@@ -2505,14 +2517,11 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
                 }
               });
               if (v == true) {
-                unawaited(_cancelFollowUpNotification(r));
                 _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
                 final parentId = (r['recordId'] ?? '').toString();
                 for (final nextTask in tasks.where((task) => (task['parentFollowUpRecordId'] ?? '').toString() == parentId && task['completed'] != true)) {
-                  unawaited(_scheduleFollowUpNotification(nextTask));
                 }
               } else {
-                unawaited(_scheduleFollowUpNotification(r));
               }
               await persist();
             },
@@ -2696,7 +2705,10 @@ class _RecordFormState extends State<RecordForm> {
   @override
   void initState() {
     super.initState();
-    for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    for (final k in keys) {
+      final initial = widget.old?[k]?.toString() ?? '';
+      c[k] = TextEditingController(text: widget.kind == 'مشتری' && k == 'budget' && initial.isNotEmpty ? formatBudgetDisplay(initial) : initial);
+    }
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
       c['price']?.addListener(_recalculatePricePerMeter);
@@ -3167,7 +3179,7 @@ class _RecordFormState extends State<RecordForm> {
       final budget = _amountFromSpeech(text);
       if (budget.isNotEmpty) {
         final parsedBudget = int.tryParse(budget) ?? 0;
-        if (parsedBudget > 0) _setVoiceField('budget', _toman(parsedBudget));
+        if (parsedBudget > 0) _setVoiceField('budget', formatBudgetDisplay(parsedBudget));
       }
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
@@ -3455,7 +3467,38 @@ class _RecordFormState extends State<RecordForm> {
       final n = money(data['pricePerMeter']);
       if (n > 0) data['pricePerMeter'] = _toman(n);
     }
-    if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
+    final warnings = <String>[];
+    if (widget.kind == 'فایل') {
+      if (parseFileArea(data['area']) <= 0) warnings.add('متراژ فایل خالی یا نامعتبر است.');
+      if (money(data['price']) <= 0) warnings.add('قیمت کل فایل خالی یا نامعتبر است.');
+      if ((data['unitCount'] ?? '').toString().isNotEmpty && (int.tryParse(data['unitCount'].toString()) ?? 0) <= 0) warnings.add('تعداد واحد در هر طبقه معتبر نیست.');
+    } else if (widget.kind == 'مشتری') {
+      if ((data['name'] ?? '').toString().trim().isEmpty) warnings.add('نام مشتری ثبت نشده است.');
+      final phone = (data['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+      if (phone.length < 10) warnings.add('شماره تماس مشتری ناقص یا خالی است.');
+      if (money(data['budget']) <= 0) warnings.add('بودجه مشتری ثبت نشده یا قابل تشخیص نیست.');
+    } else if (widget.kind == 'پیگیری') {
+      if ((data['personName'] ?? '').toString().trim().isEmpty) warnings.add('نام شخص مورد پیگیری ثبت نشده است.');
+      if ((data['date'] ?? '').toString().isEmpty || (data['time'] ?? '').toString().isEmpty) warnings.add('تاریخ یا ساعت پیگیری مشخص نیست.');
+    }
+    if (warnings.isNotEmpty) {
+      final proceed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('بررسی اطلاعات قبل از ثبت'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('این موارد ممکن است ناقص یا نامعتبر باشند:'),
+          const SizedBox(height: 8),
+          ...warnings.map((warning) => Padding(padding: const EdgeInsets.only(bottom: 5), child: Text('• $warning'))),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('بازبینی')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ثبت با همین اطلاعات'))],
+      ));
+      if (proceed != true) return;
+    }
+    if (widget.kind == 'مشتری') {
+      final parsedBudget = money(data['budget']);
+      if (parsedBudget > 0) data['budget'] = formatBudgetDisplay(parsedBudget);
+      if ((data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
+    }
     data.remove('heating');
     data.remove('cooling');
     data['media'] = media;
@@ -3637,7 +3680,7 @@ class _RecordFormState extends State<RecordForm> {
           onSubmitted: (value) {
             if (['price','pricePerMeter','budget'].contains(k)) {
               final n = money(value);
-              if (n > 0) { c[k]!.text = _toman(n); scheduleDraftSave(); }
+              if (n > 0) { c[k]!.text = k == 'budget' ? formatBudgetDisplay(n) : _toman(n); scheduleDraftSave(); }
             }
           },
         ),
