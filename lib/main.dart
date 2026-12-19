@@ -920,7 +920,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         };
         if (category == 'مشتری') {
           final parsedBudget = contactBudgetFromTitle(name);
-          if (parsedBudget > 0) importedClient['budget'] = parsedBudget.toString();
+          if (parsedBudget > 0) importedClient['budget'] = formatBudgetDisplay(parsedBudget);
         }
         targetList.insert(0, importedClient);
         if (category == 'مشتری') {
@@ -1496,6 +1496,26 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => RecordForm(kind: kind, old: old)));
     if (result == null) return;
+    if (kind == 'مشتری') {
+      final phone = (result['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+      final oldId = (old?['recordId'] ?? '').toString();
+      Map<String, dynamic>? duplicate;
+      if (phone.length >= 7) {
+        for (final candidate in clients) {
+          final candidatePhone = (candidate['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+          if (candidatePhone == phone && (candidate['recordId'] ?? '').toString() != oldId) { duplicate = candidate; break; }
+        }
+      }
+      if (duplicate != null) {
+        final proceed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('شماره تکراری'),
+          content: Text('این شماره قبلاً برای «${duplicate?['name'] ?? 'مشتری دیگر'}» ثبت شده است. آیا با وجود تکرار ذخیره شود؟'),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('بازگشت')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ثبت با وجود تکرار'))],
+        ));
+        if (proceed != true) return;
+      }
+    }
     final savedKind = result['_recordKind'];
     if (savedKind != null && savedKind != kind) {
       throw StateError('نوع فرم ذخیره‌شده با بخش مقصد یکسان نیست: $savedKind / $kind');
@@ -1798,7 +1818,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [
         IconButton(tooltip: 'مرکز اعلان‌ها', onPressed: openNotificationCenter, icon: Builder(builder: (context) {
           final today = _jalaliTodayKey();
-          final pendingCount = tasks.where((task) => task['completed'] != true && _normalizedTaskDateKey(task['date']).compareTo(today) <= 0).length;
+          final pendingCount = tasks.where((task) { final date = _normalizedTaskDateKey(task['date']); return task['completed'] != true && date.isNotEmpty && date.compareTo(today) <= 0; }).length;
           final opportunityCount = clients.where((client) => clientFiles(client).isNotEmpty).length;
           final count = pendingCount + opportunityCount;
           return Badge(isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: const Icon(Icons.notifications_none_rounded));
@@ -2141,7 +2161,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                       final subtitle = kind == 'فایل'
                         ? 'آخرین بروزرسانی: ${_createdAtDateTimeLabel(item['updatedAt'] ?? item['createdAt'])}'
                         : kind == 'مشتری'
-                          ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
+                          ? 'بودجه: ${formatBudgetDisplay(item['budget'])} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
                           : '${item['type'] ?? 'سایر'} | ${item['person'] ?? ''} ${item['personName'] ?? ''}\nساعت: ${item['time'] ?? '-'} | شرح: ${item['description'] ?? '-'}\nوضعیت: ${item['completed'] == true ? 'انجام‌شده' : 'در انتظار'}';
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
@@ -2459,7 +2479,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             'ثبت: ${_createdAtJalaliLabel(r['createdAt'])} | تماس: ${(r['ownerPhone'] ?? '').toString().trim().isEmpty ? '-' : r['ownerPhone']} | املاک تاج محل',
           ].join('\n')
         : kind == 'مشتری'
-          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
+          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${formatBudgetDisplay(r['budget'])}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = mergeFileAddress(r['address'], r['addressDetails']);
@@ -2641,7 +2661,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       Expanded(child: matches.isEmpty ? const Center(child: Text('مورد متناسبی پیدا نشد.')) : ListView(children: matches.map((m) => ListTile(
         leading: Icon(showFile ? Icons.apartment : Icons.person_outline, color: brand),
         title: Text(showFile ? ((m['area'] ?? '-') .toString() + ' متر | ' + (m['bedrooms'] ?? '-') .toString() + ' خواب | طبقه ' + (m['floor'] ?? '-').toString()) : (m['name'] ?? 'مشتری').toString()),
-        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
+        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + formatBudgetDisplay(m['budget']) + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           if (showFile && (m['ownerPhone'] ?? '').toString().trim().isNotEmpty)
             IconButton(tooltip: 'تماس با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(m['ownerPhone'].toString())),
@@ -3770,7 +3790,7 @@ class RecordPreviewPage extends StatelessWidget {
       'نام: ${record['name'] ?? '-'}',
       'جنسیت: ${record['gender'] ?? '-'}',
       'شماره تماس: ${record['phone'] ?? '-'}',
-      'بودجه: ${record['budget'] ?? '-'}',
+      'بودجه: ${formatBudgetDisplay(record['budget'])}',
       'محدوده درخواستی: ${record['preferredArea'] ?? '-'}',
       'درخواست: ${record['request'] ?? '-'}',
       'درجه مشتری: ${record['grade'] ?? 'خاکستری'}',
