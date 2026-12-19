@@ -114,7 +114,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
             final restoredPath = restoredPaths[oldPath];
             if (restoredPath != null) {
               restoredRecordMedia.add(restoredPath);
-            } else if (await File(oldPath).exists()) {
+            } else if (File(oldPath).existsSync()) {
               restoredRecordMedia.add(oldPath);
             } else {
               missingMediaCount++;
@@ -221,7 +221,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
             final restoredPath = restoredPaths[oldPath];
             if (restoredPath != null) {
               restoredRecordMedia.add(restoredPath);
-            } else if (await File(oldPath).exists()) {
+            } else if (File(oldPath).existsSync()) {
               restoredRecordMedia.add(oldPath);
             } else {
               missingMediaCount++;
