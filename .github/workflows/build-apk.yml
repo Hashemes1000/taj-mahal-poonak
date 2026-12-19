@@ -252,7 +252,7 @@ jobs:
                     result.success(out)
                   }
                   "ackPendingContacts" -> {
-                    val ids = call.argument<ArrayList<String>>("contactIds")?.toSet() ?: emptySet()
+                    val ids = call.argument<List<String>>("contactIds")?.toSet() ?: emptySet()
                     val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
                     val old=JSONArray(p.getString("pending","[]") ?: "[]")
                     val kept=JSONArray()
