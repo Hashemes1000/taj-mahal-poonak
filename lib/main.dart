@@ -44,36 +44,6 @@ Future<void> _initializeFollowUpNotifications() async {
   _followUpNotificationsReady = true;
 }
 
-Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
-  if (!_followUpNotificationsReady || task['completed'] == true) return;
-  final recordId = (task['recordId'] ?? '').toString();
-  final due = _taskDueDateTime(task);
-  if (recordId.isEmpty || due == null) return;
-  final now = tz.TZDateTime.now(tz.local);
-  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
-  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
-  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
-  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
-  const details = NotificationDetails(android: AndroidNotificationDetails(
-    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
-    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
-    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
-    actions: <AndroidNotificationAction>[
-      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
-      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
-    ],
-  ));
-  final id = _stableNotificationId(recordId);
-  await _followUpNotifications.cancel(id);
-  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
-    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle);
-}
-
-Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
-  if (!_followUpNotificationsReady) return;
-  final recordId = (task['recordId'] ?? '').toString();
-  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
-}
 
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupFile = File(args['backupPath'] as String);
@@ -646,6 +616,38 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     try { return _tehranDateTimeFromJalali(y!,m!,d!,hour:h!,minute:minute!); }
     catch (_) { return null; }
   }
+
+Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady || task['completed'] == true) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  final due = _taskDueDateTime(task);
+  if (recordId.isEmpty || due == null) return;
+  final now = tz.TZDateTime.now(tz.local);
+  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
+  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
+  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
+  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
+  const details = NotificationDetails(android: AndroidNotificationDetails(
+    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
+    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
+    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
+    actions: <AndroidNotificationAction>[
+      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
+      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
+    ],
+  ));
+  final id = _stableNotificationId(recordId);
+  await _followUpNotifications.cancel(id);
+  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
+    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
+}
+
+Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
+}
 
   Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
     final tehranDue = tz.TZDateTime.from(due, tz.local);
