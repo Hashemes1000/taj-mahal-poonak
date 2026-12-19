@@ -80,6 +80,16 @@ void main() {
       expect(parseFileVoiceNumericFields('چهار واحد در هر طبقه'), {'unitCount':'4'});
     });
 
+    test('recognizes standalone unit counts and separates them from building floors', () {
+      expect(parseFileVoiceNumericFields('۳ واحدی'), {'unitCount':'3'});
+      expect(parseFileVoiceNumericFields('ده واحدی'), {'unitCount':'10'});
+      expect(parseFileVoiceNumericFields('بیست واحدی'), {'unitCount':'20'});
+      expect(parseFileVoiceNumericFields('سی واحد'), {'unitCount':'30'});
+      expect(parseFileVoiceNumericFields('یک واحد'), {'unitCount':'1'});
+      expect(parseFileVoiceNumericFields('پنج طبقه دو واحدی'), {'buildingFloors':'5', 'unitCount':'2'});
+      expect(parseFileVoiceNumericFields('5 طبقه 2 واحدی'), {'buildingFloors':'5', 'unitCount':'2'});
+    });
+
     test('recognizes everyday spoken forms and Persian/Arabic digits for every core field', () {
       expect(parseFileVoiceNumericFields('متراژ ۷۵ مترمربع، دو اتاق خواب، طبقه چهارم، تعداد طبقات ساختمان پنج'),
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
@@ -282,6 +292,8 @@ void main() {
 
     test('extracts the complete purchase budget from contact titles', () {
       expect(contactBudgetFromTitle('علی خرید ۴۵ میلیارد'), 45000000000);
+      expect(contactBudgetFromTitle('خرید 56 میلیارد'), 56000000000);
+      expect(formatBudgetDisplay(contactBudgetFromTitle('خرید 56 میلیارد')), '56/000/000/000');
       expect(contactBudgetFromTitle('خرید ۴۵ میلیارد و ۵۰۰'), 45500000000);
       expect(contactBudgetFromTitle('چهل و پنج میلیارد خرید'), 45000000000);
       expect(contactBudgetFromTitle('چهل و پنج میلیارد و پونصد خرید'), 45500000000);
