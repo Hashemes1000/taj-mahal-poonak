@@ -279,9 +279,13 @@ void removePendingChildFollowUps(
       task['completed'] != true);
 }
 
-DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) =>
-    DateTime(completedAt.year, completedAt.month, completedAt.day + 1,
-        originalDue.hour, originalDue.minute);
+DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) {
+  final tehran = tz.local;
+  final completed = tz.TZDateTime.from(completedAt, tehran);
+  final original = tz.TZDateTime.from(originalDue, tehran);
+  return tz.TZDateTime(tehran, completed.year, completed.month, completed.day + 1,
+      original.hour, original.minute);
+}
 
 String? contactCategoryFromTitle(String input) {
   final normalized = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll(RegExp(r'[\u200c\s]+'), ' ').trim();
@@ -1266,7 +1270,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     if (kind == 'پیگیری') {
       final due = _taskDueDateTime(result);
-      if (due != null) result['dueAt'] = due.toIso8601String();
+      if (due != null) result['dueAt'] = due.toUtc().toIso8601String();
     }
     String? taskSaveMessage;
     if (kind == 'پیگیری') {
@@ -2088,7 +2092,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                         ..['createdAt'] = DateTime.now().toIso8601String()
                         ..['date'] = _jalaliDateKey(nextDue)
                         ..['time'] = '${nextDue.hour.toString().padLeft(2,'0')}:${nextDue.minute.toString().padLeft(2,'0')}'
-                        ..['dueAt'] = nextDue.toIso8601String()
+                        ..['dueAt'] = nextDue.toUtc().toIso8601String()
                         ..['completed'] = false
                         ..remove('completedAt');
                       tasks.insert(0, nextTask);
