@@ -253,6 +253,11 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
 }
 
 /// Classifies phone-contact display names only when an explicit title keyword is present.
+DateTime _tehranDateTimeFromJalali(int year, int month, int day, {int hour = 0, int minute = 0}) {
+  final gregorian = Jalali(year, month, day).toGregorian();
+  return tz.TZDateTime(tz.local, gregorian.year, gregorian.month, gregorian.day, hour, minute);
+}
+
 DateTime initialCustomerFollowUpDue(DateTime customerCreatedAt) =>
     customerCreatedAt.add(const Duration(hours: 2));
 
@@ -565,11 +570,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   String _jalaliDateKey(DateTime value) {
     final j = Jalali.fromDateTime(tz.TZDateTime.from(value, tz.local));
     return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
-  }
-
-  DateTime _tehranDateTimeFromJalali(int year, int month, int day, {int hour = 0, int minute = 0}) {
-    final gregorian = Jalali(year, month, day).toGregorian();
-    return tz.TZDateTime(tz.local, gregorian.year, gregorian.month, gregorian.day, hour, minute);
   }
 
   DateTime? _taskDueDateTime(Map<String, dynamic> task) {
