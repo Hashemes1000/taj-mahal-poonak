@@ -2972,8 +2972,18 @@ class _RecordFormState extends State<RecordForm> {
     data['updatedAt'] = now.toIso8601String();
     if (widget.kind == 'پیگیری') {
       data['completed'] = widget.old?['completed'] == true;
-      final due = _taskDueDateTime(data);
-      if (due != null) data['dueAt'] = due.toIso8601String();
+      final dateParts = (data['date'] ?? '').toString().split('-');
+      final timeParts = (data['time'] ?? '').toString().split(':');
+      if (dateParts.length == 3 && timeParts.length == 2) {
+        final y = int.tryParse(dateParts[0]);
+        final m = int.tryParse(dateParts[1]);
+        final d = int.tryParse(dateParts[2]);
+        final h = int.tryParse(timeParts[0]);
+        final minute = int.tryParse(timeParts[1]);
+        if ([y, m, d, h, minute].every((v) => v != null)) {
+          try { data['dueAt'] = Jalali(y!, m!, d!).toDateTime().add(Duration(hours: h!, minutes: minute!)).toIso8601String(); } catch (_) {}
+        }
+      }
       if (widget.old?['autoCustomerFollowUp'] == true) data['autoCustomerFollowUp'] = true;
       if (widget.old?['customerRecordId'] != null) data['customerRecordId'] = widget.old?['customerRecordId'];
       if (widget.old?['completedAt'] != null && data['completed'] == true) {
