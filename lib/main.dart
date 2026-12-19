@@ -655,6 +655,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   Timer? _followUpTicker;
   Timer? _dailyBackupTimer;
+  int _dataRevision = 0;
+  int _backupRevision = 0;
   Set<String> _visibleDueTaskIds = <String>{};
 
   String _jalaliDateKey(DateTime value) {
@@ -955,6 +957,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   void dispose() {
     fileSearchController.dispose();
     _followUpTicker?.cancel();
+    _dailyBackupTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -1047,6 +1050,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'owners': owners, 'tasks': tasks, 'dailyNotes': dailyNotes});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
+    _dataRevision++;
     // Full media backup is debounced instead of copying every photo/video after
     // every record save. It is also flushed when Android backgrounds the app.
     _scheduleDailyLocalBackup();
@@ -1166,8 +1170,9 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   Future<void> _writeDailyLocalBackup() async {
-    if (_dailyBackupInProgress) return;
+    if (_dailyBackupInProgress || _backupRevision >= _dataRevision) return;
     _dailyBackupInProgress = true;
+    final snapshotRevision = _dataRevision;
     try {
       final root = await getApplicationDocumentsDirectory();
       final dir = Directory('${root.path}/taj_mahal_backups');
@@ -1176,8 +1181,10 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       final day = Jalali.fromDateTime(now);
       final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.tmbak';
       await _writeBackupFile(File('${dir.path}/$name'));
+      _backupRevision = snapshotRevision;
     } finally {
       _dailyBackupInProgress = false;
+      if (_backupRevision < _dataRevision) _scheduleDailyLocalBackup();
     }
   }
 
