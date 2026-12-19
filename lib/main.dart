@@ -561,10 +561,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     tasks.insert(0, task);
   }
 
+  bool _isTaskDue(Map<String, dynamic> task, DateTime now) {
+    final due = _taskDueDateTime(task);
+    return task['completed'] != true && due != null && !due.isAfter(now);
+  }
+
   void _refreshDueFollowUps() {
     if (!mounted) return;
     final now = DateTime.now();
-    final due = tasks.where((task) => task['completed'] != true && (_taskDueDateTime(task)?.isAfter(now) != true)).toList();
+    final due = tasks.where((task) => _isTaskDue(task, now)).toList();
     final nextIds = due.map((t) => (t['recordId'] ?? identityHashCode(t)).toString()).toSet();
     if (nextIds.length != _visibleDueTaskIds.length || !nextIds.containsAll(_visibleDueTaskIds)) {
       _visibleDueTaskIds = nextIds;
@@ -573,7 +578,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Widget _dueFollowUpBanner() {
-    final due = tasks.where((task) => task['completed'] != true && (_taskDueDateTime(task)?.isAfter(DateTime.now()) != true)).toList();
+    final due = tasks.where((task) => _isTaskDue(task, DateTime.now())).toList();
     if (due.isEmpty) return const SizedBox.shrink();
     return Material(
       color: const Color(0xFFFFE7B5),
