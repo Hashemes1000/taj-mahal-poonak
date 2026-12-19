@@ -437,7 +437,7 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      home: MainPage(key: _mainPageKey),
+      home: const MainPage(),
     ),
   );
 }
