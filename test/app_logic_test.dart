@@ -74,6 +74,12 @@ void main() {
           {'floor':'3', 'unitCount':'2', 'buildingAge':'10'});
     });
 
+    test('recognizes unit count when spoken as an explicit field label', () {
+      expect(parseFileVoiceNumericFields('تعداد واحد در هر طبقه دو'), {'unitCount':'2'});
+      expect(parseFileVoiceNumericFields('در هر طبقه سه واحد'), {'unitCount':'3'});
+      expect(parseFileVoiceNumericFields('چهار واحد در هر طبقه'), {'unitCount':'4'});
+    });
+
     test('recognizes everyday spoken forms and Persian/Arabic digits for every core field', () {
       expect(parseFileVoiceNumericFields('متراژ ۷۵ مترمربع، دو اتاق خواب، طبقه چهارم، تعداد طبقات ساختمان پنج'),
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
@@ -96,6 +102,13 @@ void main() {
       expect(spokenAmountFromVoice('۴۵ میلیارد و ۵۰۰'), 45000000000);
       expect(spokenAmountFromVoice('۴۵ میلیارد تومان'), 45000000000);
       expect(spokenAmountFromVoice('۸۵۰ میلیون'), 850000000);
+    });
+  });
+
+  group('budget display formatting', () {
+    test('formats customer budget in slash-separated three-digit groups', () {
+      expect(formatBudgetDisplay('38000000000'), '38/000/000/000');
+      expect(formatBudgetDisplay('۳۸,۰۰۰,۰۰۰,۰۰۰ تومان'), '38/000/000/000');
     });
   });
 
