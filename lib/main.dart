@@ -1993,7 +1993,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   r['completedAt'] = DateTime.now().toIso8601String();
                   if (r['autoCustomerFollowUp'] == true) {
                     final due = _taskDueDateTime(r) ?? DateTime.now();
-                    final nextDue = due.add(const Duration(days: 1));
+                    final completedAt = DateTime.now();
+                    final nextDue = DateTime(completedAt.year, completedAt.month, completedAt.day + 1, due.hour, due.minute);
                     final nextTask = Map<String, dynamic>.from(r)
                       ..['recordId'] = 'auto_follow_${DateTime.now().microsecondsSinceEpoch}'
                       ..['createdAt'] = DateTime.now().toIso8601String()
