@@ -503,7 +503,7 @@ int money(dynamic v) {
 
 // Customer-first matching: accept files within 5 billion toman below
 // or above the customer's budget. Location, area and features are not filters.
-const int clientBudgetMatchRangeToman = 3000000000;
+const int clientBudgetMatchRangeToman = 5000000000;
 
 String _normalizeAreaName(String value) => value
     .replaceAll('ي', 'ی')
@@ -1876,7 +1876,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       matchesClientBudgetRecords(client, file);
 
   List<Map<String, dynamic>> clientFiles(Map<String, dynamic> client) {
-    if (client['contactCategory'] == 'owner' || client['isDraft'] == true) return <Map<String, dynamic>>[];
+    if (client['contactCategory'] == 'owner') return <Map<String, dynamic>>[];
     final matches = files.where((file) => file['archived'] != true && _matchesClientBudget(client, file)).toList();
     matches.sort((a, b) {
       final difference = clientBudgetDifference(client, a).compareTo(clientBudgetDifference(client, b));
@@ -1887,13 +1887,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   List<Map<String, dynamic>> fileClients(Map<String, dynamic> file) {
-    final matches = clients.where((client) => client['contactCategory'] != 'owner' && client['isDraft'] != true && _matchesClientBudget(client, file)).toList();
+    final matches = clients.where((client) => client['contactCategory'] != 'owner' && _matchesClientBudget(client, file)).toList();
     matches.sort((a, b) => clientBudgetDifference(a, file).compareTo(clientBudgetDifference(b, file)));
     return matches;
   }
 
   Widget inlineMatchSummary(String kind, Map<String, dynamic> record) {
-    if (kind == 'مشتری' && record['isDraft'] != true) {
+    if (kind == 'مشتری') {
       final matches = clientFiles(record);
       if (matches.isEmpty) return const SizedBox.shrink();
       return Align(alignment: Alignment.centerRight, child: TextButton.icon(
@@ -2658,7 +2658,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             'دفتر: املاک تاج محل | شعبه پونک، میرزابابایی',
           ].join('\n')
         : kind == 'مشتری'
-          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
+          ? [(r['isDraft'] == true ? 'مخاطب واردشده از گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), 'بودجه: ${(r['budget'] ?? '').toString().trim().isEmpty ? 'ثبت نشده' : r['budget']}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = mergeFileAddress(r['address'], r['addressDetails']);
