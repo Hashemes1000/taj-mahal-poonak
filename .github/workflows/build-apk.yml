@@ -454,6 +454,7 @@ jobs:
               "بایگانی ۶۰روزه", "contactCategory", "rawName.contains('مالک')", "rawName.contains('خرید')",
               "parseContactTitle(rawName)", "budgetValue > 0",
               "contactClassificationMigrated", "_removeUnrelatedLegacyContact",
+              "missingMediaCount", "Missing media must not invalidate an otherwise usable backup.",
           ]
           required_native = [
               '"takePendingContacts" ->', '"ackPendingContacts" ->',
