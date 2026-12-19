@@ -5,6 +5,10 @@ on:
     branches: [main, rebuild-from-signed-baseline]
   workflow_dispatch:
 
+concurrency:
+  group: taj-mahal-poonak-original-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
