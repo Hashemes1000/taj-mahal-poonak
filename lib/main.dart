@@ -783,7 +783,19 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (_contactImportInProgress) return;
     _contactImportInProgress = true;
     try {
-      final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
+      final pendingRows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
+      // Always rescan the phone's current contact database when the app resumes.
+      // This recovers contacts added while Android had stopped the background watcher.
+      final liveRows = await _contactChannel.invokeListMethod<dynamic>('syncContactsNow') ?? [];
+      final rowsByPhone = <String, Map<String, dynamic>>{};
+      for (final raw in <dynamic>[...pendingRows, ...liveRows]) {
+        if (raw is! Map) continue;
+        final phone = (raw['phone'] ?? '').toString().trim();
+        final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+        if (normalized.length < 7) continue;
+        rowsByPhone[normalized] = Map<String, dynamic>.from(raw);
+      }
+      final rows = rowsByPhone.values.toList();
       if (rows.isEmpty || !mounted) return;
       var changed = false;
       for (final rawContact in rows) {
@@ -819,7 +831,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
         if (mounted) setState(() {});
       }
       // Acknowledge only after classified records are safely persisted.
-      final acknowledgedIds = rows
+      final acknowledgedIds = pendingRows
           .whereType<Map>()
           .map((row) => (row['contactId'] ?? '').toString())
           .where((id) => id.isNotEmpty)
