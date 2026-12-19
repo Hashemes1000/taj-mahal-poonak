@@ -1494,7 +1494,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
         if (index == null) {
           _addDailyNote('ثبت فایل جدید: ${result['area'] ?? '-'} متر در ${result['address'] ?? 'محدوده نامشخص'}');
         }
-        await persist(refreshMatching: true);
+        await persist();
         if (mounted) {
           setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
