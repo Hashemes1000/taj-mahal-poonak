@@ -1622,11 +1622,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
     final existingTime = (task['time'] ?? '').toString();
     final timeParts = existingTime.split(':');
-    if (timeParts.length == 2) {
-      final hour = int.tryParse(timeParts[0]) ?? 9;
-      final minute = int.tryParse(timeParts[1]) ?? 0;
-      task['dueAt'] = _tehranDateTimeFromJalali(tomorrow.year, tomorrow.month, tomorrow.day, hour: hour, minute: minute).toUtc().toIso8601String();
-    }
+    final hour = timeParts.length == 2 ? (int.tryParse(timeParts[0]) ?? 9) : 9;
+    final minute = timeParts.length == 2 ? (int.tryParse(timeParts[1]) ?? 0) : 0;
+    task['time'] = '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+    task['dueAt'] = _tehranDateTimeFromJalali(tomorrow.year, tomorrow.month, tomorrow.day, hour: hour, minute: minute).toUtc().toIso8601String();
     task['completed'] = false;
     await persist();
     if (mounted) {
