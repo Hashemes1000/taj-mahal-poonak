@@ -247,6 +247,7 @@ jobs:
           import android.content.pm.PackageManager
           import android.net.Uri
           import android.os.Build
+          import android.provider.ContactsContract
           import androidx.core.app.ActivityCompat
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
