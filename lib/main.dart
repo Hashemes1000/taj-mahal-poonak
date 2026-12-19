@@ -684,7 +684,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           .where((id) => id.isNotEmpty)
           .toSet()
           .toList();
-      await _contactChannel.invokeMethod<void>('ackPendingContacts', acknowledgedIds);
+      await _contactChannel.invokeMethod<void>('ackPendingContacts', <String, dynamic>{'contactIds': acknowledgedIds});
     } catch (e) { debugPrint('Pending contact import failed; queue retained for retry: $e'); }
   }
 
