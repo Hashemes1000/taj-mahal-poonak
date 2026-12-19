@@ -45,6 +45,7 @@ void main() {
       expect(parseFileArea('۸۵٫۵'), 85.5);
       expect(parseFileArea('85.5 متر'), 85.5);
       expect(parseFileArea('۸۵,۵'), 85.5);
+      expect(parseFileArea(' ۱۲۰ متر '), 120);
     });
 
     test('calculates and persists a per-meter price from area and total price', () {
