@@ -486,9 +486,19 @@ jobs:
               "توقف صدای هشدار بدون پایان پیگیری",
               "task['lastAlarmSilencedAt']",
           ]
+          required_alarm_action = [
+              "silenceOnly: true",
+              "final bool silenceOnly",
+              "if (widget.silenceOnly)",
+              "showsUserInterface: true",
+              "cancelNotification: false",
+          ]
           if "task['completed'] = true" in stop_only:
               raise SystemExit("Silencing an alarm must never complete its follow-up task")
           missing_stop_only = [item for item in required_stop_only if item not in stop_only]
+          missing_stop_only += [item for item in required_alarm_action if item not in dart]
+          if "cancelNotification: true" in dart:
+              raise SystemExit("Alarm silence actions must open the in-app follow-up handler")
           required_manifest = [
               'android.permission.READ_CONTACTS',
               'android.permission.FOREGROUND_SERVICE',
