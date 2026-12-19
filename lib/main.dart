@@ -2684,7 +2684,6 @@ class _RecordFormState extends State<RecordForm> {
   String _amountFromSpeech(String text) {
     final normalized = _digits(text)
         .replaceAll('پونصد', 'پانصد')
-        .replaceAll('پونصد', 'پانصد')
         .replaceAll(',', '')
         .replaceAll('٬', '');
     // Shared parser handles mixed digit/word expressions and shorthand remainders:
