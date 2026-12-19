@@ -1,5 +1,5 @@
 name: Build Taj Mahal Poonak APK
-# Follow-up dates are handled in-app using Asia/Tehran; Android system alarms are disabled.
+# Follow-up reminders use Android notifications with View and Dismiss actions; scheduled delivery is inexact.
 
 on:
   push:
