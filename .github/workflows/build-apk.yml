@@ -471,6 +471,19 @@ jobs:
               'if(hasBaseline && !alreadyKnown && !pendingPhones.contains(norm))',
               'val signature = "$norm|${name.trim().lowercase()}"',
           ]
+          stop_only_start = dart.find("Future<void> _stopOnly() async {")
+          stop_only_end = dart.find("\n  @override", stop_only_start)
+          stop_only = dart[stop_only_start:stop_only_end] if stop_only_start >= 0 and stop_only_end > stop_only_start else ""
+          required_stop_only = [
+              "Duration(hours: 24)",
+              "task['autoFollowup'] == true",
+              "pendingNotificationRequests()",
+              "توقف صدای هشدار بدون پایان پیگیری",
+              "task['lastAlarmSilencedAt']",
+          ]
+          if "task['completed'] = true" in stop_only:
+              raise SystemExit("Silencing an alarm must never complete its follow-up task")
+          missing_stop_only = [item for item in required_stop_only if item not in stop_only]
           required_manifest = [
               'android.permission.READ_CONTACTS',
               'android.permission.FOREGROUND_SERVICE',
@@ -483,6 +496,7 @@ jobs:
           missing = [item for item in required_dart if item not in dart]
           missing += [item for item in required_native if item not in workflow]
           missing += [item for item in required_manifest if item not in manifest]
+          missing += missing_stop_only
           if missing:
               raise SystemExit("Contact bridge contract missing: " + ", ".join(missing))
           print("Phone contact import bridge contract: OK")
