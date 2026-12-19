@@ -73,6 +73,15 @@ void main() {
       expect(parseFileVoiceNumericFields('طبقه سوم، هر طبقه دو واحد، ۱۰ سال ساخت'),
           {'floor':'3', 'unitCount':'2', 'buildingAge':'10'});
     });
+
+    test('recognizes everyday spoken forms and Persian/Arabic digits for every core field', () {
+      expect(parseFileVoiceNumericFields('متراژ ۷۵ مترمربع، دو اتاق خواب، طبقه چهارم، تعداد طبقات ساختمان پنج'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+      expect(parseFileVoiceNumericFields('75 متر، 2 خواب، طبقه 4، 5 طبقه ساختمان'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+      expect(parseFileVoiceNumericFields('هفتاد و پنج متر، دو خواب، طبقه چهارم، ساختمان پنج طبقه'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+    });
   });
 
   group('voice amount parsing', () {
