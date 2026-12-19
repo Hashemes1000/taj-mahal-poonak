@@ -1484,6 +1484,20 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> edit(String kind, {Map<String, dynamic>? old, int? index}) async {
+    try {
+      await _editRecord(kind, old: old, index: index);
+    } catch (error, stack) {
+      debugPrint('Taj Mahal record save flow failed: $error\\n$stack');
+      if (!mounted) return;
+      final label = kind == 'مشتری' ? 'مشتری' : kind == 'فایل' ? 'فایل' : 'پیگیری';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('ذخیره $label کامل نشد. اطلاعات قبلی حفظ شده است؛ لطفاً دوباره تلاش کن.'),
+        duration: const Duration(seconds: 6),
+      ));
+    }
+  }
+
+  Future<void> _editRecord(String kind, {Map<String, dynamic>? old, int? index}) async {
     // Never let an unknown or mismatched form silently fall through into tasks.
     if (!const ['فایل', 'مشتری', 'پیگیری'].contains(kind)) {
       throw ArgumentError.value(kind, 'kind', 'نوع فرم نامعتبر است');
@@ -2716,6 +2730,28 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 child: Text(neighborhoodLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Color(0xFF171717), fontSize: 10.5, fontWeight: FontWeight.w600)),
               )),
+            if (kind == 'فایل' && r['archived'] != true && fileClients(r).isNotEmpty)
+              Align(alignment: Alignment.centerRight, child: InkWell(
+                borderRadius: BorderRadius.circular(9),
+                onTap: () => showMatches('مشتری‌های منطبق با این فایل', fileClients(r), false),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 5, top: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: cardTextColor.withOpacity(.10),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: cardTextColor.withOpacity(.22)),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.people_alt_outlined, size: 15, color: cardTextColor),
+                    const SizedBox(width: 5),
+                    Text('${fileClients(r).length} مشتری منطبق با بودجه',
+                      style: TextStyle(color: cardTextColor, fontSize: 11, fontWeight: FontWeight.w800)),
+                    const SizedBox(width: 3),
+                    Icon(Icons.chevron_left, size: 15, color: cardTextColor),
+                  ]),
+                ),
+              )),
             Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: kind == 'فایل' ? 13.5 : 15, color: cardTextColor)),
             SizedBox(height: kind == 'فایل' ? 2 : 5),
             Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
@@ -2732,7 +2768,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
                 onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
-            inlineMatchSummary(kind, r),
+            if (kind != 'فایل') inlineMatchSummary(kind, r),
             Row(children: [
               const Spacer(),
               PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') edit(kind, old: r, index: originalIndex); if (v == 'tomorrow') moveTaskToTomorrow(r); if (v == 'restore') _restoreArchivedFile(r); if (v == 'delete') remove(kind, originalIndex); }, itemBuilder: (_) => [if (kind == 'فایل' && r['archived'] == true) const PopupMenuItem(value: 'restore', child: Text('بازگردانی به فایل‌های فعال')), if (kind != 'فایل' || r['archived'] != true) const PopupMenuItem(value: 'edit', child: Text('ویرایش')), if (kind == 'پیگیری' && r['completed'] != true) const PopupMenuItem(value: 'tomorrow', child: Text('انتقال به فردا')), const PopupMenuItem(value: 'delete', child: Text('حذف'))])
@@ -3718,6 +3754,19 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> save() async {
+    try {
+      await _saveRecord();
+    } catch (error, stack) {
+      debugPrint('Taj Mahal form save failed: $error\\n$stack');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('ذخیره انجام نشد. فرم باز می‌ماند و اطلاعات واردشده حفظ می‌شود؛ لطفاً دوباره تلاش کن.'),
+        duration: Duration(seconds: 6),
+      ));
+    }
+  }
+
+  Future<void> _saveRecord() async {
     // Keep a final draft snapshot until the parent page confirms that the
     // permanent customer/file/task database write has succeeded.
     draftTimer?.cancel();
