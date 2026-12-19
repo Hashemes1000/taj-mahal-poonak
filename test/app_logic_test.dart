@@ -61,6 +61,20 @@ void main() {
     });
   });
 
+  group('spoken file numeric fields', () {
+    test('maps natural Persian property measurements to their own fields', () {
+      expect(parseFileVoiceNumericFields('۷۵ متر، دو خواب، طبقه چهارم، ساختمان پنج طبقه'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+      expect(parseFileVoiceNumericFields('هفتاد و پنج متر، دو خوابه، طبقه ۴، ۵ طبقه ساختمان'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+    });
+
+    test('recognizes units per floor and construction age without confusing floor number', () {
+      expect(parseFileVoiceNumericFields('طبقه سوم، هر طبقه دو واحد، ۱۰ سال ساخت'),
+          {'floor':'3', 'unitCount':'2', 'buildingAge':'10'});
+    });
+  });
+
   group('voice amount parsing', () {
     test('does not mistake spoken area measurements for file prices', () {
       expect(spokenAmountFromVoice('هفتاد و دو متر'), 0);
