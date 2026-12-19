@@ -81,6 +81,9 @@ void main() {
       final client = {'budget': '۱۰ میلیارد'};
       expect(matchesClientBudgetRecords(client, {'price': '۷ میلیارد'}), isTrue);
       expect(matchesClientBudgetRecords(client, {'price': '۱۳ میلیارد'}), isTrue);
+      expect(money('۶ میلیارد و ۹۰۰ میلیون'), 6900000000);
+      expect(clientBudgetDifference(client, {'price': '۶ میلیارد و ۹۰۰ میلیون'}), 3100000000);
+      expect(clientBudgetMatchRangeToman, 3000000000);
       expect(matchesClientBudgetRecords(client, {'price': '۶ میلیارد و ۹۰۰ میلیون'}), isFalse);
       expect(matchesClientBudgetRecords(client, {'price': '۱۳ میلیارد و ۱۰۰ میلیون'}), isFalse);
       expect(matchesClientBudgetRecords(client, {'price': '۱۰ میلیارد'}), isTrue);
