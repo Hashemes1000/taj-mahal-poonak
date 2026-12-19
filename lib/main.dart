@@ -2897,7 +2897,7 @@ class _RecordFormState extends State<RecordForm> {
           .trim();
       if (finalTranscript.isNotEmpty) {
         _persistCompleteVoiceText(finalTranscript);
-        parseVoice(finalTranscript, finalChunk: true);
+        parseVoice(finalTranscript, finalChunk: true, fromSpeech: true);
       }
       if (mounted) setState(() => listening = false);
       return;
@@ -2924,7 +2924,7 @@ class _RecordFormState extends State<RecordForm> {
                   .trim();
               if (finalTranscript.isNotEmpty) {
                 _persistCompleteVoiceText(finalTranscript);
-                parseVoice(finalTranscript, finalChunk: true);
+                parseVoice(finalTranscript, finalChunk: true, fromSpeech: true);
               }
               if (mounted) setState(() => listening = false);
             });
@@ -2972,7 +2972,7 @@ class _RecordFormState extends State<RecordForm> {
           if (combined.isNotEmpty) {
             // Re-parse the full running transcript on every callback so
             // phrases split across partial/final chunks still fill their field.
-            parseVoice(combined, finalChunk: result.finalResult);
+            parseVoice(combined, finalChunk: result.finalResult, fromSpeech: true);
           }
           _persistCompleteVoiceText(combined);
           // Voice-filled fields stay protected from subsequent speech but remain
@@ -3014,6 +3014,29 @@ class _RecordFormState extends State<RecordForm> {
     voiceLockedFields.add(key);
     voiceTransferredFields.add(key);
     voiceFieldValues[key] = next;
+    scheduleDraftSave();
+  }
+
+  // Speech engines may revise partial hypotheses (e.g. «هفتاد و پنج» to
+  // «هفتصد و پنج»). Let later speech results replace only a prior voice-filled
+  // budget; never overwrite a value the user typed or edited manually.
+  void _setVoiceBudgetFromSpeech(int amount) {
+    if (widget.kind != 'مشتری' || amount <= 0) return;
+    final controller = c['budget'];
+    if (controller == null) return;
+    final current = controller.text.trim();
+    final wasFilledByVoice = voiceTransferredFields.contains('budget') &&
+        voiceFieldValues['budget'] == current;
+    if (current.isNotEmpty && !wasFilledByVoice) return;
+    final formatted = formatBudgetDisplay(amount);
+    if (formatted == current) return;
+    controller.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    voiceLockedFields.add('budget');
+    voiceTransferredFields.add('budget');
+    voiceFieldValues['budget'] = formatted;
     scheduleDraftSave();
   }
 
@@ -3074,7 +3097,7 @@ class _RecordFormState extends State<RecordForm> {
     return chosen.toSet().join('، ');
   }
 
-  String parseVoice(String s, {bool finalChunk = false}) {
+  String parseVoice(String s, {bool finalChunk = false, bool fromSpeech = false}) {
     final text = _digits(s);
     void match(String key, String pattern) {
       final m = RegExp(pattern).firstMatch(text);
@@ -3209,9 +3232,9 @@ class _RecordFormState extends State<RecordForm> {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
       if (phone != null) _setVoiceField('phone', phone.group(1)!);
       final budget = _amountFromSpeech(text);
-      if (budget.isNotEmpty) {
+      if (fromSpeech && budget.isNotEmpty) {
         final parsedBudget = int.tryParse(budget) ?? 0;
-        if (parsedBudget > 0) _setVoiceField('budget', formatBudgetDisplay(parsedBudget));
+        if (parsedBudget > 0) _setVoiceBudgetFromSpeech(parsedBudget);
       }
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
