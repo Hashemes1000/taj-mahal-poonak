@@ -1078,7 +1078,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> _ensureDailyLocalBackup() async {
     final target = await _dailyLocalBackupTarget();
     if (await target.exists() && await target.length() >= 80) return;
-    await _writeBackupFile(target);
+    await _writeDailyLocalBackup();
   }
 
   Future<void> persist() async {
