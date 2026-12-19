@@ -276,6 +276,28 @@ jobs:
                     // Keep the queue until Dart confirms a successful save.
                     result.success(out)
                   }
+                  "syncContactsNow" -> {
+                    if(checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                      result.error("CONTACT_PERMISSION", "READ_CONTACTS permission is required.", null)
+                    } else {
+                      val out = ArrayList<Map<String,String>>()
+                      val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+                      contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
+                        val idCol = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                        val nameCol = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numCol = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        while(c.moveToNext()) {
+                          val id = c.getString(idCol) ?: continue
+                          val name = c.getString(nameCol) ?: ""
+                          val phone = c.getString(numCol) ?: ""
+                          if(phone.replace(Regex("[^0-9+]"), "").length >= 7) {
+                            out.add(mapOf("contactId" to id, "name" to name, "phone" to phone))
+                          }
+                        }
+                      }
+                      result.success(out)
+                    }
+                  }
                   "ackPendingContacts" -> {
                     val ids = call.argument<List<String>>("contactIds")?.toSet() ?: emptySet()
                     val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
