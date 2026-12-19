@@ -182,6 +182,9 @@ Future<bool> _deferStoredTaskAlarm24Hours(int notificationId, Map<String, dynami
         audioAttributesUsage: AudioAttributesUsage.alarm,
         visibility: NotificationVisibility.public, fullScreenIntent: true,
         ongoing: true, autoCancel: false,
+        actions: <AndroidNotificationAction>[
+          AndroidNotificationAction('stop_alarm', 'فقط توقف هشدار', cancelNotification: true),
+        ],
       )),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -340,6 +343,9 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             audioAttributesUsage: AudioAttributesUsage.alarm,
             visibility: NotificationVisibility.public, fullScreenIntent: true,
             ongoing: true, autoCancel: false,
+            actions: <AndroidNotificationAction>[
+              AndroidNotificationAction('stop_alarm', 'فقط توقف هشدار', cancelNotification: true),
+            ],
           )),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -1631,7 +1637,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     String? taskSaveMessage;
     if (kind == 'پیگیری') {
-      final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
+      var hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
           (result['time'] ?? '').toString().isNotEmpty;
       // New manual follow-ups first alert two hours after registration.
       // Keep the user's planned work date/time separately from reminder time.
@@ -1641,6 +1647,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         result['reminderDate'] = '${jalali.year.toString().padLeft(4, '0')}-${jalali.month.toString().padLeft(2, '0')}-${jalali.day.toString().padLeft(2, '0')}';
         result['reminderTime'] = '${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}';
         result['repeatUntilDeleted'] = true;
+        hasDateAndTime = true;
       }
       alarmScheduled = await scheduleTaskAlarm(result);
       if (result['completed'] == true) {
@@ -1863,6 +1870,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         payload: jsonEncode({
           'recordId': (task['recordId'] ?? '').toString(),
           'autoFollowup': task['autoFollowup'] == true,
+          'repeatUntilDeleted': task['repeatUntilDeleted'] == true,
           'subject': (task['subject'] ?? 'یادآوری پیگیری').toString(),
           'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
           'phone': (task['phone'] ?? '').toString(),
