@@ -382,7 +382,7 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
   capture('area', RegExp('(?:متراژ\\s*|مساحت\\s*)?($token)\\s*(?:مترمربع|متر)'));
   capture('bedrooms', RegExp('($token)\\s*(?:(?:تا\\s*)?خواب(?:ه)?|اتاق\\s*خواب(?:ه)?)'));
   capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
-  capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)\\s*طبقه(?:\\s*ساختمان)?'));
+  capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
   capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
   final plainFloor = RegExp('($token)\\s*طبقه').firstMatch(text);
   if (!result.containsKey('buildingFloors') && plainFloor != null) {
