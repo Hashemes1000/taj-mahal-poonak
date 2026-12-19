@@ -789,30 +789,25 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(dataKey);
-    final rawFilters = p.getString('taj_file_filters_v1');
-    if (rawFilters != null) {
-      try {
-        final saved = jsonDecode(rawFilters) as Map<String, dynamic>;
-        fileSearch = (saved['search'] ?? '').toString();
-        fileSearchController.text = fileSearch;
-        fileNeighborhood = (saved['neighborhood'] ?? 'همه محله‌ها').toString();
-        fileBedrooms = (saved['bedrooms'] ?? 'همه خواب‌ها').toString();
-        fileDateFilter = (saved['dateFilter'] ?? 'همه تاریخ‌ها').toString();
-        fileSort = (saved['sort'] ?? 'جدیدترین').toString();
-        fileMinArea = (saved['minArea'] ?? '').toString();
-        fileMaxArea = (saved['maxArea'] ?? '').toString();
-        fileMinPrice = (saved['minPrice'] ?? '').toString();
-        fileMaxPrice = (saved['maxPrice'] ?? '').toString();
-        fileFloor = (saved['floor'] ?? '').toString();
-        fileYear = (saved['year'] ?? '').toString();
-        fileParking = (saved['parking'] ?? 'همه').toString();
-        fileElevator = (saved['elevator'] ?? 'همه').toString();
-        fileStorage = (saved['storage'] ?? 'همه').toString();
-        fileBalcony = (saved['balcony'] ?? 'همه').toString();
-      } catch (error) {
-        debugPrint('Taj Mahal file filters restore failed: $error');
-      }
-    }
+    // Filters are session-only. Clear any legacy persisted filter state on cold launch.
+    await p.remove('taj_file_filters_v1');
+    fileSearch = '';
+    fileSearchController.clear();
+    fileNeighborhood = 'همه محله‌ها';
+    fileBedrooms = 'همه خواب‌ها';
+    fileDateFilter = 'همه تاریخ‌ها';
+    fileSort = 'جدیدترین';
+    fileMinArea = '';
+    fileMaxArea = '';
+    fileMinPrice = '';
+    fileMaxPrice = '';
+    fileFloor = '';
+    fileYear = '';
+    fileParking = 'همه';
+    fileElevator = 'همه';
+    fileStorage = 'همه';
+    fileBalcony = 'همه';
+
     if (raw != null) {
       try {
         final d = jsonDecode(raw) as Map<String, dynamic>;
@@ -1182,16 +1177,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _saveFileFilters() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('taj_file_filters_v1', jsonEncode({
-      'search': fileSearch, 'neighborhood': fileNeighborhood, 'bedrooms': fileBedrooms,
-      'dateFilter': fileDateFilter, 'sort': fileSort, 'minArea': fileMinArea,
-      'maxArea': fileMaxArea, 'minPrice': fileMinPrice, 'maxPrice': fileMaxPrice,
-      'floor': fileFloor, 'year': fileYear, 'parking': fileParking,
-      'elevator': fileElevator, 'storage': fileStorage, 'balcony': fileBalcony,
-    }));
-  }
+  // Filter state is intentionally in-memory only for the current app session.
+  Future<void> _saveFileFilters() async {}
+
 
   List<Map<String, dynamic>> listFor(String kind) {
     switch (kind) {
@@ -2605,18 +2593,16 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String _amountFromSpeech(String text) {
-    final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
-    final unit = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)').allMatches(t).toList();
-    if (unit.isNotEmpty) {
-      final m = unit.first;
-      final n = double.tryParse(m.group(1) ?? '') ?? 0;
-      final u = m.group(2);
-      final mult = u == 'میلیارد' ? 1000000000 : u == 'میلیون' ? 1000000 : 1000;
-      return (n * mult).round().toString();
-    }
-    final words = _persianNumberWords(text);
-    if (words > 0) return words.toString();
-    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
+    final normalized = _digits(text)
+        .replaceAll('پونصد', 'پانصد')
+        .replaceAll('پونصد', 'پانصد')
+        .replaceAll(',', '')
+        .replaceAll('٬', '');
+    // Shared parser handles mixed digit/word expressions and shorthand remainders:
+    // «۴۵ میلیارد و ۵۰۰» => 45,500,000,000 toman.
+    final parsed = _spokenPersianMoney(normalized);
+    if (parsed > 0) return parsed.toString();
+    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(normalized);
     return m?.group(1) ?? '';
   }
 
