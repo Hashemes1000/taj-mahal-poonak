@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -19,6 +20,62 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
+final FlutterLocalNotificationsPlugin _followUpNotifications = FlutterLocalNotificationsPlugin();
+final GlobalKey<_MainPageState> _mainPageKey = GlobalKey<_MainPageState>();
+String? _pendingNotificationTaskId;
+bool _followUpNotificationsReady = false;
+
+int _stableNotificationId(String value) {
+  var hash = 0x811c9dc5;
+  for (final unit in value.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0x7fffffff;
+  }
+  return hash == 0 ? 1 : hash;
+}
+
+Future<void> _initializeFollowUpNotifications() async {
+  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+  await _followUpNotifications.initialize(settings, onDidReceiveNotificationResponse: (response) {
+    if (response.actionId == 'dismiss') return;
+    _pendingNotificationTaskId = response.payload;
+    _mainPageKey.currentState?.openTaskFromNotification(response.payload);
+  });
+  final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  await android?.requestNotificationsPermission();
+  _followUpNotificationsReady = true;
+}
+
+Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady || task['completed'] == true) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  final due = _taskDueDateTime(task);
+  if (recordId.isEmpty || due == null) return;
+  final now = tz.TZDateTime.now(tz.local);
+  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
+  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
+  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
+  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
+  const details = NotificationDetails(android: AndroidNotificationDetails(
+    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
+    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
+    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
+    actions: <AndroidNotificationAction>[
+      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
+      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
+    ],
+  ));
+  final id = _stableNotificationId(recordId);
+  await _followUpNotifications.cancel(id);
+  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
+    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle);
+}
+
+Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
+}
 
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupFile = File(args['backupPath'] as String);
@@ -320,6 +377,9 @@ Future<void> main() async {
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
+  await _initializeFollowUpNotifications();
+  final launch = await _followUpNotifications.getNotificationAppLaunchDetails();
+  if (launch?.didNotificationLaunchApp == true) _pendingNotificationTaskId = launch?.notificationResponse?.payload;
   runApp(const TajMahalApp());
 }
 
@@ -361,7 +421,7 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      home: const MainPage(),
+      home: MainPage(key: _mainPageKey),
     ),
   );
 }
@@ -609,6 +669,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (hasAutomaticFollowUpForCustomer(tasks, id)) return;
     final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
     tasks.insert(0, task);
+    unawaited(_scheduleFollowUpNotification(task));
+  }
+
+  void openTaskFromNotification(String? taskId) {
+    if (!mounted) return;
+    setState(() { tab = 4; showTaskHistory = false; });
+    _pendingNotificationTaskId = null;
   }
 
   bool _isTaskDue(Map<String, dynamic> task, DateTime now) {
@@ -836,6 +903,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       await persist();
     }
     if (mounted) setState(() => busy = false);
+    for (final task in tasks) { if (task['completed'] != true) unawaited(_scheduleFollowUpNotification(task)); }
     await _startContactWatcher();
   }
 
@@ -1287,6 +1355,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (kind == 'پیگیری') _addDailyNote('ثبت پیگیری: ${result['subject'] ?? result['type'] ?? 'پیگیری جدید'}');
     }
     await persist();
+    if (kind == 'پیگیری') unawaited(_scheduleFollowUpNotification(result));
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -1307,6 +1376,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     task['completed'] = false;
     await persist();
+    unawaited(_scheduleFollowUpNotification(task));
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -2092,7 +2162,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   removePendingChildFollowUps(tasks, parentId);
                 }
               });
-              if (v == true) _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
+              if (v == true) {
+                unawaited(_cancelFollowUpNotification(r));
+                _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
+                final parentId = (r['recordId'] ?? '').toString();
+                for (final nextTask in tasks.where((task) => (task['parentFollowUpRecordId'] ?? '').toString() == parentId && task['completed'] != true)) {
+                  unawaited(_scheduleFollowUpNotification(nextTask));
+                }
+              } else {
+                unawaited(_scheduleFollowUpNotification(r));
+              }
               await persist();
             },
           ),
