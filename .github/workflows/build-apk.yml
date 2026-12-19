@@ -1,5 +1,5 @@
 name: Build Taj Mahal Poonak APK
-# Follow-up reminders use Android notifications with View and Dismiss actions; scheduled delivery is inexact.
+# Follow-up reminders are managed only inside the app; no Android reminder notifications or permissions are used.
 
 on:
   push:
@@ -114,8 +114,6 @@ jobs:
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.VIBRATE" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
                   <uses-permission android:name="android.permission.READ_CONTACTS" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -145,16 +143,6 @@ jobs:
                   </activity>
                   <service android:name=".ContactWatcherService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Monitor newly saved phone contacts for customer drafts" /></service>
               <receiver android:name=".ContactWatcherBootReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter></receiver>
-                  <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" android:exported="false" />
-                  <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver" android:exported="false">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
-                      </intent-filter>
-                  </receiver>
-                  <receiver android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" android:exported="false" />
                   <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
           </manifest>
