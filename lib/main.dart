@@ -354,7 +354,7 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
   for (var i = 0; i < 10; i++) {
     text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
   }
-  const words = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
+  const words = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اولین|اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
   final token = '(?:[0-9]+|$words(?:\\s+و?\\s+$words){0,3})';
   const values = <String, int>{
     'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
@@ -372,22 +372,26 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
   final result = <String, String>{};
   void capture(String key, RegExp pattern) {
     final match = pattern.firstMatch(text);
-    if (match != null) {
-      final raw = match.group(1);
-      if (raw != null) {
-        final parsed = number(raw);
-        if (parsed > 0) result[key] = parsed.toString();
-      }
-    }
+    if (match == null) return;
+    final raw = match.group(1);
+    if (raw == null) return;
+    final parsed = number(raw);
+    if (parsed > 0) result[key] = parsed.toString();
   }
 
-  capture('area', RegExp('(?:متراژ\\s*)?($token)\\s*متر'));
-  capture('bedrooms', RegExp('($token)\\s*(?:تا\\s*)?خواب(?:ه)?'));
-  capture('floor', RegExp('طبقه\\s*(?:واحد\\s*)?($token)'));
-  // Explicit building-total wording prevents the unit floor from being
-  // mistaken for the number of floors in the building.
-  capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?\\s*(?:ساختمان)?\\s*|کل\\s*طبقات?\\s*)($token)\\s*طبقه(?:\\s*ساختمان)?'));
+  capture('area', RegExp('(?:متراژ\\s*|مساحت\\s*)?($token)\\s*(?:مترمربع|متر)'));
+  capture('bedrooms', RegExp('($token)\\s*(?:(?:تا\\s*)?خواب(?:ه)?|اتاق\\s*خواب(?:ه)?)'));
+  capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
+  capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)\\s*طبقه(?:\\s*ساختمان)?'));
   capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
+  final plainFloor = RegExp('($token)\\s*طبقه').firstMatch(text);
+  if (!result.containsKey('buildingFloors') && plainFloor != null) {
+    final prefix = text.substring(0, plainFloor.start).trimRight();
+    if (!prefix.endsWith('طبقه') && !prefix.endsWith('واحد')) {
+      final raw = plainFloor.group(1);
+      if (raw != null && number(raw) > 0) result['buildingFloors'] = number(raw).toString();
+    }
+  }
   capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
   capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه)'));
   capture('buildingAge', RegExp('($token)\\s*سال(?:ه)?(?:\\s*ساخت)?'));
@@ -930,29 +934,10 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (_contactImportInProgress) return;
     _contactImportInProgress = true;
     try {
-      final prefs = await SharedPreferences.getInstance();
+      // The native watcher owns the first-run address-book baseline. Its queue
+      // contains only contacts created after activation; do not discard its first
+      // batch here, or the first newly-created customer/owner is silently lost.
       final pendingRows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
-
-      // The first activation establishes a baseline: discard anything already
-      // present/queued on the phone. Only contacts arriving after this point
-      // may be imported. Never rescan the complete Android address book.
-      if (!(prefs.getBool('taj_contacts_new_only_baseline_v1') ?? false)) {
-        final oldIds = pendingRows
-            .whereType<Map>()
-            .map((row) => (row['contactId'] ?? '').toString())
-            .where((id) => id.isNotEmpty)
-            .toSet()
-            .toList();
-        if (oldIds.isNotEmpty) {
-          await _contactChannel.invokeMethod<void>(
-            'ackPendingContacts',
-            <String, dynamic>{'contactIds': oldIds},
-          );
-        }
-        await prefs.setBool('taj_contacts_new_only_baseline_v1', true);
-        return;
-      }
-
       final rowsByPhone = <String, Map<String, dynamic>>{};
       for (final raw in pendingRows) {
         if (raw is! Map) continue;
