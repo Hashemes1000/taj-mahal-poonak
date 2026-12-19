@@ -45,6 +45,9 @@ void main() {
       expect(parseFileArea('۸۵٫۵'), 85.5);
       expect(parseFileArea('85.5 متر'), 85.5);
       expect(parseFileArea('۸۵,۵'), 85.5);
+      expect(parseFileArea('85,5 متر'), 85.5);
+      expect(parseFileArea('٨٥٫٥'), 85.5);
+      expect(parseFileArea('1,250'), 1250);
       expect(parseFileArea(' ۱۲۰ متر '), 120);
     });
 
