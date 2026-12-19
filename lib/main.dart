@@ -317,11 +317,27 @@ DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) {
       original.hour, original.minute);
 }
 
+String _normalizeContactTitle(String input) => input
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll(RegExp(r'[\\u200c\\u200dـ]+'), ' ')
+    .replaceAllMapped(RegExp(r'(خرید)(?=[0-9۰-۹])'), (m) => '${m.group(1)} ')
+    .replaceAll(RegExp(r'\\s+'), ' ')
+    .trim();
+
 String? contactCategoryFromTitle(String input) {
-  final normalized = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll(RegExp(r'[\u200c\s]+'), ' ').trim();
-  if (RegExp(r'(^|\s)مالک(\s|$)').hasMatch(normalized)) return 'مالک';
-  if (RegExp(r'(^|\s)خرید(\s|$)').hasMatch(normalized)) return 'مشتری';
+  final normalized = _normalizeContactTitle(input);
+  final tokens = normalized.split(RegExp(r'[\\s،,;؛:_\\-]+'));
+  if (tokens.contains('مالک')) return 'مالک';
+  if (tokens.contains('خرید')) return 'مشتری';
   return null;
+}
+
+/// Reads a budget only from an explicitly marked purchase contact title.
+int contactBudgetFromTitle(String input) {
+  final normalized = _normalizeContactTitle(input);
+  if (!normalized.split(RegExp(r'[\\s،,;؛:_\\-]+')).contains('خرید')) return 0;
+  return money(normalized);
 }
 
 String? customerGradeFromVoice(String input) {
@@ -714,6 +730,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     );
   }
   bool _contactWatcherStarted = false;
+  bool _contactImportInProgress = false;
   bool _dailyBackupInProgress = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
@@ -725,7 +742,8 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _importPendingContactDrafts();
+      unawaited(_startContactWatcher());
+      unawaited(_importPendingContactDrafts());
       _refreshDueFollowUps();
       unawaited(_archiveExpiredFiles());
     }
@@ -757,6 +775,8 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   Future<void> _importPendingContactDrafts() async {
+    if (_contactImportInProgress) return;
+    _contactImportInProgress = true;
     try {
       final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
       if (rows.isEmpty || !mounted) return;
@@ -773,7 +793,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
         final alreadyExists = targetList.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (alreadyExists) continue;
         final importedClient = <String, dynamic>{
-          'name': (rawContact['name'] ?? '').toString(),
+          'name': name,
           'phone': phone,
           'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
           'sourceContactId': (rawContact['contactId'] ?? '').toString(),
@@ -781,6 +801,10 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
           'createdAt': DateTime.now().toIso8601String(),
           'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
         };
+        if (category == 'مشتری') {
+          final parsedBudget = contactBudgetFromTitle(name);
+          if (parsedBudget > 0) importedClient['budget'] = parsedBudget.toString();
+        }
         targetList.insert(0, importedClient);
         if (category == 'مشتری') _scheduleCustomerFollowUp(importedClient);
         changed = true;
@@ -797,7 +821,11 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
           .toSet()
           .toList();
       await _contactChannel.invokeMethod<void>('ackPendingContacts', <String, dynamic>{'contactIds': acknowledgedIds});
-    } catch (e) { debugPrint('Pending contact import failed; queue retained for retry: $e'); }
+    } catch (e) {
+      debugPrint('Pending contact import failed; queue retained for retry: $e');
+    } finally {
+      _contactImportInProgress = false;
+    }
   }
 
   int tab = 0;
