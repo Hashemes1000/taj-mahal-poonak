@@ -321,7 +321,7 @@ String _normalizeContactTitle(String input) => input
     .replaceAll('ي', 'ی')
     .replaceAll('ك', 'ک')
     .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
-    .replaceAllMapped(RegExp(r'(خرید)(?=[0-9۰-۹])'), (m) => '\${m.group(1)} ')
+    .replaceAllMapped(RegExp(r'(خرید)(?=[0-9۰-۹])'), (m) => '${m.group(1)} ')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
