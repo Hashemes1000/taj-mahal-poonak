@@ -362,6 +362,10 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
   capture('unitCount', RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'));
   capture('unitCount', RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحد'));
   capture('unitCount', RegExp('($token)\\s*واحد\\s*طبقه'));
+  // Everyday standalone forms such as «۳ واحدی»، «ده واحدی» and «یک واحد».
+  // Keep this separate from building-floor parsing so «۵ طبقه ۲ واحدی»
+  // fills buildingFloors=5 and unitCount=2.
+  capture('unitCount', RegExp('($token)\\s*واحدی?(?![آ-ی])'));
   text = text.replaceAll(RegExp(r'هر\s*طبقه'), ' ');
   capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
   capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
@@ -2481,7 +2485,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             'ثبت: ${_createdAtJalaliLabel(r['createdAt'])} | تماس: ${(r['ownerPhone'] ?? '').toString().trim().isEmpty ? '-' : r['ownerPhone']} | املاک تاج محل',
           ].join('\n')
         : kind == 'مشتری'
-          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${formatBudgetDisplay(r['budget'])}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
+          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (money(r['budget']) > 0) 'بودجه: ${formatBudgetDisplay(r['budget'])}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = mergeFileAddress(r['address'], r['addressDetails']);
