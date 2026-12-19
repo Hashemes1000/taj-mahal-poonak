@@ -499,7 +499,7 @@ double parseFileArea(dynamic value) {
   // (85,5 => 85.5). Multiple commas are treated as thousands grouping.
   text = text.replaceAll('٫', '.').replaceAll('٬', '').replaceAll('،', '');
   final commaCount = ','.allMatches(text).length;
-  if (commaCount == 1 && RegExp(r',[0-9]+(?:\\s*(?:متر|m))?\\s*
+  if (commaCount == 1 && RegExp(r',[0-9]+(?:\s*(?:متر|m))?\s*
 
 int calculateFilePricePerMeter(dynamic area, dynamic totalPrice) {
   final areaValue = parseFileArea(area);
@@ -2803,7 +2803,7 @@ class _RecordFormState extends State<RecordForm> {
         }
       }
       const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\\s+و\\s+$numberWords)?)';
+      final numberToken = '([0-9]+|$numberWords(?:\s+و\s+$numberWords)?)';
       const numberValues = <String, int>{
         'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
         'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
@@ -2818,7 +2818,7 @@ class _RecordFormState extends State<RecordForm> {
         return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
       }
       void matchNumber(String key, String suffix, {String? prefix}) {
-        final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
+        final pattern = prefix == null ? '$numberToken\s*$suffix' : '$prefix\s*$numberToken';
         final found = RegExp(pattern).firstMatch(text);
         if (found != null && c[key] != null) {
           _setVoiceField(key, spokenNumber(found.group(1)! ).toString());
@@ -6078,7 +6078,7 @@ class _RecordFormState extends State<RecordForm> {
         }
       }
       const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\\s+و\\s+$numberWords)?)';
+      final numberToken = '([0-9]+|$numberWords(?:\s+و\s+$numberWords)?)';
       const numberValues = <String, int>{
         'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
         'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
@@ -6093,7 +6093,7 @@ class _RecordFormState extends State<RecordForm> {
         return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
       }
       void matchNumber(String key, String suffix, {String? prefix}) {
-        final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
+        final pattern = prefix == null ? '$numberToken\s*$suffix' : '$prefix\s*$numberToken';
         final found = RegExp(pattern).firstMatch(text);
         if (found != null && c[key] != null) {
           _setVoiceField(key, spokenNumber(found.group(1)! ).toString());
