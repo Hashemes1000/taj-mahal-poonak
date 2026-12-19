@@ -90,6 +90,33 @@ void main() {
       expect(parseFileVoiceNumericFields('5 طبقه 2 واحدی'), {'buildingFloors':'5', 'unitCount':'2'});
     });
 
+    test('recognizes every unit count from one through ten across digit and speech formats', () {
+      const spoken = ['یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده'];
+      const faDigits = ['۱','۲','۳','۴','۵','۶','۷','۸','۹','۱۰'];
+      const arDigits = ['١','٢','٣','٤','٥','٦','٧','٨','٩','١٠'];
+      for (var i = 1; i <= 10; i++) {
+        final expected = {'unitCount': '$i'};
+        expect(parseFileVoiceNumericFields('${i}واحدی'), expected, reason: 'English attached $i');
+        expect(parseFileVoiceNumericFields('${i} واحدی'), expected, reason: 'English spaced $i');
+        expect(parseFileVoiceNumericFields('${faDigits[i-1]}واحدی'), expected, reason: 'Persian attached $i');
+        expect(parseFileVoiceNumericFields('${faDigits[i-1]} واحدی'), expected, reason: 'Persian spaced $i');
+        expect(parseFileVoiceNumericFields('${arDigits[i-1]}واحدی'), expected, reason: 'Arabic attached $i');
+        expect(parseFileVoiceNumericFields('${spoken[i-1]} واحدی'), expected, reason: 'spoken $i');
+      }
+    });
+
+    test('keeps unit count separate from floor and building floor in combined speech', () {
+      for (var units = 1; units <= 10; units++) {
+        final spoken = ['یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده'][units-1];
+        expect(parseFileVoiceNumericFields('۵ طبقه ${units}واحدی'),
+            {'buildingFloors':'5', 'unitCount':'$units'});
+        expect(parseFileVoiceNumericFields('پنج طبقه ${spoken} واحدی'),
+            {'buildingFloors':'5', 'unitCount':'$units'});
+      }
+      expect(parseFileVoiceNumericFields('طبقه ۳، ساختمان ۵ طبقه، ۲ واحدی'),
+          {'floor':'3', 'buildingFloors':'5', 'unitCount':'2'});
+    });
+
     test('recognizes everyday spoken forms and Persian/Arabic digits for every core field', () {
       expect(parseFileVoiceNumericFields('متراژ ۷۵ مترمربع، دو اتاق خواب، طبقه چهارم، تعداد طبقات ساختمان پنج'),
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
