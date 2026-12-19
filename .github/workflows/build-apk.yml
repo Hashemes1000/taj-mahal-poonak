@@ -3,7 +3,7 @@ name: Build Taj Mahal Poonak APK
 
 on:
   push:
-    branches: [new-independent-app, fix/followup-contacts-voice-filters]
+    branches: [new-independent-app, fix/followup-contacts-voice-filters, feat/in-app-followup-workspace]
   workflow_dispatch:
 
 permissions:
