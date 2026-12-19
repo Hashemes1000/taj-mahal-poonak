@@ -99,6 +99,54 @@ void main() {
       expect(clientBudgetDifference(client, nearer), 1000000000);
       expect(clientBudgetDifference(client, farther), 4000000000);
     });
+
+    test('one new customer is matched against active files only', () {
+      final customer = <String, dynamic>{'budget': '۱۰ میلیارد'};
+      final activeFiles = <Map<String, dynamic>>[
+        {'recordId': 'low', 'price': '۷ میلیارد'},
+        {'recordId': 'exact', 'price': '۱۰ میلیارد'},
+        {'recordId': 'high', 'price': '۱۳ میلیارد'},
+        {'recordId': 'too-high', 'price': '۱۶ میلیارد'},
+      ];
+      final matches = matchingFilesForClientBudget(customer, activeFiles);
+      expect(matches.map((file) => file['recordId']),
+          unorderedEquals(['low', 'exact', 'high']));
+    });
+
+    test('one new file is matched against customers by budget only', () {
+      final file = <String, dynamic>{'price': '۱۳ میلیارد'};
+      final customers = <Map<String, dynamic>>[
+        {'name': 'A', 'budget': '۱۰ میلیارد'},
+        {'name': 'B', 'budget': '۱۳ میلیارد'},
+        {'name': 'C', 'budget': '۱۶ میلیارد'},
+        {'name': 'D', 'budget': '۲۰ میلیارد'},
+        {'name': 'E', 'budget': '۰'},
+      ];
+      final matches = matchingClientsForFilePrice(file, customers);
+      expect(matches.map((client) => client['name']),
+          unorderedEquals(['A', 'B', 'C']));
+    });
+
+    test('changing one side recalculates only that side against the other list', () {
+      final activeFiles = <Map<String, dynamic>>[
+        {'recordId': 'f1', 'price': '۱۷ میلیارد'},
+        {'recordId': 'f2', 'price': '۲۰ میلیارد'},
+        {'recordId': 'f3', 'price': '۲۳ میلیارد'},
+      ];
+      final editedCustomer = <String, dynamic>{'budget': '۲۰ میلیارد'};
+      expect(matchingFilesForClientBudget(editedCustomer, activeFiles)
+          .map((file) => file['recordId']), unorderedEquals(['f1', 'f2', 'f3']));
+
+      final customers = <Map<String, dynamic>>[
+        {'name': 'A', 'budget': '۱۳ میلیارد'},
+        {'name': 'B', 'budget': '۱۶ میلیارد'},
+        {'name': 'C', 'budget': '۱۹ میلیارد'},
+        {'name': 'D', 'budget': '۲۳ میلیارد'},
+      ];
+      final editedFile = <String, dynamic>{'price': '۱۶ میلیارد'};
+      expect(matchingClientsForFilePrice(editedFile, customers)
+          .map((client) => client['name']), unorderedEquals(['A', 'B', 'C']));
+    });
   });
   group('customer preferred voice locations', () {
     test('recognizes all requested neighborhoods', () {
