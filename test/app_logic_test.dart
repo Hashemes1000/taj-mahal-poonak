@@ -61,6 +61,21 @@ void main() {
     });
   });
 
+  group('voice amount parsing', () {
+    test('does not mistake spoken area measurements for file prices', () {
+      expect(spokenAmountFromVoice('هفتاد و دو متر'), 0);
+      expect(spokenAmountFromVoice('۷۲ متر'), 0);
+      expect(spokenAmountFromVoice('هشتاد و پنج متر و نیم'), 0);
+    });
+
+    test('keeps only the billion amount and ignores an ambiguous remainder', () {
+      expect(spokenAmountFromVoice('چهل و پنج میلیارد و پانصد'), 45000000000);
+      expect(spokenAmountFromVoice('۴۵ میلیارد و ۵۰۰'), 45000000000);
+      expect(spokenAmountFromVoice('۴۵ میلیارد تومان'), 45000000000);
+      expect(spokenAmountFromVoice('۸۵۰ میلیون'), 850000000);
+    });
+  });
+
   group('money parsing', () {
     test('parses Persian digits and separators', () {
       expect(money('۱,۲۵۰,۰۰۰ تومان'), 1250000);
