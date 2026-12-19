@@ -3485,8 +3485,24 @@ class _RecordFormState extends State<RecordForm> {
       }
       final spokenGrade = customerGradeFromVoice(s);
       if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
-      final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
-      final explicitName = RegExp(r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
+      final normalizedCustomerVoice = s
+          .replaceAll('ي', 'ی')
+          .replaceAll('ك', 'ک')
+          .replaceAll('ۀ', 'ه')
+          .replaceAll('ة', 'ه')
+          .replaceAll(RegExp(r'[\\u200c\\u200d]+'), ' ')
+          .replaceAll(RegExp(r'\\s+'), ' ')
+          .trim();
+      // Capture the complete first/middle/last name after a title or an
+      // explicit name cue; stop before budget, phone, area and purchase details.
+      const nameStopWords = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|مبلغ|قیمت|تا|سقف|لوکیشن|درخواست';
+      const nameToken = r'[آ-یءئ]{2,20}';
+      final titledName = RegExp(
+        '(?:خانم|آقای|اقای|آقا)\\s*($nameToken(?:\\s+(?!$nameStopWords)$nameToken){0,2})'
+      ).firstMatch(normalizedCustomerVoice);
+      final explicitName = RegExp(
+        '(?:اسمش|نامش|نام\\s*مشتری|اسم\\s*مشتری)\\s*($nameToken(?:\\s+(?!$nameStopWords)$nameToken){0,2})'
+      ).firstMatch(normalizedCustomerVoice);
       final name = titledName ?? explicitName;
       if (name != null) _setVoiceField('name', name.group(1)!);
     } else if (widget.kind == 'پیگیری') {
