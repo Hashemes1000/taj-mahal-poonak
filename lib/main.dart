@@ -149,6 +149,63 @@ const int testAlarmNotificationId = 2147483000;
 final FlutterLocalNotificationsPlugin notifications = FlutterLocalNotificationsPlugin();
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
+Future<bool> _deferStoredTaskAlarm24Hours(int notificationId, Map<String, dynamic> payload) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(dataKey);
+    if (raw == null) return false;
+    final stored = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    final tasks = (stored['tasks'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final recordId = (payload['recordId'] ?? '').toString();
+    final index = tasks.indexWhere((task) => (task['recordId'] ?? '').toString() == recordId);
+    if (index < 0) return false;
+    final task = tasks[index];
+    if (task['completed'] == true && task['autoFollowup'] != true && task['repeatUntilDeleted'] != true) return false;
+    final due = tz.TZDateTime.now(tz.local).add(const Duration(hours: 24));
+    final jalali = Jalali.fromDateTime(due);
+    final date = '${jalali.year.toString().padLeft(4, '0')}-${jalali.month.toString().padLeft(2, '0')}-${jalali.day.toString().padLeft(2, '0')}';
+    final time = '${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}';
+    task['reminderDate'] = date;
+    task['reminderTime'] = time;
+    task['alarmId'] = notificationId;
+    await notifications.zonedSchedule(
+      notificationId,
+      (task['subject'] ?? 'یادآوری پیگیری').toString(),
+      (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
+      due,
+      const NotificationDetails(android: AndroidNotificationDetails(
+        alarmChannelId, 'یادآورهای تاج محل',
+        channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
+        importance: Importance.max, priority: Priority.max, playSound: true,
+        sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
+        enableVibration: true, category: AndroidNotificationCategory.alarm,
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        visibility: NotificationVisibility.public, fullScreenIntent: true,
+        ongoing: true, autoCancel: false,
+      )),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+      payload: jsonEncode({
+        'recordId': recordId,
+        'autoFollowup': task['autoFollowup'] == true,
+        'repeatUntilDeleted': task['repeatUntilDeleted'] == true,
+        'subject': task['subject'], 'description': task['description'],
+        'phone': task['phone'], 'person': task['personName'] ?? task['person'],
+        'personType': task['person'], 'type': task['type'],
+      }),
+    );
+    final pending = await notifications.pendingNotificationRequests();
+    if (!pending.any((item) => item.id == notificationId)) throw StateError('یادآور بعدی در گوشی ثبت نشد.');
+    stored['tasks'] = tasks;
+    final encoded = jsonEncode(stored);
+    if (!await prefs.setString(dataKey, encoded) || prefs.getString(dataKey) != encoded) throw StateError('ذخیره زمان یادآور بعدی تأیید نشد.');
+    return true;
+  } catch (error) {
+    debugPrint('Daily reminder deferral failed: $error');
+    return false;
+  }
+}
+
 Future<void> notificationResponseHandler(NotificationResponse response) async {
   final responseId = response.id ?? 0;
   if (responseId <= 0) return;
@@ -157,7 +214,7 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
   try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
   if (response.actionId == 'stop_alarm') {
     await FlutterRingtonePlayer().stop();
-    await notifications.cancel(responseId);
+    await _deferStoredTaskAlarm24Hours(responseId, data);
     return;
   }
   if (payload.isNotEmpty) {
@@ -222,7 +279,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
       task['completed'] = true;
       task['completedAt'] = now.toIso8601String();
       task['result'] = fullResult;
-      if (_continueDaily && task['autoFollowup'] == true) {
+      if (_continueDaily && (task['autoFollowup'] == true || task['repeatUntilDeleted'] == true)) {
         final due = now.add(const Duration(hours: 24));
         final jalali = Jalali.fromDateTime(due);
         final nextId = DateTime.now().microsecondsSinceEpoch.toString();
@@ -238,7 +295,8 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
           'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
           'description': 'پیگیری خودکار بعدی؛ نتیجه تماس قبلی: ' + fullResult,
           'completed': false,
-          'autoFollowup': true,
+          'autoFollowup': task['autoFollowup'] == true,
+          'repeatUntilDeleted': task['repeatUntilDeleted'] == true,
           'followupSequence': ((task['followupSequence'] ?? 0) as num).toInt() + 1,
           'customerRecordId': task['customerRecordId'] ?? '',
         };
@@ -339,12 +397,21 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   }
 
   Future<void> _stopOnly() async {
+    if (_saving) return;
+    setState(() => _saving = true);
     await FlutterRingtonePlayer().stop();
-    await notifications.cancel(widget.notificationId);
-    if (mounted) {
-      setState(() => _allowPop = true);
-      Navigator.pop(context);
+    final rescheduled = await _deferStoredTaskAlarm24Hours(widget.notificationId, widget.data);
+    if (!mounted) return;
+    if (!rescheduled) {
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('صدای هشدار متوقف شد، اما تنظیم یادآور فردا ناموفق بود. پیگیری حذف نشده است.'),
+        duration: Duration(seconds: 6),
+      ));
+      return;
     }
+    setState(() => _allowPop = true);
+    Navigator.pop(context);
   }
 
   @override
@@ -375,7 +442,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: Color(0xFF81D8D0))),
           ),
         ),
-        if (widget.data['autoFollowup'] == true)
+        if (widget.data['autoFollowup'] == true || widget.data['repeatUntilDeleted'] == true)
           CheckboxListTile(
             value: _continueDaily,
             onChanged: _saving ? null : (value) => setState(() => _continueDaily = value == true),
@@ -1566,8 +1633,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (kind == 'پیگیری') {
       final hasDateAndTime = (result['date'] ?? '').toString().isNotEmpty &&
           (result['time'] ?? '').toString().isNotEmpty;
-      // Always reconcile the notification: completed or unscheduled tasks
-      // must cancel any reminder that was previously attached to this record.
+      // New manual follow-ups first alert two hours after registration.
+      // Keep the user's planned work date/time separately from reminder time.
+      if (old == null) {
+        final due = tz.TZDateTime.now(tz.local).add(const Duration(hours: 2));
+        final jalali = Jalali.fromDateTime(due);
+        result['reminderDate'] = '${jalali.year.toString().padLeft(4, '0')}-${jalali.month.toString().padLeft(2, '0')}-${jalali.day.toString().padLeft(2, '0')}';
+        result['reminderTime'] = '${due.hour.toString().padLeft(2, '0')}:${due.minute.toString().padLeft(2, '0')}';
+        result['repeatUntilDeleted'] = true;
+      }
       alarmScheduled = await scheduleTaskAlarm(result);
       if (result['completed'] == true) {
         taskSaveMessage = 'پیگیری ذخیره شد و یادآور قبلی آن لغو شد.';
@@ -1676,6 +1750,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       'description': 'یادآوری خودکار دو ساعت پس از ثبت مشتری.',
       'completed': false,
       'autoFollowup': true,
+      'repeatUntilDeleted': true,
       'followupSequence': 0,
       'customerRecordId': (customer['recordId'] ?? '').toString(),
     };
@@ -1710,9 +1785,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         alarmId = hash == 0 ? 1 : hash;
         task['alarmId'] = alarmId;
       }
-      if (task['completed'] == true) { await notifications.cancel(alarmId); return false; }
-      final rawDate = (task['date'] ?? '').toString().trim();
-      final rawTime = (task['time'] ?? '').toString().trim();
+      if (task['completed'] == true && task['autoFollowup'] != true && task['repeatUntilDeleted'] != true) { await notifications.cancel(alarmId); return false; }
+      final rawDate = (task['reminderDate'] ?? task['date'] ?? '').toString().trim();
+      final rawTime = (task['reminderTime'] ?? task['time'] ?? '').toString().trim();
       if (rawDate.isEmpty || rawTime.isEmpty) { await notifications.cancel(alarmId); return false; }
       final dateParts = rawDate.split('-');
       final timeParts = rawTime.split(':');
