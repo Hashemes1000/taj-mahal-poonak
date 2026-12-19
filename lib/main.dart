@@ -488,6 +488,30 @@ int _spokenPersianMoney(String source) {
   return total;
 }
 
+double parseFileArea(dynamic value) {
+  var text = (value ?? '').toString().trim();
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  text = text.replaceAll('٫', '.').replaceAll('،', '').replaceAll(',', '').replaceAll('٬', '');
+  final normalized = text.replaceAll(RegExp(r'[^0-9.]'), '');
+  final firstDot = normalized.indexOf('.');
+  final clean = firstDot < 0
+      ? normalized
+      : normalized.substring(0, firstDot + 1) +
+          normalized.substring(firstDot + 1).replaceAll('.', '');
+  return double.tryParse(clean) ?? 0;
+}
+
+int calculateFilePricePerMeter(dynamic area, dynamic totalPrice) {
+  final areaValue = parseFileArea(area);
+  final total = money(totalPrice);
+  if (areaValue <= 0 || total <= 0) return 0;
+  return (total / areaValue).round();
+}
+
 int money(dynamic v) {
   var s = (v ?? '').toString();
   const fa = '۰۱۲۳۴۵۶۷۸۹';
@@ -1753,7 +1777,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   double _areaValue(dynamic value) =>
-      double.tryParse((value ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      parseFileArea(value);
 
   Future<void> _showFileFilters() async {
     final minArea = TextEditingController(text: fileMinArea);
@@ -2439,12 +2463,12 @@ class _RecordFormState extends State<RecordForm> {
 
   void _recalculatePricePerMeter() {
     if (widget.kind != 'فایل') return;
-    final areaText = (c['area']?.text ?? '').replaceAll('٫', '.');
-    final area = double.tryParse(areaText.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+    final area = parseFileArea(c['area']?.text);
     final totalPrice = money(c['price']?.text);
     final target = c['pricePerMeter'];
     if (target == null) return;
-    final calculated = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+    final perMeter = calculateFilePricePerMeter(area, totalPrice);
+    final calculated = perMeter > 0 ? _toman(perMeter) : '';
     if (target.text != calculated) target.text = calculated;
   }
 
@@ -3177,10 +3201,11 @@ class _RecordFormState extends State<RecordForm> {
       data.remove('addressDetails');
     }
     if (widget.kind == 'فایل') {
-      final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      final area = parseFileArea(data['area']);
       final totalPrice = money(data['price']);
       if (totalPrice > 0) data['price'] = _toman(totalPrice);
-      data['pricePerMeter'] = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+      final perMeter = calculateFilePricePerMeter(area, totalPrice);
+      data['pricePerMeter'] = perMeter > 0 ? _toman(perMeter) : '';
     } else {
       final n = money(data['pricePerMeter']);
       if (n > 0) data['pricePerMeter'] = _toman(n);
