@@ -43,6 +43,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
     final restoredPaths = <String, String>{};
     final mediaKeys = mediaMap.keys.toList(growable: false);
     var mediaIndex = 0;
+    var missingMediaCount = 0;
     for (final rawKey in mediaKeys) {
       final oldKey = rawKey.toString();
       final encodedMedia = mediaMap.remove(rawKey);
@@ -78,7 +79,10 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
             final oldPath = rawPath.toString();
             final restoredPath = restoredPaths[oldPath];
             if (restoredPath == null) {
-              throw FormatException('رسانه یکی از رکوردها در نسخه پشتیبان موجود نیست: $oldPath');
+              // Preserve the record even when one legacy photo/video is absent.
+              // Missing media must not invalidate an otherwise usable backup.
+              missingMediaCount++;
+              continue;
             }
             restoredRecordMedia.add(restoredPath);
           }
@@ -101,6 +105,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       'settings': data['settings'] is Map ? Map<String, dynamic>.from(data['settings'] as Map) : <String, dynamic>{},
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
+      'missingMediaCount': missingMediaCount,
     };
   } catch (_) {
     if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
@@ -1383,7 +1388,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           _matchingFilesById.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
+          content: Text(
+            'بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.' +
+            ((restored['missingMediaCount'] ?? 0) > 0
+                ? '؛ ${restored['missingMediaCount']} رسانه مفقود بود و بقیه اطلاعات بازیابی شد.'
+                : ''),
+          ),
           duration: const Duration(seconds: 6),
         ));
       }
