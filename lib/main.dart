@@ -843,7 +843,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   @override
-  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps()); }
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+    _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = _pendingNotificationTaskId;
+      if (pending != null) openTaskFromNotification(pending);
+    });
+  }
 
   @override
   void dispose() {
@@ -1389,6 +1398,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
+    if (kind == 'پیگیری') unawaited(_cancelFollowUpNotification(removed));
     setState(() => list.removeAt(index));
     await persist();
   }
