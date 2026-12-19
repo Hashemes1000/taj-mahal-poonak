@@ -559,25 +559,31 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Set<String> _visibleDueTaskIds = <String>{};
 
   String _jalaliDateKey(DateTime value) {
-    final j = Jalali.fromDateTime(value);
+    final j = Jalali.fromDateTime(tz.TZDateTime.from(value, tz.local));
     return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
+  }
+
+  DateTime _tehranDateTimeFromJalali(int year, int month, int day, {int hour = 0, int minute = 0}) {
+    final gregorian = Jalali(year, month, day).toGregorian();
+    return tz.TZDateTime(tz.local, gregorian.year, gregorian.month, gregorian.day, hour, minute);
   }
 
   DateTime? _taskDueDateTime(Map<String, dynamic> task) {
     final stored = DateTime.tryParse((task['dueAt'] ?? '').toString());
-    if (stored != null) return stored.toLocal();
+    if (stored != null) return tz.TZDateTime.from(stored, tz.local);
     final parts = _normalizedTaskDateKey(task['date']).split('-');
     final timeParts = (task['time'] ?? '').toString().split(':');
     if (parts.length != 3 || timeParts.length != 2) return null;
     final y = int.tryParse(parts[0]), m = int.tryParse(parts[1]), d = int.tryParse(parts[2]);
     final h = int.tryParse(timeParts[0]), minute = int.tryParse(timeParts[1]);
     if ([y,m,d,h,minute].any((v) => v == null)) return null;
-    try { return Jalali(y!,m!,d!).toDateTime().add(Duration(hours:h!, minutes:minute!)); }
+    try { return _tehranDateTimeFromJalali(y!,m!,d!,hour:h!,minute:minute!); }
     catch (_) { return null; }
   }
 
   Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
-    final jalali = Jalali.fromDateTime(due);
+    final tehranDue = tz.TZDateTime.from(due, tz.local);
+    final jalali = Jalali.fromDateTime(tehranDue);
     final name = (customer['name'] ?? 'مشتری').toString().trim();
     return <String, dynamic>{
       'recordId': 'auto_follow_${DateTime.now().microsecondsSinceEpoch}',
@@ -585,8 +591,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       'subject': 'پیگیری مشتری: $name', 'type': 'تماس', 'person': 'مشتری',
       'personName': name, 'phone': (customer['phone'] ?? '').toString(),
       'date': '${jalali.year.toString().padLeft(4,'0')}-${jalali.month.toString().padLeft(2,'0')}-${jalali.day.toString().padLeft(2,'0')}',
-      'time': '${due.hour.toString().padLeft(2,'0')}:${due.minute.toString().padLeft(2,'0')}',
-      'dueAt': due.toIso8601String(), 'completed': false,
+      'time': '${tehranDue.hour.toString().padLeft(2,'0')}:${tehranDue.minute.toString().padLeft(2,'0')}',
+      'dueAt': due.toUtc().toIso8601String(), 'completed': false,
       'description': 'یادآوری خودکار پس از ثبت مشتری؛ با مشتری تماس بگیر.',
       'autoCustomerFollowUp': true,
     };
@@ -1305,7 +1311,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (timeParts.length == 2) {
       final hour = int.tryParse(timeParts[0]) ?? 9;
       final minute = int.tryParse(timeParts[1]) ?? 0;
-      task['dueAt'] = tomorrow.toDateTime().add(Duration(hours: hour, minutes: minute)).toIso8601String();
+      task['dueAt'] = _tehranDateTimeFromJalali(tomorrow.year, tomorrow.month, tomorrow.day, hour: hour, minute: minute).toUtc().toIso8601String();
     }
     task['completed'] = false;
     await persist();
@@ -2287,6 +2293,12 @@ class _RecordFormState extends State<RecordForm> {
     if (widget.kind == 'فایل' && widget.old != null) {
       c['address']?.text = mergeFileAddress(widget.old?['address'], widget.old?['addressDetails']);
     }
+    if (widget.kind == 'پیگیری' && widget.old == null) {
+      final now = tz.TZDateTime.now(tz.local);
+      final today = Jalali.fromDateTime(now);
+      c['date']?.text = '${today.year.toString().padLeft(4,'0')}-${today.month.toString().padLeft(2,'0')}-${today.day.toString().padLeft(2,'0')}';
+      c['time']?.text = '${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
+    }
     media.addAll(List<String>.from(widget.old?['media'] ?? []));
     if (widget.old == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => offerDraftRestore());
@@ -2946,7 +2958,8 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   Future<void> chooseTaskDate() async {
-    final today = Jalali.fromDateTime(tz.TZDateTime.now(tz.local));
+    final nowInTehran = tz.TZDateTime.now(tz.local);
+    final today = Jalali.fromDateTime(nowInTehran);
     final limit = today.addDays(366);
     Jalali visibleMonth = today.copy(day: 1);
     final existing = (c['date']?.text ?? '').split('-');
@@ -3012,7 +3025,7 @@ class _RecordFormState extends State<RecordForm> {
   Future<void> chooseTaskTime() async {
     final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.now(),
+      initialTime: TimeOfDay.fromDateTime(tz.TZDateTime.now(tz.local)),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         child: child!,
@@ -3066,7 +3079,7 @@ class _RecordFormState extends State<RecordForm> {
         final h = int.tryParse(timeParts[0]);
         final minute = int.tryParse(timeParts[1]);
         if ([y, m, d, h, minute].every((v) => v != null)) {
-          try { data['dueAt'] = Jalali(y!, m!, d!).toDateTime().add(Duration(hours: h!, minutes: minute!)).toIso8601String(); } catch (_) {}
+          try { data['dueAt'] = _tehranDateTimeFromJalali(y!, m!, d!, hour: h!, minute: minute!).toUtc().toIso8601String(); } catch (_) {}
         }
       }
       if (widget.old?['autoCustomerFollowUp'] == true) data['autoCustomerFollowUp'] = true;
