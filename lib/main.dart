@@ -339,6 +339,61 @@ int contactBudgetFromTitle(String input) {
   if (!normalized.split(RegExp(r'[\s،,;؛:_\-]+')).contains('خرید')) return 0;
   return money(normalized);
 }
+
+/// Extracts the core property measurements from ordinary Persian speech.
+/// Kept pure so the exact phrases used by the form can be regression-tested.
+Map<String, String> parseFileVoiceNumericFields(String input) {
+  var text = input
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  const words = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
+  final token = '(?:[0-9]+|$words(?:\\s+و?\\s+$words){0,3})';
+  const values = <String, int>{
+    'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
+    'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
+    'هفده':17,'هجده':18,'هیجده':18,'نوزده':19,'بیست':20,'سی':30,'چهل':40,'پنجاه':50,
+    'شصت':60,'هفتاد':70,'هشتاد':80,'نود':90,'صد':100,'دویست':200,'سیصد':300,
+    'چهارصد':400,'پانصد':500,'ششصد':600,'هفتصد':700,'هشتصد':800,'نهصد':900,
+    'اول':1,'اولین':1,'دوم':2,'سوم':3,'چهارم':4,'پنجم':5,'ششم':6,'هفتم':7,'هشتم':8,'نهم':9,'دهم':10,
+  };
+  int number(String raw) {
+    final numeric = int.tryParse(raw);
+    if (numeric != null) return numeric;
+    return raw.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, part) => sum + (values[part] ?? 0));
+  }
+  final result = <String, String>{};
+  void capture(String key, RegExp pattern) {
+    final match = pattern.firstMatch(text);
+    if (match != null) {
+      final raw = match.group(1);
+      if (raw != null) {
+        final parsed = number(raw);
+        if (parsed > 0) result[key] = parsed.toString();
+      }
+    }
+  }
+
+  capture('area', RegExp('(?:متراژ\\s*)?($token)\\s*متر'));
+  capture('bedrooms', RegExp('($token)\\s*(?:تا\\s*)?خواب(?:ه)?'));
+  capture('floor', RegExp('طبقه\\s*(?:واحد\\s*)?($token)'));
+  // Explicit building-total wording prevents the unit floor from being
+  // mistaken for the number of floors in the building.
+  capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?\\s*(?:ساختمان)?\\s*|کل\\s*طبقات?\\s*)($token)\\s*طبقه(?:\\s*ساختمان)?'));
+  capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
+  capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
+  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه)'));
+  capture('buildingAge', RegExp('($token)\\s*سال(?:ه)?(?:\\s*ساخت)?'));
+  return result;
+}
+
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
   if (!RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)').hasMatch(text)) return null;
@@ -3015,34 +3070,9 @@ class _RecordFormState extends State<RecordForm> {
           break;
         }
       }
-      const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\s+و?\s+$numberWords){0,3})';
-      const numberValues = <String, int>{
-        'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
-        'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
-        'هفده':17,'هجده':18,'هیجده':18,'نوزده':19,'بیست':20,'سی':30,'چهل':40,'پنجاه':50,
-        'شصت':60,'هفتاد':70,'هشتاد':80,'نود':90,'صد':100,'دویست':200,'سیصد':300,
-        'چهارصد':400,'پانصد':500,'ششصد':600,'هفتصد':700,'هشتصد':800,'نهصد':900,
-        'اول':1,'اولین':1,'دوم':2,'سوم':3,'چهارم':4,'پنجم':5,'ششم':6,'هفتم':7,'هشتم':8,'نهم':9,'دهم':10,
-      };
-      int spokenNumber(String value) {
-        final numeric = int.tryParse(value);
-        if (numeric != null) return numeric;
-        return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
+      for (final entry in parseFileVoiceNumericFields(text).entries) {
+        _setVoiceField(entry.key, entry.value);
       }
-      void matchNumber(String key, String suffix, {String? prefix}) {
-        final pattern = prefix == null ? '$numberToken\s*$suffix' : '$prefix\s*$numberToken';
-        final found = RegExp(pattern).firstMatch(text);
-        if (found != null && c[key] != null) {
-          _setVoiceField(key, spokenNumber(found.group(1)! ).toString());
-        }
-      }
-      matchNumber('area', 'متر');
-      matchNumber('bedrooms', r'خواب(?:ه)?');
-      matchNumber('floor', '', prefix: 'طبقه');
-      matchNumber('buildingFloors', r'طبقه(?:\s*ساختمان|\s*کل)?');
-      matchNumber('unitCount', 'واحد');
-      matchNumber('buildingAge', r'سال(?:ه)?');
       final facade = RegExp(r'(سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
       if (facade != null) {
         final value = facade.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -3607,7 +3637,7 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
-          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && k == 'pricePerMeter'),
+          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && (k == 'pricePerMeter' || voiceLockedFields.contains(k))),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
