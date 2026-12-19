@@ -68,6 +68,29 @@ jobs:
           p.write_text(s2)
           print(f"Configured {p} to compile against Android API 36")
           PY
+      - name: Set Android 16 target SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          p = next((x for x in candidates if x.exists()), None)
+          if p is None:
+              raise SystemExit("Android app Gradle file was not generated")
+          s = p.read_text()
+          if p.suffix == ".kts":
+              pattern = r"(?m)^(\\s*targetSdk\\s*=\\s*)(?:flutter\\.targetSdkVersion|\\d+)\\s*$"
+              replacement = r"\\g<1>36"
+          else:
+              pattern = r"(?m)^(\\s*targetSdkVersion\\s+)(?:flutter\\.targetSdkVersion|\\d+)\\s*$"
+              replacement = r"\\g<1>36"
+          updated, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit("Could not safely set exactly one Android target SDK declaration to API 36")
+          p.write_text(updated)
+          print("Configured targetSdk 36 (Android 16)")
+          PY
+
       - name: Enable core library desugaring
         run: |
           python3 - <<'PY'
