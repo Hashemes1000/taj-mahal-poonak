@@ -2754,14 +2754,14 @@ class _RecordFormState extends State<RecordForm> {
     final combined = value.trim();
     if (combined.isEmpty) return;
     if (widget.kind == 'مشتری') {
-      for (final key in ['notes', 'request']) {
-        final field = c[key];
-        if (field != null) {
-          field.value = TextEditingValue(
-            text: combined,
-            selection: TextSelection.collapsed(offset: combined.length),
-          );
-        }
+      // Keep the spoken transcript in one field only; duplicating it into
+      // notes and request caused duplicate parsing and field contamination.
+      final field = c['request'];
+      if (field != null) {
+        field.value = TextEditingValue(
+          text: combined,
+          selection: TextSelection.collapsed(offset: combined.length),
+        );
       }
     } else {
       voiceTranscriptController.value = TextEditingValue(
@@ -2799,7 +2799,7 @@ class _RecordFormState extends State<RecordForm> {
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
     voiceBase = widget.kind == 'مشتری'
-        ? ((c['notes']?.text.trim().isNotEmpty == true) ? c['notes']!.text.trim() : (c['request']?.text.trim() ?? ''))
+        ? (c['request']?.text.trim() ?? '')
         : widget.kind == 'پیگیری'
             ? (c['description']?.text.trim() ?? '')
             : (voiceTranscriptController.text.trim().isNotEmpty
@@ -2993,7 +2993,7 @@ class _RecordFormState extends State<RecordForm> {
         }
       }
       const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\s+و\s+$numberWords)?)';
+      final numberToken = '([0-9]+|$numberWords(?:\s+و?\s+$numberWords){0,3})';
       const numberValues = <String, int>{
         'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
         'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
