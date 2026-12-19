@@ -41,8 +41,6 @@ Future<void> _initializeFollowUpNotifications() async {
     _pendingNotificationTaskId = response.payload;
     _mainPageKey.currentState?.openTaskFromNotification(response.payload);
   });
-  final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  await android?.requestNotificationsPermission();
   _followUpNotificationsReady = true;
 }
 
@@ -381,6 +379,10 @@ Future<void> main() async {
   final launch = await _followUpNotifications.getNotificationAppLaunchDetails();
   if (launch?.didNotificationLaunchApp == true) _pendingNotificationTaskId = launch?.notificationResponse?.payload;
   runApp(const TajMahalApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) unawaited(android.requestNotificationsPermission());
+  });
 }
 
 class TajMahalApp extends StatelessWidget {
