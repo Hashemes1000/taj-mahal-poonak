@@ -450,6 +450,7 @@ jobs:
           from pathlib import Path
           dart = Path("lib/main.dart").read_text()
           workflow = Path(".github/workflows/build-apk.yml").read_text()
+          manifest = Path("android/app/src/main/AndroidManifest.xml").read_text()
           required_dart = [
               "takePendingContacts", "ackPendingContacts",
               "Timer.periodic(const Duration(seconds: 2)",
@@ -470,8 +471,18 @@ jobs:
               'if(hasBaseline && !alreadyKnown && !pendingPhones.contains(norm))',
               'val signature = "$norm|${name.trim().lowercase()}"',
           ]
+          required_manifest = [
+              'android.permission.READ_CONTACTS',
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+              'android.permission.RECEIVE_BOOT_COMPLETED',
+              'android.permission.USE_FULL_SCREEN_INTENT',
+              'android:name=".ContactWatcherService"',
+              'android:name=".ContactWatcherBootReceiver"',
+          ]
           missing = [item for item in required_dart if item not in dart]
           missing += [item for item in required_native if item not in workflow]
+          missing += [item for item in required_manifest if item not in manifest]
           if missing:
               raise SystemExit("Contact bridge contract missing: " + ", ".join(missing))
           print("Phone contact import bridge contract: OK")
