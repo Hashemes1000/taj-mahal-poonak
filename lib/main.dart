@@ -729,6 +729,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     );
   }
   bool _contactWatcherStarted = false;
+  bool _contactWatcherStarting = false;
   bool _contactImportInProgress = false;
   bool _dailyBackupInProgress = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
@@ -765,12 +766,17 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   Future<void> _startContactWatcher() async {
-    if (_contactWatcherStarted) return;
+    if (_contactWatcherStarted || _contactWatcherStarting) return;
+    _contactWatcherStarting = true;
     try {
       final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
       _contactWatcherStarted = started;
       if (started) await _importPendingContactDrafts();
-    } catch (e) { debugPrint('Contact watcher start failed: $e'); }
+    } catch (e) {
+      debugPrint('Contact watcher start failed: $e');
+    } finally {
+      _contactWatcherStarting = false;
+    }
   }
 
   Future<void> _importPendingContactDrafts() async {
