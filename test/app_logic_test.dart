@@ -151,11 +151,21 @@ void main() {
     test('only explicit purchase or owner titles are imported', () {
       expect(contactCategoryFromTitle('علی خرید'), 'مشتری');
       expect(contactCategoryFromTitle('خرید - آقای رضایی'), 'مشتری');
+      expect(contactCategoryFromTitle('خرید۴۵ میلیارد - علی رضایی'), 'مشتری');
       expect(contactCategoryFromTitle('مالک آقای احمدی'), 'مالک');
       expect(contactCategoryFromTitle('خانم رضایی مشتری'), isNull);
       expect(contactCategoryFromTitle('مشتری خرید'), 'مشتری');
       expect(contactCategoryFromTitle('اجاره آقای احمدی'), isNull);
       expect(contactCategoryFromTitle('رضایی'), isNull);
+    });
+
+    test('extracts the complete purchase budget from contact titles', () {
+      expect(contactBudgetFromTitle('علی خرید ۴۵ میلیارد'), 45000000000);
+      expect(contactBudgetFromTitle('خرید ۴۵ میلیارد و ۵۰۰'), 45500000000);
+      expect(contactBudgetFromTitle('چهل و پنج میلیارد خرید'), 45000000000);
+      expect(contactBudgetFromTitle('چهل و پنج میلیارد و پونصد خرید'), 45500000000);
+      expect(contactBudgetFromTitle('علی ۴۵ میلیارد'), 0);
+      expect(contactBudgetFromTitle('مالک ۴۵ میلیارد'), 0);
     });
   });
 
