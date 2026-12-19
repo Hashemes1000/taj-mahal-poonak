@@ -427,7 +427,7 @@ int _persianNumberValue(String raw) {
   return values[raw] ?? 0;
 }
 
-int _spokenPersianMoney(String source) {
+int _spokenPersianMoney(String source, {bool ignoreRemainderAfterBillion = false}) {
   var normalized = source
       .replaceAll('ي', 'ی')
       .replaceAll('ك', 'ک')
@@ -476,16 +476,37 @@ int _spokenPersianMoney(String source) {
   }
   if (!found) return 0;
   if (group > 0) {
-    // In spoken real-estate prices, a remainder after «میلیارد» is
-    // conventionally stated in millions (e.g. «۳۴ میلیارد و پانصد»).
-    final remainderScale = lastScale >= 1000000000
-        ? 1000000
-        : lastScale >= 1000000
-            ? 1000
-            : 1;
-    total += group * remainderScale;
+    // In file-entry voice input, deliberately ignore an ambiguous remainder
+    // after «میلیارد» (e.g. «۴۵ میلیارد و پانصد» => ۴۵ میلیارد).
+    if (!(ignoreRemainderAfterBillion && lastScale >= 1000000000)) {
+      final remainderScale = lastScale >= 1000000000
+          ? 1000000
+          : lastScale >= 1000000
+              ? 1000
+              : 1;
+      total += group * remainderScale;
+    }
   }
   return total;
+}
+
+int spokenAmountFromVoice(String source) {
+  final normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('پونصد', 'پانصد')
+      .replaceAll('٬', '')
+      .replaceAll(',', '');
+  // Never interpret measurements such as «۷۲ متر» as a price.
+  // A monetary unit or an explicit price/budget cue is mandatory.
+  if (!RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال|قیمت|بودجه|تا\s*سقف)')
+      .hasMatch(normalized)) {
+    return 0;
+  }
+  return _spokenPersianMoney(
+    normalized,
+    ignoreRemainderAfterBillion: true,
+  );
 }
 
 double parseFileArea(dynamic value) {
@@ -2928,16 +2949,8 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String _amountFromSpeech(String text) {
-    final normalized = _digits(text)
-        .replaceAll('پونصد', 'پانصد')
-        .replaceAll(',', '')
-        .replaceAll('٬', '');
-    // Shared parser handles mixed digit/word expressions and shorthand remainders:
-    // «۴۵ میلیارد و ۵۰۰» => 45,500,000,000 toman.
-    final parsed = _spokenPersianMoney(normalized);
-    if (parsed > 0) return parsed.toString();
-    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(normalized);
-    return m?.group(1) ?? '';
+    final parsed = spokenAmountFromVoice(text);
+    return parsed > 0 ? parsed.toString() : '';
   }
 
   String _toman(int value) {
