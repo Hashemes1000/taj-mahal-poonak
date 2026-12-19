@@ -216,16 +216,19 @@ jobs:
                   if(norm.length < 7) continue
                   current.add(norm)
                   val taggedForTaj = name.contains("خرید") || name.contains("مالک")
-                  if(!known.contains(norm) && taggedForTaj && pendingNumbers.add(norm)) {
+                  if(prefs.getBoolean("baseline_initialized", false) && !known.contains(norm) && taggedForTaj && pendingNumbers.add(norm)) {
                     pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
                   }
                 }
               }
-              // Persist the latest snapshot on every scan. On service restart, newly
-              // saved contacts are detected even if the observer was stopped meanwhile.
+              // The very first scan is a snapshot only: it seeds the known set
+              // and never queues/imports contacts already stored on the phone.
+              // Later scans (including service restarts) can queue only new numbers.
+              val initialized = prefs.getBoolean("baseline_initialized", false)
               prefs.edit()
                 .putStringSet("known", known.apply { addAll(current) })
-                .putString("pending", pending.toString())
+                .putString("pending", if (initialized) pending.toString() else "[]")
+                .putBoolean("baseline_initialized", true)
                 .apply()
             }
             override fun onDestroy() { observer?.let { contentResolver.unregisterContentObserver(it) }; super.onDestroy() }
