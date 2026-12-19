@@ -495,11 +495,27 @@ double parseFileArea(dynamic value) {
   for (var i = 0; i < 10; i++) {
     text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
   }
-  // Persian decimal mark and a single comma are decimal separators for area
-  // (85,5 => 85.5). Multiple commas are treated as thousands grouping.
   text = text.replaceAll('٫', '.').replaceAll('٬', '').replaceAll('،', '');
+  // For area values, one comma followed by three digits is a thousands
+  // separator (1,250); otherwise it is a decimal comma (85,5).
   final commaCount = ','.allMatches(text).length;
-  if (commaCount == 1 && RegExp(r',[0-9]+(?:\s*(?:متر|m))?\s*
+  if (commaCount == 1) {
+    final commaAt = text.indexOf(',');
+    final tail = text.substring(commaAt + 1).replaceFirst(RegExp(r'\\s*(متر|m)\\s*$', caseSensitive: false), '');
+    text = tail.length == 3 && RegExp(r'^\\d{3}$').hasMatch(tail)
+        ? text.replaceAll(',', '')
+        : text.replaceFirst(',', '.');
+  } else {
+    text = text.replaceAll(',', '');
+  }
+  final normalized = text.replaceAll(RegExp(r'[^0-9.]'), '');
+  final firstDot = normalized.indexOf('.');
+  final clean = firstDot < 0
+      ? normalized
+      : normalized.substring(0, firstDot + 1) +
+          normalized.substring(firstDot + 1).replaceAll('.', '');
+  return double.tryParse(clean) ?? 0;
+}
 
 int calculateFilePricePerMeter(dynamic area, dynamic totalPrice) {
   final areaValue = parseFileArea(area);
