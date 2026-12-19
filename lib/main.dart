@@ -1180,7 +1180,14 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       final now = tz.TZDateTime.now(tz.local);
       final day = Jalali.fromDateTime(now);
       final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.tmbak';
-      await _writeBackupFile(File('${dir.path}/$name'));
+      final target = File('${dir.path}/$name');
+      // Keep exactly one automatic snapshot per day. Rewriting all property
+      // photos/videos after every save was a major source of background I/O.
+      if (await target.exists() && await target.length() > 0) {
+        _backupRevision = _dataRevision;
+        return;
+      }
+      await _writeBackupFile(target);
       _backupRevision = snapshotRevision;
     } finally {
       _dailyBackupInProgress = false;
@@ -2261,6 +2268,8 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
+      final matchedClients = kind == 'فایل' ? fileClients(r) : const <Map<String, dynamic>>[];
+      final matchedFiles = kind == 'مشتری' ? clientFiles(r) : const <Map<String, dynamic>>[];
       final title = kind == 'فایل'
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
@@ -2359,11 +2368,10 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
             if (kind == 'فایل') ...[
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 onPressed: () {
-                  final matches = fileClients(r);
-                  showMatches('مشتری‌های منطبق با این فایل', matches, false);
+                  showMatches('مشتری‌های منطبق با این فایل', matchedClients, false);
                 },
                 icon: const Icon(Icons.people_alt_outlined, size: 17),
-                label: Text('مشتری‌های منطبق (${fileClients(r).length})'),
+                label: Text('مشتری‌های منطبق (${matchedClients.length})'),
               )),
               const SizedBox(height: 3),
               Text('قیمت کل: ${r['price'] ?? '-'} تومان',
@@ -2379,9 +2387,9 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
                 onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
             if (kind == 'مشتری') ...[
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                onPressed: () => showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', clientFiles(r), true),
+                onPressed: () => showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', matchedFiles, true),
                 icon: const Icon(Icons.apartment, size: 17),
-                label: Text('فایل‌های منطبق (${clientFiles(r).length})'),
+                label: Text('فایل‌های منطبق (${matchedFiles.length})'),
               )),
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
