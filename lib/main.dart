@@ -496,11 +496,12 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
 
 Color? fileCardColor(String rawAddress) {
   final address = _normalizeAreaName(rawAddress);
-  // Keep the requested neighborhood colors distinct and deterministic.
+  // Fixed neighborhood palette: Poonak/Hamila/Homa = gold,
+  // Shahrak Naft/Chahardivari = purple, Jannat Abad = green.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
-    return const Color(0xFFE58A2B);
+    return const Color(0xFF7950A8);
   }
-  if (address.contains('شهرکهما') || address.contains('همیلا')) {
+  if (address.contains('پونک') || address.contains('شهرکهما') || address.contains('همیلا')) {
     return const Color(0xFFE5BD55);
   }
   if (address.contains('جنتاباد')) {
