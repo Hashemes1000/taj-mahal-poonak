@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -19,6 +20,30 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
+final FlutterLocalNotificationsPlugin _followUpNotifications = FlutterLocalNotificationsPlugin();
+final GlobalKey<_MainPageState> _mainPageKey = GlobalKey<_MainPageState>();
+String? _pendingNotificationTaskId;
+bool _followUpNotificationsReady = false;
+
+int _stableNotificationId(String value) {
+  var hash = 0x811c9dc5;
+  for (final unit in value.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0x7fffffff;
+  }
+  return hash == 0 ? 1 : hash;
+}
+
+Future<void> _initializeFollowUpNotifications() async {
+  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+  await _followUpNotifications.initialize(settings, onDidReceiveNotificationResponse: (response) {
+    if (response.actionId == 'dismiss') return;
+    _pendingNotificationTaskId = response.payload;
+    _mainPageKey.currentState?.openTaskFromNotification(response.payload);
+  });
+  _followUpNotificationsReady = true;
+}
+
 
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupFile = File(args['backupPath'] as String);
@@ -320,7 +345,14 @@ Future<void> main() async {
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
+  await _initializeFollowUpNotifications();
+  final launch = await _followUpNotifications.getNotificationAppLaunchDetails();
+  if (launch?.didNotificationLaunchApp == true) _pendingNotificationTaskId = launch?.notificationResponse?.payload;
   runApp(const TajMahalApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) unawaited(android.requestNotificationsPermission().then((_) {}));
+  });
 }
 
 class TajMahalApp extends StatelessWidget {
@@ -361,7 +393,7 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      home: const MainPage(),
+      home: MainPage(key: _mainPageKey),
     ),
   );
 }
@@ -374,7 +406,7 @@ int _persianNumberValue(String raw) {
     'شانزده': 16, 'هفده': 17, 'هجده': 18, 'نوزده': 19, 'بیست': 20,
     'سی': 30, 'چهل': 40, 'پنجاه': 50, 'شصت': 60, 'هفتاد': 70,
     'هشتاد': 80, 'نود': 90, 'صد': 100, 'یکصد': 100, 'دویست': 200,
-    'سیصد': 300, 'چهارصد': 400, 'پانصد': 500, 'ششصد': 600,
+    'سیصد': 300, 'چهارصد': 400, 'پانصد': 500, 'پونصد': 500, 'ششصد': 600,
     'هفتصد': 700, 'هشتصد': 800, 'نهصد': 900,
   };
   return values[raw] ?? 0;
@@ -585,6 +617,38 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     catch (_) { return null; }
   }
 
+Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady || task['completed'] == true) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  final due = _taskDueDateTime(task);
+  if (recordId.isEmpty || due == null) return;
+  final now = tz.TZDateTime.now(tz.local);
+  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
+  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
+  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
+  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
+  const details = NotificationDetails(android: AndroidNotificationDetails(
+    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
+    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
+    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
+    actions: <AndroidNotificationAction>[
+      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
+      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
+    ],
+  ));
+  final id = _stableNotificationId(recordId);
+  await _followUpNotifications.cancel(id);
+  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
+    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
+}
+
+Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
+}
+
   Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
     final tehranDue = tz.TZDateTime.from(due, tz.local);
     final jalali = Jalali.fromDateTime(tehranDue);
@@ -609,6 +673,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (hasAutomaticFollowUpForCustomer(tasks, id)) return;
     final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
     tasks.insert(0, task);
+    unawaited(_scheduleFollowUpNotification(task));
+  }
+
+  void openTaskFromNotification(String? taskId) {
+    if (!mounted) return;
+    setState(() { tab = 4; showTaskHistory = false; });
+    _pendingNotificationTaskId = null;
   }
 
   bool _isTaskDue(Map<String, dynamic> task, DateTime now) {
@@ -776,7 +847,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   @override
-  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps()); }
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+    _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = _pendingNotificationTaskId;
+      if (pending != null) openTaskFromNotification(pending);
+    });
+  }
 
   @override
   void dispose() {
@@ -789,30 +869,25 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(dataKey);
-    final rawFilters = p.getString('taj_file_filters_v1');
-    if (rawFilters != null) {
-      try {
-        final saved = jsonDecode(rawFilters) as Map<String, dynamic>;
-        fileSearch = (saved['search'] ?? '').toString();
-        fileSearchController.text = fileSearch;
-        fileNeighborhood = (saved['neighborhood'] ?? 'همه محله‌ها').toString();
-        fileBedrooms = (saved['bedrooms'] ?? 'همه خواب‌ها').toString();
-        fileDateFilter = (saved['dateFilter'] ?? 'همه تاریخ‌ها').toString();
-        fileSort = (saved['sort'] ?? 'جدیدترین').toString();
-        fileMinArea = (saved['minArea'] ?? '').toString();
-        fileMaxArea = (saved['maxArea'] ?? '').toString();
-        fileMinPrice = (saved['minPrice'] ?? '').toString();
-        fileMaxPrice = (saved['maxPrice'] ?? '').toString();
-        fileFloor = (saved['floor'] ?? '').toString();
-        fileYear = (saved['year'] ?? '').toString();
-        fileParking = (saved['parking'] ?? 'همه').toString();
-        fileElevator = (saved['elevator'] ?? 'همه').toString();
-        fileStorage = (saved['storage'] ?? 'همه').toString();
-        fileBalcony = (saved['balcony'] ?? 'همه').toString();
-      } catch (error) {
-        debugPrint('Taj Mahal file filters restore failed: $error');
-      }
-    }
+    // Filters are session-only. Clear any legacy persisted filter state on cold launch.
+    await p.remove('taj_file_filters_v1');
+    fileSearch = '';
+    fileSearchController.clear();
+    fileNeighborhood = 'همه محله‌ها';
+    fileBedrooms = 'همه خواب‌ها';
+    fileDateFilter = 'همه تاریخ‌ها';
+    fileSort = 'جدیدترین';
+    fileMinArea = '';
+    fileMaxArea = '';
+    fileMinPrice = '';
+    fileMaxPrice = '';
+    fileFloor = '';
+    fileYear = '';
+    fileParking = 'همه';
+    fileElevator = 'همه';
+    fileStorage = 'همه';
+    fileBalcony = 'همه';
+
     if (raw != null) {
       try {
         final d = jsonDecode(raw) as Map<String, dynamic>;
@@ -841,6 +916,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       await persist();
     }
     if (mounted) setState(() => busy = false);
+    for (final task in tasks) { if (task['completed'] != true) unawaited(_scheduleFollowUpNotification(task)); }
     await _startContactWatcher();
   }
 
@@ -1182,16 +1258,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _saveFileFilters() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('taj_file_filters_v1', jsonEncode({
-      'search': fileSearch, 'neighborhood': fileNeighborhood, 'bedrooms': fileBedrooms,
-      'dateFilter': fileDateFilter, 'sort': fileSort, 'minArea': fileMinArea,
-      'maxArea': fileMaxArea, 'minPrice': fileMinPrice, 'maxPrice': fileMaxPrice,
-      'floor': fileFloor, 'year': fileYear, 'parking': fileParking,
-      'elevator': fileElevator, 'storage': fileStorage, 'balcony': fileBalcony,
-    }));
-  }
+  // Filter state is intentionally in-memory only for the current app session.
+  Future<void> _saveFileFilters() async {}
+
 
   List<Map<String, dynamic>> listFor(String kind) {
     switch (kind) {
@@ -1299,6 +1368,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (kind == 'پیگیری') _addDailyNote('ثبت پیگیری: ${result['subject'] ?? result['type'] ?? 'پیگیری جدید'}');
     }
     await persist();
+    if (kind == 'پیگیری') unawaited(_scheduleFollowUpNotification(result));
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -1319,6 +1389,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     task['completed'] = false;
     await persist();
+    unawaited(_scheduleFollowUpNotification(task));
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1331,6 +1402,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
+    if (kind == 'پیگیری') unawaited(_cancelFollowUpNotification(removed));
     setState(() => list.removeAt(index));
     await persist();
   }
@@ -2104,7 +2176,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   removePendingChildFollowUps(tasks, parentId);
                 }
               });
-              if (v == true) _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
+              if (v == true) {
+                unawaited(_cancelFollowUpNotification(r));
+                _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
+                final parentId = (r['recordId'] ?? '').toString();
+                for (final nextTask in tasks.where((task) => (task['parentFollowUpRecordId'] ?? '').toString() == parentId && task['completed'] != true)) {
+                  unawaited(_scheduleFollowUpNotification(nextTask));
+                }
+              } else {
+                unawaited(_scheduleFollowUpNotification(r));
+              }
               await persist();
             },
           ),
@@ -2605,18 +2686,15 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String _amountFromSpeech(String text) {
-    final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
-    final unit = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)').allMatches(t).toList();
-    if (unit.isNotEmpty) {
-      final m = unit.first;
-      final n = double.tryParse(m.group(1) ?? '') ?? 0;
-      final u = m.group(2);
-      final mult = u == 'میلیارد' ? 1000000000 : u == 'میلیون' ? 1000000 : 1000;
-      return (n * mult).round().toString();
-    }
-    final words = _persianNumberWords(text);
-    if (words > 0) return words.toString();
-    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
+    final normalized = _digits(text)
+        .replaceAll('پونصد', 'پانصد')
+        .replaceAll(',', '')
+        .replaceAll('٬', '');
+    // Shared parser handles mixed digit/word expressions and shorthand remainders:
+    // «۴۵ میلیارد و ۵۰۰» => 45,500,000,000 toman.
+    final parsed = _spokenPersianMoney(normalized);
+    if (parsed > 0) return parsed.toString();
+    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(normalized);
     return m?.group(1) ?? '';
   }
 
