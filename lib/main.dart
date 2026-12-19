@@ -3495,7 +3495,7 @@ class _RecordFormState extends State<RecordForm> {
           .trim();
       // Capture the complete first/middle/last name after a title or an
       // explicit name cue; stop before budget, phone, area and purchase details.
-      const nameStopWords = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|مبلغ|قیمت|تا|سقف|لوکیشن|درخواست';
+      const nameStopWords = r'بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه|مبلغ|قیمت|تا|سقف|لوکیشن|درخواست|با|برای|در|از|تماس|مشتری|مالک|آقای|خانم';
       const nameToken = r'[آ-یءئ]{2,20}';
       final titledName = RegExp(
         '(?:خانم|آقای|اقای|آقا)\\s*($nameToken(?:\\s+(?!$nameStopWords)$nameToken){0,2})'
@@ -3504,7 +3504,24 @@ class _RecordFormState extends State<RecordForm> {
         '(?:اسمش|نامش|نام\\s*مشتری|اسم\\s*مشتری)\\s*($nameToken(?:\\s+(?!$nameStopWords)$nameToken){0,2})'
       ).firstMatch(normalizedCustomerVoice);
       final name = titledName ?? explicitName;
-      if (name != null) _setVoiceField('name', name.group(1)!);
+      if (name != null) {
+        final candidate = name.group(1)!.trim();
+        final current = (c['name']?.text ?? '').trim();
+        if (current.isEmpty) {
+          _setVoiceField('name', candidate);
+        } else if (voiceTransferredFields.contains('name') &&
+            candidate.length > current.length &&
+            candidate.startsWith('$current ')) {
+          // Speech engines often emit the first name in a partial result and
+          // the surname only in a later result. Extend only that same
+          // voice-originated prefix; never overwrite a manually entered name.
+          c['name']!.text = candidate;
+          voiceLockedFields.add('name');
+          voiceTransferredFields.add('name');
+          voiceFieldValues['name'] = candidate;
+          scheduleDraftSave();
+        }
+      }
     } else if (widget.kind == 'پیگیری') {
       match('phone', r'(09[0-9]{9})');
       if (s.contains('مالک')) _setVoiceField('person', 'مالک');
