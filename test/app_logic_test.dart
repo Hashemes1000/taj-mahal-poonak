@@ -79,6 +79,18 @@ void main() {
     });
   });
 
+  group('phone contact title classification', () {
+    test('only explicit purchase or owner titles are imported', () {
+      expect(contactCategoryFromTitle('علی خرید'), 'مشتری');
+      expect(contactCategoryFromTitle('خرید - آقای رضایی'), 'مشتری');
+      expect(contactCategoryFromTitle('مالک آقای احمدی'), 'مالک');
+      expect(contactCategoryFromTitle('خانم رضایی مشتری'), isNull);
+      expect(contactCategoryFromTitle('مشتری خرید'), 'مشتری');
+      expect(contactCategoryFromTitle('اجاره آقای احمدی'), isNull);
+      expect(contactCategoryFromTitle('رضایی'), isNull);
+    });
+  });
+
   group('voice customer grade intent', () {
     test('customer color commands change grade, not customer name', () {
       expect(customerGradeFromVoice('مشتری زرد'), 'زرد');
