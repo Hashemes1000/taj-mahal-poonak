@@ -198,6 +198,11 @@ jobs:
               val known = prefs.getStringSet("known", emptySet())?.toMutableSet() ?: mutableSetOf()
               val current = mutableSetOf<String>()
               val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
+              val pendingNumbers = mutableSetOf<String>()
+              for (i in 0 until pending.length()) {
+                val item = pending.optJSONObject(i) ?: continue
+                pendingNumbers.add(item.optString("phone").replace(Regex("[^0-9+]"), ""))
+              }
               val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
               contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
                 val idCol=c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
@@ -210,11 +215,18 @@ jobs:
                   val norm=number.replace(Regex("[^0-9+]"), "")
                   if(norm.length < 7) continue
                   current.add(norm)
-                  if(!initial && !known.contains(norm)) pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
+                  val taggedForTaj = name.contains("خرید") || name.contains("مالک")
+                  if(!known.contains(norm) && taggedForTaj && pendingNumbers.add(norm)) {
+                    pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
+                  }
                 }
               }
-              if(initial && known.isEmpty()) prefs.edit().putStringSet("known", current).apply()
-              else { prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply() }
+              // Persist the latest snapshot on every scan. On service restart, newly
+              // saved contacts are detected even if the observer was stopped meanwhile.
+              prefs.edit()
+                .putStringSet("known", known.apply { addAll(current) })
+                .putString("pending", pending.toString())
+                .apply()
             }
             override fun onDestroy() { observer?.let { contentResolver.unregisterContentObserver(it) }; super.onDestroy() }
           }
