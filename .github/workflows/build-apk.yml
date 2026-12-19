@@ -293,7 +293,10 @@ jobs:
                 // restarts must import contacts added while the watcher was down.
                 prefs.edit().putStringSet("known", current).putString("pending", pending.toString()).apply()
               } else {
-                prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply()
+                // Replace a legacy phone-only index with the current name+phone
+                // signatures once migration is complete, so later renames are visible.
+                val nextKnown = if (migratingLegacyIndex) current else known.apply { addAll(current) }
+                prefs.edit().putStringSet("known", nextKnown).putString("pending", pending.toString()).apply()
               }
             }
             override fun onDestroy() {
@@ -470,6 +473,8 @@ jobs:
               'val hasBaseline = prefs.contains("known")',
               'if(hasBaseline && !alreadyKnown && !pendingPhones.contains(norm))',
               'val signature = "$norm|${name.trim().lowercase()}"',
+              'val nextKnown = if (migratingLegacyIndex) current else known.apply { addAll(current) }',
+              'putStringSet("known", nextKnown)',
           ]
           stop_only_start = dart.find("Future<void> _stopOnly() async {")
           stop_only_end = dart.find("\n  @override", stop_only_start)
