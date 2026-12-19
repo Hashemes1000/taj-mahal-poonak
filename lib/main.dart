@@ -253,6 +253,10 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
 }
 
 /// Classifies phone-contact display names only when an explicit title keyword is present.
+DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) =>
+    DateTime(completedAt.year, completedAt.month, completedAt.day + 1,
+        originalDue.hour, originalDue.minute);
+
 String? contactCategoryFromTitle(String input) {
   final normalized = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll(RegExp(r'[\u200c\s]+'), ' ').trim();
   if (RegExp(r'(^|\s)مالک(\s|$)').hasMatch(normalized)) return 'مالک';
@@ -2037,19 +2041,30 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   if (r['autoCustomerFollowUp'] == true) {
                     final due = _taskDueDateTime(r) ?? DateTime.now();
                     final completedAt = DateTime.now();
-                    final nextDue = DateTime(completedAt.year, completedAt.month, completedAt.day + 1, due.hour, due.minute);
-                    final nextTask = Map<String, dynamic>.from(r)
-                      ..['recordId'] = 'auto_follow_${DateTime.now().microsecondsSinceEpoch}'
-                      ..['createdAt'] = DateTime.now().toIso8601String()
-                      ..['date'] = _jalaliDateKey(nextDue)
-                      ..['time'] = '${nextDue.hour.toString().padLeft(2,'0')}:${nextDue.minute.toString().padLeft(2,'0')}'
-                      ..['dueAt'] = nextDue.toIso8601String()
-                      ..['completed'] = false
-                      ..remove('completedAt');
-                    tasks.insert(0, nextTask);
+                    final parentId = (r['recordId'] ?? '').toString();
+                    final alreadyScheduled = tasks.any((task) =>
+                        task['parentFollowUpRecordId'] == parentId &&
+                        task['completed'] != true);
+                    if (!alreadyScheduled) {
+                      final nextDue = nextAutomaticFollowUpDue(completedAt, due);
+                      final nextTask = Map<String, dynamic>.from(r)
+                        ..['recordId'] = 'auto_follow_${DateTime.now().microsecondsSinceEpoch}'
+                        ..['parentFollowUpRecordId'] = parentId
+                        ..['createdAt'] = DateTime.now().toIso8601String()
+                        ..['date'] = _jalaliDateKey(nextDue)
+                        ..['time'] = '${nextDue.hour.toString().padLeft(2,'0')}:${nextDue.minute.toString().padLeft(2,'0')}'
+                        ..['dueAt'] = nextDue.toIso8601String()
+                        ..['completed'] = false
+                        ..remove('completedAt');
+                      tasks.insert(0, nextTask);
+                    }
                   }
                 } else {
                   r.remove('completedAt');
+                  final parentId = (r['recordId'] ?? '').toString();
+                  tasks.removeWhere((task) =>
+                      task['parentFollowUpRecordId'] == parentId &&
+                      task['completed'] != true);
                 }
               });
               if (v == true) _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
