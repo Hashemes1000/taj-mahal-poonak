@@ -39,6 +39,24 @@ void main() {
     });
   });
 
+  group('file area and per-meter price calculation', () {
+    test('parses Persian and Arabic area digits and decimal separators', () {
+      expect(parseFileArea('۸۵'), 85);
+      expect(parseFileArea('۸۵٫۵'), 85.5);
+      expect(parseFileArea('85.5 متر'), 85.5);
+      expect(parseFileArea('۸۵,۵'), 85.5);
+    });
+
+    test('calculates and persists a per-meter price from area and total price', () {
+      expect(calculateFilePricePerMeter('۸۵', '۴۵ میلیارد تومان'),
+          529411765);
+      expect(calculateFilePricePerMeter('100', '۱۲,۵۰۰,۰۰۰,۰۰۰'),
+          125000000);
+      expect(calculateFilePricePerMeter('۰', '۴۵ میلیارد'), 0);
+      expect(calculateFilePricePerMeter('۸۵', ''), 0);
+    });
+  });
+
   group('money parsing', () {
     test('parses Persian digits and separators', () {
       expect(money('۱,۲۵۰,۰۰۰ تومان'), 1250000);
