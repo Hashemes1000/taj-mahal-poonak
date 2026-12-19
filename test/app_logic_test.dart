@@ -154,6 +154,13 @@ void main() {
   });
 
   group('budget display formatting', () {
+    test('preserves all zeros for spoken fifty-six billion customer budget', () {
+      expect(spokenAmountFromVoice('پنجاه و شش میلیارد'), 56000000000);
+      expect(money('پنجاه و شش میلیارد'), 56000000000);
+      expect(formatBudgetDisplay('پنجاه و شش میلیارد'), '56/000/000/000');
+      expect(formatBudgetDisplay(spokenAmountFromVoice('پنجاه و شش میلیارد')), '56/000/000/000');
+    });
+
     test('formats customer budget in slash-separated three-digit groups', () {
       expect(formatBudgetDisplay('38000000000'), '38/000/000/000');
       expect(formatBudgetDisplay('۳۸,۰۰۰,۰۰۰,۰۰۰ تومان'), '38/000/000/000');
