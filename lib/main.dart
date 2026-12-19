@@ -355,17 +355,22 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
 
   capture('area', RegExp('(?:متراژ\\s*|مساحت\\s*)?($token)\\s*(?:مترمربع|متر)'));
   capture('bedrooms', RegExp('($token)\\s*(?:(?:تا\\s*)?خواب(?:ه)?|اتاق\\s*خواب(?:ه)?)'));
-  // Capture units-per-floor before removing that phrase from floor parsing;
-  // otherwise «هر طبقه دو واحد» could incorrectly fill the unit-floor field.
-  capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
-  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه|هر\\s*طبقه)'));
-  capture('unitCount', RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'));
-  capture('unitCount', RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحد'));
-  capture('unitCount', RegExp('($token)\\s*واحد\\s*طبقه'));
-  // Everyday standalone forms such as «۳ واحدی»، «ده واحدی» and «یک واحد».
-  // Keep this separate from building-floor parsing so «۵ طبقه ۲ واحدی»
-  // fills buildingFloors=5 and unitCount=2.
-  capture('unitCount', RegExp('($token)\\s*واحدی?(?![آ-ی])'));
+  // Unit count is a single shared field: accept digits (Persian, Arabic,
+  // English), attached/separated forms, and spoken Persian numbers 1..10.
+  // Run the most explicit forms first and keep the first valid match so a
+  // later, looser pattern cannot overwrite a correctly parsed value.
+  final unitPatterns = <RegExp>[
+    RegExp('هر\\s*طبقه\\s*($token)\\s*واحدی?'),
+    RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحدی?'),
+    RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'),
+    RegExp('($token)\\s*واحدی?\\s*(?:در\\s*هر\\s*طبقه|هر\\s*طبقه)'),
+    RegExp('($token)\\s*واحد\\s*طبقه'),
+    RegExp('($token)\\s*واحدی?(?![آ-ی])'),
+  ];
+  for (final pattern in unitPatterns) {
+    if (result.containsKey('unitCount')) break;
+    capture('unitCount', pattern);
+  }
   text = text.replaceAll(RegExp(r'هر\s*طبقه'), ' ');
   capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
   capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
@@ -3777,7 +3782,7 @@ class RecordPreviewPage extends StatelessWidget {
       'تعداد خواب: ${record['bedrooms'] ?? '-'}',
       'طبقه واحد: ${record['floor'] ?? '-'}',
       'تعداد طبقات ساختمان: ${record['buildingFloors'] ?? '-'}',
-      'تعداد واحد در ساختمان: ${record['unitCount'] ?? '-'}',
+      'تعداد واحد در هر طبقه: ${record['unitCount'] ?? '-'}',
       'سن بنا: ${record['buildingAge'] ?? '-'}',
       'نمای ساختمان: ${record['facade'] ?? '-'}',
       'قیمت کل: ${record['price'] ?? '-'}',
