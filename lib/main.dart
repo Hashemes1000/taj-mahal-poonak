@@ -677,7 +677,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         await persist();
         if (mounted) setState(() {});
       }
-    } catch (e) { debugPrint('Pending contact import failed: $e'); }
+      // Acknowledge only after classified records are safely persisted.
+      final acknowledgedIds = rows
+          .whereType<Map>()
+          .map((row) => (row['contactId'] ?? '').toString())
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList();
+      await _contactChannel.invokeMethod<void>('ackPendingContacts', acknowledgedIds);
+    } catch (e) { debugPrint('Pending contact import failed; queue retained for retry: $e'); }
   }
 
   int tab = 0;
