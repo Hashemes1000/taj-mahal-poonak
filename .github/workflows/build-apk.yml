@@ -460,6 +460,9 @@ jobs:
               'HandlerThread("TajContactWatcher")',
               "android.permission.READ_CONTACTS",
               "migratingLegacyIndex",
+              'override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY',
+              'val hasBaseline = prefs.contains("known")',
+              'if(hasBaseline && !alreadyKnown && !pendingPhones.contains(norm))',
               'val signature = "$norm|${name.trim().lowercase()}"',
           ]
           missing = [item for item in required_dart if item not in dart]
