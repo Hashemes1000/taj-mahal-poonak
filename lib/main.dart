@@ -47,16 +47,26 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
     final metadataBytes = await handle.read(metadataLength);
     if (metadataBytes.length != metadataLength) throw const FormatException('اطلاعات اصلی نسخه پشتیبان ناقص است.');
     final payload = jsonDecode(utf8.decode(metadataBytes)) as Map<String, dynamic>;
-    if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 2) {
+    final formatVersion = payload['version'];
+    if (payload['format'] != 'taj-mahal-poonak-backup' || (formatVersion != 2 && formatVersion != 3)) {
       throw const FormatException('قالب نسخه پشتیبان جدید معتبر نیست.');
     }
-    final data = Map<String, dynamic>.from(payload['data'] as Map);
+    final rawData = payload['data'];
+    final data = rawData is Map
+        ? Map<String, dynamic>.from(rawData)
+        : Map<String, dynamic>.from(payload);
+    for (final requiredKey in const ['files', 'clients', 'tasks']) {
+      if (data[requiredKey] is! List) {
+        throw FormatException('بخش $requiredKey در نسخه پشتیبان وجود ندارد یا معتبر نیست.');
+      }
+    }
     final mediaEntries = payload['media'] is List ? List<dynamic>.from(payload['media'] as List) : <dynamic>[];
     final mediaDir = Directory('${rootPath}/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}');
     mediaDirPath = mediaDir.path;
     await mediaDir.create(recursive: true);
     final restoredPaths = <String, String>{};
     var mediaIndex = 0;
+    var missingMediaCount = 0;
     for (final rawEntry in mediaEntries) {
       if (rawEntry is! Map) throw const FormatException('فهرست رسانه‌های پشتیبان معتبر نیست.');
       final entry = Map<String, dynamic>.from(rawEntry);
@@ -100,9 +110,15 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
         if (media is List) {
           final restoredRecordMedia = <String>[];
           for (final rawPath in media) {
-            final restoredPath = restoredPaths[rawPath.toString()];
-            if (restoredPath == null) throw const FormatException('یکی از رسانه‌های پرونده در نسخه پشتیبان پیدا نشد.');
-            restoredRecordMedia.add(restoredPath);
+            final oldPath = rawPath.toString();
+            final restoredPath = restoredPaths[oldPath];
+            if (restoredPath != null) {
+              restoredRecordMedia.add(restoredPath);
+            } else if (await File(oldPath).exists()) {
+              restoredRecordMedia.add(oldPath);
+            } else {
+              missingMediaCount++;
+            }
           }
           record['media'] = restoredRecordMedia;
         } else {
@@ -119,8 +135,10 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
       'dailyNotes': data['dailyNotes'] is List
           ? List<Map<String, dynamic>>.from((data['dailyNotes'] as List).map((item) => Map<String, dynamic>.from(item as Map)))
           : <Map<String, dynamic>>[],
+      'settings': data['settings'] is Map ? Map<String, dynamic>.from(data['settings'] as Map) : <String, dynamic>{},
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
+      'missingMediaCount': missingMediaCount,
     };
   } catch (_) {
     if (mediaDirPath != null) {
@@ -145,7 +163,15 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
   if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
     throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
   }
-  final data = Map<String, dynamic>.from(payload['data'] as Map);
+  final rawData = payload['data'];
+  final data = rawData is Map
+      ? Map<String, dynamic>.from(rawData)
+      : Map<String, dynamic>.from(payload);
+  for (final requiredKey in const ['files', 'clients', 'tasks']) {
+    if (data[requiredKey] is! List) {
+      throw FormatException('بخش $requiredKey در نسخه پشتیبان وجود ندارد یا معتبر نیست.');
+    }
+  }
   final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
   payload.clear();
   final mediaDirPath = '$rootPath/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}';
@@ -155,6 +181,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
     final restoredPaths = <String, String>{};
     final mediaKeys = mediaMap.keys.toList(growable: false);
     var mediaIndex = 0;
+    var missingMediaCount = 0;
     for (final rawKey in mediaKeys) {
       final oldKey = rawKey.toString();
       final encodedMedia = mediaMap.remove(rawKey);
@@ -192,10 +219,13 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
           for (final rawPath in media) {
             final oldPath = rawPath.toString();
             final restoredPath = restoredPaths[oldPath];
-            if (restoredPath == null) {
-              throw FormatException('رسانه یکی از رکوردها در نسخه پشتیبان موجود نیست: $oldPath');
+            if (restoredPath != null) {
+              restoredRecordMedia.add(restoredPath);
+            } else if (await File(oldPath).exists()) {
+              restoredRecordMedia.add(oldPath);
+            } else {
+              missingMediaCount++;
             }
-            restoredRecordMedia.add(restoredPath);
           }
           record['media'] = restoredRecordMedia;
         } else {
@@ -210,8 +240,10 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
       'tasks': restoreList('tasks'),
       'archivedFiles': restoreList('archivedFiles', optional: true),
       'dailyNotes': data['dailyNotes'] is List ? List<Map<String, dynamic>>.from((data['dailyNotes'] as List).map((item) => Map<String, dynamic>.from(item as Map))) : <Map<String, dynamic>>[],
+      'settings': data['settings'] is Map ? Map<String, dynamic>.from(data['settings'] as Map) : <String, dynamic>{},
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
+      'missingMediaCount': missingMediaCount,
     };
   } catch (_) {
     if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
@@ -708,6 +740,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
     final archiveSnapshot = archivedFiles.map((item) => Map<String, dynamic>.from(item)).toList();
     final notesSnapshot = dailyNotes.map((item) => Map<String, dynamic>.from(item)).toList();
+    final prefs = await SharedPreferences.getInstance();
+    final settingsSnapshot = <String, dynamic>{
+      'darkMode': prefs.getBool('taj_dark_mode'),
+      'fileFilters': prefs.getString('taj_file_filters_v1'),
+    };
     final mediaPaths = <String>{};
     for (final record in <Map<String, dynamic>>[...fileSnapshot, ...archiveSnapshot, ...clientSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
@@ -733,7 +770,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     final metadata = <String, dynamic>{
       'format': 'taj-mahal-poonak-backup',
-      'version': 2,
+      'version': 3,
+      'schemaVersion': 1,
       'createdAt': DateTime.now().toIso8601String(),
       'data': {
         'files': fileSnapshot,
@@ -741,6 +779,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'clients': clientSnapshot,
         'tasks': taskSnapshot,
         'dailyNotes': notesSnapshot,
+        'settings': settingsSnapshot,
       },
       'media': mediaEntries,
     };
@@ -917,6 +956,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
       final nextArchivedFiles = List<Map<String, dynamic>>.from(restored['archivedFiles'] as List);
       final nextDailyNotes = List<Map<String, dynamic>>.from(restored['dailyNotes'] as List);
+      final restoredSettings = restored['settings'] is Map
+          ? Map<String, dynamic>.from(restored['settings'] as Map)
+          : <String, dynamic>{};
       final encoded = jsonEncode({
         'files': nextFiles,
         'archivedFiles': nextArchivedFiles,
@@ -938,6 +980,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         throw StateError('بررسی اطلاعات بازیابی‌شده ناموفق بود؛ اطلاعات قبلی حفظ شد.');
       }
 
+      if (restoredSettings['darkMode'] is bool) {
+        darkMode.value = restoredSettings['darkMode'] as bool;
+        await prefs.setBool('taj_dark_mode', darkMode.value);
+      }
+      if (restoredSettings['fileFilters'] is String) {
+        await prefs.setString('taj_file_filters_v1', restoredSettings['fileFilters'] as String);
+      }
+
       if (mounted) {
         setState(() {
           files = nextFiles;
@@ -952,7 +1002,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           _matchingClientsById.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
+          content: Text(
+            'بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه بازیابی شد.'
+            '${(restored['missingMediaCount'] as int? ?? 0) > 0 ? ' ${restored['missingMediaCount']} رسانه در نسخه پشتیبان موجود نبود؛ اطلاعات اصلی رکوردها حفظ شد.' : ''}',
+          ),
           duration: const Duration(seconds: 6),
         ));
       }
