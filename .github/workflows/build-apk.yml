@@ -255,6 +255,9 @@ jobs:
               // Migrate the previous phone-only index once. New signatures include
               // normalized phone and display name, detecting renames without number changes.
               val migratingLegacyIndex = known.any { !it.contains("|") }
+              // Preserve the first successful baseline across service/process restarts.
+              // Contacts added while the watcher was stopped must be queued on restart.
+              val establishBaseline = initial && !prefs.getBoolean("initialized", false)
               val current = mutableSetOf<String>()
               val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
               val pendingPhones = mutableSetOf<String>()
@@ -275,17 +278,18 @@ jobs:
                   val signature = "$norm|${name.trim().lowercase()}"
                   current.add(signature)
                   val alreadyKnown = known.contains(signature) || (migratingLegacyIndex && known.contains(norm))
-                  if(!initial && !migratingLegacyIndex && !alreadyKnown && !pendingPhones.contains(norm)) {
+                  if(!establishBaseline && !migratingLegacyIndex && !alreadyKnown && !pendingPhones.contains(norm)) {
                     pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
                     pendingPhones.add(norm)
                   }
                 }
               }
-              if(initial || migratingLegacyIndex) {
-                // Establish a quiet baseline; do not import every existing contact.
-                prefs.edit().putStringSet("known", current).putString("pending", pending.toString()).apply()
+              if(establishBaseline || migratingLegacyIndex) {
+                // Only the very first successful scan is a quiet baseline.
+                // Subsequent service starts compare against the persisted index.
+                prefs.edit().putStringSet("known", current).putString("pending", pending.toString()).putBoolean("initialized", true).apply()
               } else {
-                prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply()
+                prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).putBoolean("initialized", true).apply()
               }
             }
             override fun onDestroy() {
@@ -455,8 +459,10 @@ jobs:
               '"takePendingContacts" ->', '"ackPendingContacts" ->',
               'HandlerThread("TajContactWatcher")',
               "android.permission.READ_CONTACTS",
-              "migratingLegacyIndex",
+              "migratingLegacyIndex", "establishBaseline",
               'val signature = "$norm|${name.trim().lowercase()}"',
+              'putBoolean("initialized", true)',
+              '!establishBaseline && !migratingLegacyIndex && !alreadyKnown',
           ]
           missing = [item for item in required_dart if item not in dart]
           missing += [item for item in required_native if item not in workflow]
