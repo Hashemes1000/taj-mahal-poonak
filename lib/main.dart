@@ -140,8 +140,16 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
   Map<String, dynamic> data = {};
   try { data = Map<String, dynamic>.from(jsonDecode(payload) as Map); } catch (_) {}
   if (response.actionId == 'stop_alarm') {
-    await FlutterRingtonePlayer().stop();
-    await notifications.cancel(responseId);
+    if (payload.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        appNavigatorKey.currentState?.push(MaterialPageRoute(
+          builder: (_) => AlarmLandingPage(notificationId: responseId, data: data, silenceOnly: true),
+        ));
+      });
+    } else {
+      await FlutterRingtonePlayer().stop();
+      await notifications.cancel(responseId);
+    }
     return;
   }
   if (payload.isNotEmpty) {
@@ -156,7 +164,8 @@ Future<void> notificationResponseHandler(NotificationResponse response) async {
 class AlarmLandingPage extends StatefulWidget {
   final int notificationId;
   final Map<String, dynamic> data;
-  const AlarmLandingPage({super.key, required this.notificationId, required this.data});
+  final bool silenceOnly;
+  const AlarmLandingPage({super.key, required this.notificationId, required this.data, this.silenceOnly = false});
   @override
   State<AlarmLandingPage> createState() => _AlarmLandingPageState();
 }
@@ -171,7 +180,11 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
+      if (widget.silenceOnly) {
+        _stopOnly();
+      } else {
+        FlutterRingtonePlayer().playAlarm(looping: true, volume: 1.0, asAlarm: true);
+      }
     });
   }
 
@@ -266,6 +279,9 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             audioAttributesUsage: AudioAttributesUsage.alarm,
             visibility: NotificationVisibility.public, fullScreenIntent: true,
             ongoing: true, autoCancel: false,
+            actions: <AndroidNotificationAction>[
+              AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: false, showsUserInterface: true),
+            ],
           )),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -368,6 +384,9 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
             audioAttributesUsage: AudioAttributesUsage.alarm,
             visibility: NotificationVisibility.public, fullScreenIntent: true,
             ongoing: true, autoCancel: false,
+            actions: <AndroidNotificationAction>[
+              AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: false, showsUserInterface: true),
+            ],
           )),
           androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
           uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
@@ -970,7 +989,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           ongoing: true,
           autoCancel: false,
           actions: <AndroidNotificationAction>[
-            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
+            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: false, showsUserInterface: true),
           ],
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
@@ -1814,7 +1833,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           ongoing: true,
           autoCancel: false,
           actions: <AndroidNotificationAction>[
-            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
+            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: false, showsUserInterface: true),
           ],
         )),
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
