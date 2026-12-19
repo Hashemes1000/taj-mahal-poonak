@@ -810,9 +810,12 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       return true;
     });
     if (moved.isEmpty) return;
+    for (final file in moved) {
+      _removeMatchingFileRecord(file);
+    }
     archivedFiles.insertAll(0, moved);
     if (mounted) setState(() {});
-    await persist(refreshMatching: true);
+    await persist();
   }
 
   Future<void> _startContactWatcher() async {
@@ -873,11 +876,14 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
           if (parsedBudget > 0) importedClient['budget'] = parsedBudget.toString();
         }
         targetList.insert(0, importedClient);
-        if (category == 'مشتری') _scheduleCustomerFollowUp(importedClient);
+        if (category == 'مشتری') {
+          _upsertMatchingClientRecord(importedClient);
+          _scheduleCustomerFollowUp(importedClient);
+        }
         changed = true;
       }
       if (changed) {
-        await persist(refreshMatching: true);
+        await persist();
         if (mounted) setState(() {});
       }
       // Acknowledge only after classified records are safely persisted.
@@ -1009,7 +1015,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     });
     if (newlyArchived.isNotEmpty) {
       archivedFiles.insertAll(0, newlyArchived);
-      await persist(refreshMatching: true);
+      await persist();
     }
     if (mounted) setState(() => busy = false);
     for (final task in tasks) { if (task['completed'] != true) unawaited(_scheduleFollowUpNotification(task)); }
@@ -1033,6 +1039,74 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     _matchingClientIdsByFile.clear();
     _matchingFilesById.clear();
     _matchingClientsById.clear();
+  }
+
+  // Incremental updates: once the index exists, changing one record only
+  // compares that record with the opposite collection. No full cache rebuild.
+  void _removeMatchingClientRecord(Map<String, dynamic> client) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(client);
+    final relatedFiles = _matchingFileIdsByClient.remove(id) ?? const <String>[];
+    for (final fileId in relatedFiles) {
+      _matchingClientIdsByFile[fileId]?.remove(id);
+    }
+    _matchingClientsById.remove(id);
+  }
+
+  void _removeMatchingFileRecord(Map<String, dynamic> file) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(file);
+    final relatedClients = _matchingClientIdsByFile.remove(id) ?? const <String>[];
+    for (final clientId in relatedClients) {
+      _matchingFileIdsByClient[clientId]?.remove(id);
+    }
+    _matchingFilesById.remove(id);
+  }
+
+  void _upsertMatchingClientRecord(
+    Map<String, dynamic> client, {
+    Map<String, dynamic>? previous,
+  }) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(client);
+    _removeMatchingClientRecord(previous ?? _matchingClientsById[id] ?? client);
+    _matchingClientsById[id] = client;
+    final budget = money(client['budget']);
+    final matchedFileIds = <String>[];
+    if (budget > 0) {
+      for (final file in files) {
+        final price = money(file['price']);
+        if (price > 0 && (price - budget).abs() <= clientBudgetMatchRangeToman) {
+          final fileId = _matchingRecordKey(file);
+          matchedFileIds.add(fileId);
+          (_matchingClientIdsByFile[fileId] ??= <String>[]).add(id);
+        }
+      }
+    }
+    _matchingFileIdsByClient[id] = matchedFileIds;
+  }
+
+  void _upsertMatchingFileRecord(
+    Map<String, dynamic> file, {
+    Map<String, dynamic>? previous,
+  }) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(file);
+    _removeMatchingFileRecord(previous ?? _matchingFilesById[id] ?? file);
+    _matchingFilesById[id] = file;
+    final price = money(file['price']);
+    final matchedClientIds = <String>[];
+    if (price > 0) {
+      for (final client in clients) {
+        final budget = money(client['budget']);
+        if (budget > 0 && (price - budget).abs() <= clientBudgetMatchRangeToman) {
+          final clientId = _matchingRecordKey(client);
+          matchedClientIds.add(clientId);
+          (_matchingFileIdsByClient[clientId] ??= <String>[]).add(id);
+        }
+      }
+    }
+    _matchingClientIdsByFile[id] = matchedClientIds;
   }
 
   void _scheduleDailyLocalBackup() {
@@ -1402,17 +1476,19 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       // SharedPreferences write before showing the new card in the UI.
       final previousFiles = files;
       final nextFiles = List<Map<String, dynamic>>.from(files);
+      var savedIndex = 0;
       if (index == null) {
         nextFiles.insert(0, Map<String, dynamic>.from(result));
       } else {
         final safeIndex = nextFiles.indexWhere((item) => identical(item, old));
-        final targetIndex = safeIndex >= 0 ? safeIndex : index;
-        if (targetIndex < 0 || targetIndex >= nextFiles.length) {
+        savedIndex = safeIndex >= 0 ? safeIndex : index;
+        if (savedIndex < 0 || savedIndex >= nextFiles.length) {
           throw RangeError('فایل برای ویرایش در دفتر فایل‌ها پیدا نشد.');
         }
-        nextFiles[targetIndex] = Map<String, dynamic>.from(result);
+        nextFiles[savedIndex] = Map<String, dynamic>.from(result);
       }
       files = nextFiles;
+      _upsertMatchingFileRecord(files[savedIndex], previous: old);
       try {
         if (index == null) {
           _addDailyNote('ثبت فایل جدید: ${result['area'] ?? '-'} متر در ${result['address'] ?? 'محدوده نامشخص'}');
@@ -1440,6 +1516,9 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       }
     } else {
       setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+      if (kind == 'مشتری') {
+        _upsertMatchingClientRecord(result, previous: old);
+      }
     }
     if (kind == 'مشتری' && index == null) {
       _scheduleCustomerFollowUp(result);
@@ -1475,7 +1554,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       if (kind == 'پیگیری') _addDailyNote('ثبت پیگیری: ${result['subject'] ?? result['type'] ?? 'پیگیری جدید'}');
     }
     if (kind != 'فایل') {
-      await persist(refreshMatching: kind == 'مشتری');
+      await persist();
     }
     if (kind == 'پیگیری') unawaited(_scheduleFollowUpNotification(result));
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
@@ -1512,8 +1591,10 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
     if (kind == 'پیگیری') unawaited(_cancelFollowUpNotification(removed));
+    if (kind == 'فایل') _removeMatchingFileRecord(removed);
+    if (kind == 'مشتری') _removeMatchingClientRecord(removed);
     setState(() => list.removeAt(index));
-    await persist(refreshMatching: kind == 'فایل' || kind == 'مشتری');
+    await persist();
   }
 
   // تنها معیار تطبیق: اختلاف قیمت کل فایل با بودجه مشتری حداکثر ۳ میلیارد.
@@ -1662,7 +1743,8 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       record['reactivatedAt'] = DateTime.now().toIso8601String();
       files.insert(0, record);
     });
-    await persist(refreshMatching: true);
+    _upsertMatchingFileRecord(record);
+    await persist();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('فایل به فایلینگ فعال بازگردانده شد و دوباره در تطبیق شرکت می‌کند.'),
