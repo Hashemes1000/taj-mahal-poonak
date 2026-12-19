@@ -253,6 +253,32 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
 }
 
 /// Classifies phone-contact display names only when an explicit title keyword is present.
+DateTime initialCustomerFollowUpDue(DateTime customerCreatedAt) =>
+    customerCreatedAt.add(const Duration(hours: 2));
+
+bool hasAutomaticFollowUpForCustomer(
+    Iterable<Map<String, dynamic>> tasks, String customerRecordId) {
+  if (customerRecordId.isEmpty) return false;
+  return tasks.any((task) =>
+      task['autoCustomerFollowUp'] == true &&
+      (task['customerRecordId'] ?? '').toString() == customerRecordId);
+}
+
+bool hasChildFollowUpForParent(
+    Iterable<Map<String, dynamic>> tasks, String parentRecordId) {
+  if (parentRecordId.isEmpty) return false;
+  return tasks.any((task) =>
+      (task['parentFollowUpRecordId'] ?? '').toString() == parentRecordId);
+}
+
+void removePendingChildFollowUps(
+    List<Map<String, dynamic>> tasks, String parentRecordId) {
+  if (parentRecordId.isEmpty) return;
+  tasks.removeWhere((task) =>
+      (task['parentFollowUpRecordId'] ?? '').toString() == parentRecordId &&
+      task['completed'] != true);
+}
+
 DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) =>
     DateTime(completedAt.year, completedAt.month, completedAt.day + 1,
         originalDue.hour, originalDue.minute);
@@ -567,9 +593,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   void _scheduleCustomerFollowUp(Map<String, dynamic> customer) {
     final created = DateTime.tryParse((customer['createdAt'] ?? '').toString()) ?? DateTime.now();
-    final due = created.add(const Duration(hours: 2));
+    final due = initialCustomerFollowUpDue(created);
     final id = (customer['recordId'] ?? '').toString();
-    if (tasks.any((t) => t['autoCustomerFollowUp'] == true && t['customerRecordId'] == id && t['completed'] != true)) return;
+    if (hasAutomaticFollowUpForCustomer(tasks, id)) return;
     final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
     tasks.insert(0, task);
   }
@@ -2042,9 +2068,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                     final due = _taskDueDateTime(r) ?? DateTime.now();
                     final completedAt = DateTime.now();
                     final parentId = (r['recordId'] ?? '').toString();
-                    final alreadyScheduled = tasks.any((task) =>
-                        task['parentFollowUpRecordId'] == parentId &&
-                        task['completed'] != true);
+                    // A completed child is still part of this parent's history.
+                    // Checking only pending children allowed a second child to be
+                    // created after toggling the parent off and on again.
+                    final alreadyScheduled =
+                        hasChildFollowUpForParent(tasks, parentId);
                     if (!alreadyScheduled) {
                       final nextDue = nextAutomaticFollowUpDue(completedAt, due);
                       final nextTask = Map<String, dynamic>.from(r)
@@ -2062,9 +2090,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 } else {
                   r.remove('completedAt');
                   final parentId = (r['recordId'] ?? '').toString();
-                  tasks.removeWhere((task) =>
-                      task['parentFollowUpRecordId'] == parentId &&
-                      task['completed'] != true);
+                  removePendingChildFollowUps(tasks, parentId);
                 }
               });
               if (v == true) _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
