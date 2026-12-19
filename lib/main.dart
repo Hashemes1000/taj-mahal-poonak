@@ -485,7 +485,7 @@ int money(dynamic v) {
   return int.tryParse(digits) ?? 0;
 }
 
-// Customer-first matching: accept files within 5 billion toman below
+// Customer-first matching: accept files within 3 billion toman below
 // or above the customer's budget. Location, area and features are not filters.
 const int clientBudgetMatchRangeToman = 3000000000;
 
