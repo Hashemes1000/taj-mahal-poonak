@@ -79,6 +79,48 @@ void main() {
     });
   });
 
+  group('automatic follow-up lifecycle helpers', () {
+    test('initial reminder is exactly two hours after customer creation', () {
+      final createdAt = DateTime(2026, 12, 19, 13, 27, 41);
+      expect(initialCustomerFollowUpDue(createdAt),
+          DateTime(2026, 12, 19, 15, 27, 41));
+    });
+
+    test('customer reminder deduplication includes completed history', () {
+      final tasks = <Map<String, dynamic>>[
+        {
+          'autoCustomerFollowUp': true,
+          'customerRecordId': 'client-1',
+          'completed': true,
+        },
+      ];
+      expect(hasAutomaticFollowUpForCustomer(tasks, 'client-1'), isTrue);
+      expect(hasAutomaticFollowUpForCustomer(tasks, 'client-2'), isFalse);
+      expect(hasAutomaticFollowUpForCustomer(tasks, ''), isFalse);
+    });
+
+    test('a completed child still prevents duplicate child creation', () {
+      final tasks = <Map<String, dynamic>>[
+        {'parentFollowUpRecordId': 'task-1', 'completed': true},
+      ];
+      expect(hasChildFollowUpForParent(tasks, 'task-1'), isTrue);
+      expect(hasChildFollowUpForParent(tasks, 'task-2'), isFalse);
+    });
+
+    test('undo removes only pending direct children', () {
+      final tasks = <Map<String, dynamic>>[
+        {'recordId': 'pending-child', 'parentFollowUpRecordId': 'parent', 'completed': false},
+        {'recordId': 'done-child', 'parentFollowUpRecordId': 'parent', 'completed': true},
+        {'recordId': 'grandchild', 'parentFollowUpRecordId': 'done-child', 'completed': false},
+        {'recordId': 'unrelated', 'parentFollowUpRecordId': 'other', 'completed': false},
+      ];
+      removePendingChildFollowUps(tasks, 'parent');
+      expect(tasks.map((task) => task['recordId']),
+          containsAll(['done-child', 'grandchild', 'unrelated']));
+      expect(tasks.map((task) => task['recordId']), isNot(contains('pending-child')));
+    });
+  });
+
   group('automatic follow-up recurrence', () {
     test('creates the next follow-up tomorrow at the original due time', () {
       final completedAt = DateTime(2026, 12, 19, 16, 42);
