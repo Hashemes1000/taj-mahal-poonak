@@ -381,7 +381,7 @@ Future<void> main() async {
   runApp(const TajMahalApp());
   WidgetsBinding.instance.addPostFrameCallback((_) {
     final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    if (android != null) unawaited(android.requestNotificationsPermission());
+    if (android != null) unawaited(android.requestNotificationsPermission().then((_) {}));
   });
 }
 
