@@ -323,11 +323,102 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
   }
 
   Future<void> _stopOnly() async {
-    await FlutterRingtonePlayer().stop();
-    await notifications.cancel(widget.notificationId);
-    if (mounted) {
-      setState(() => _allowPop = true);
-      Navigator.pop(context);
+    if (_saving) return;
+    int? stagedNextAlarmId;
+    var persisted = false;
+    setState(() => _saving = true);
+    try {
+      await FlutterRingtonePlayer().stop();
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(dataKey);
+      if (raw == null) throw StateError('اطلاعات پیگیری پیدا نشد؛ هشدار فعلی حفظ شد.');
+      final stored = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final tasks = (stored['tasks'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      final activityLog = (stored['activityLog'] as List? ?? []).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      final taskId = (widget.data['recordId'] ?? '').toString();
+      final taskIndex = tasks.indexWhere((task) => (task['recordId'] ?? '').toString() == taskId);
+      if (taskIndex < 0) throw StateError('پیگیری مربوط به این هشدار در دفترچه پیدا نشد؛ اطلاعات تغییر نکرد.');
+      final task = tasks[taskIndex];
+      if (task['completed'] == true) throw StateError('این پیگیری قبلاً تکمیل شده است.');
+      final now = tz.TZDateTime.now(tz.local);
+      if (task['autoFollowup'] == true) {
+        final due = now.add(const Duration(hours: 24));
+        final jalali = Jalali.fromDateTime(due);
+        task['date'] = jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0');
+        task['time'] = due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0');
+        final identity = taskId + '|' + due.toIso8601String();
+        var hash = 2166136261;
+        for (final unit in identity.codeUnits) {
+          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
+        }
+        stagedNextAlarmId = hash == 0 ? 1 : hash;
+        if (stagedNextAlarmId == widget.notificationId) stagedNextAlarmId = stagedNextAlarmId! == 2147483647 ? 1 : stagedNextAlarmId! + 1;
+        task['alarmId'] = stagedNextAlarmId;
+        await notifications.zonedSchedule(
+          stagedNextAlarmId!,
+          'پیگیری روزانه تاج محل',
+          (task['subject'] ?? 'پیگیری روزانه').toString(),
+          due,
+          const NotificationDetails(android: AndroidNotificationDetails(
+            alarmChannelId, 'یادآورهای تاج محل',
+            channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
+            importance: Importance.max, priority: Priority.max, playSound: true,
+            sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
+            enableVibration: true, category: AndroidNotificationCategory.alarm,
+            audioAttributesUsage: AudioAttributesUsage.alarm,
+            visibility: NotificationVisibility.public, fullScreenIntent: true,
+            ongoing: true, autoCancel: false,
+          )),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+          payload: jsonEncode({
+            'recordId': task['recordId'],
+            'autoFollowup': true,
+            'subject': task['subject'],
+            'description': task['description'],
+            'phone': task['phone'],
+            'person': task['personName'],
+            'personType': task['person'],
+            'type': task['type'],
+          }),
+        );
+        final pending = await notifications.pendingNotificationRequests();
+        if (!pending.any((item) => item.id == stagedNextAlarmId)) {
+          throw StateError('یادآور ۲۴ ساعت بعد در گوشی ثبت نشد؛ پیگیری باز باقی ماند.');
+        }
+      }
+      task['lastAlarmSilencedAt'] = now.toIso8601String();
+      activityLog.insert(0, {
+        'recordId': now.microsecondsSinceEpoch.toString(),
+        'action': 'توقف صدای هشدار بدون پایان پیگیری',
+        'category': 'پیگیری',
+        'description': 'صدای هشدار متوقف شد؛ وضعیت پیگیری همچنان باز است.',
+        'person': (task['personName'] ?? '').toString(),
+        'phone': (task['phone'] ?? '').toString(),
+        'createdAt': now.toIso8601String(),
+      });
+      final encoded = jsonEncode({...stored, 'tasks': tasks, 'activityLog': activityLog});
+      final written = await prefs.setString(dataKey, encoded);
+      if (!written || prefs.getString(dataKey) != encoded) {
+        throw StateError('ذخیره وضعیت پیگیری تأیید نشد؛ پیگیری تکمیل نشد.');
+      }
+      persisted = true;
+      await notifications.cancel(widget.notificationId);
+      if (mounted) {
+        setState(() => _allowPop = true);
+        Navigator.pop(context);
+      }
+    } catch (error) {
+      if (!persisted && stagedNextAlarmId != null) {
+        try { await notifications.cancel(stagedNextAlarmId!); } catch (cancelError) {
+          debugPrint('Staged alarm rollback failed: ' + cancelError.toString());
+        }
+      }
+      debugPrint('Alarm silence action failed: ' + error.toString());
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('توقف هشدار انجام شد، اما حفظ پیگیری کامل نشد: ' + error.toString())));
+      }
     }
   }
 
