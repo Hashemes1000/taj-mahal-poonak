@@ -1051,6 +1051,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       restoredMediaDir = restored['mediaDirPath'] as String;
       final nextFiles = List<Map<String, dynamic>>.from(restored['files'] as List);
       final nextClients = List<Map<String, dynamic>>.from(restored['clients'] as List);
+      final nextOwners = List<Map<String, dynamic>>.from(restored['owners'] as List? ?? const []);
       final nextTasks = List<Map<String, dynamic>>.from(restored['tasks'] as List);
       final nextArchivedFiles = List<Map<String, dynamic>>.from(restored['archivedFiles'] as List);
       final nextDailyNotes = List<Map<String, dynamic>>.from(restored['dailyNotes'] as List);
@@ -1061,6 +1062,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'files': nextFiles,
         'archivedFiles': nextArchivedFiles,
         'clients': nextClients,
+        'owners': nextOwners,
         'tasks': nextTasks,
         'dailyNotes': nextDailyNotes,
       });
@@ -1091,6 +1093,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           files = nextFiles;
           archivedFiles = nextArchivedFiles;
           clients = nextClients;
+          owners = nextOwners;
           tasks = nextTasks;
           dailyNotes = nextDailyNotes;
           _matchingCacheReady = false;
@@ -1757,6 +1760,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   Widget ownersPage() {
     final grouped = <String, Map<String, dynamic>>{};
+    for (final savedOwner in owners) {
+      final name = (savedOwner['name'] ?? '').toString().trim();
+      final phone = (savedOwner['phone'] ?? '').toString().trim();
+      if (name.isEmpty && phone.isEmpty) continue;
+      final normalizedPhone = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+      final key = normalizedPhone.isNotEmpty ? normalizedPhone : name;
+      grouped[key] = <String, dynamic>{
+        ...savedOwner,
+        'name': name.isEmpty ? 'مالک بدون نام' : name,
+        'phone': phone,
+        'files': <Map<String, dynamic>>[],
+      };
+    }
     for (final file in files) {
       final name = (file['owner'] ?? '').toString().trim();
       final phone = (file['ownerPhone'] ?? '').toString().trim();
@@ -1767,6 +1783,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'phone': phone,
         'files': <Map<String, dynamic>>[],
       });
+      if ((owner['name'] ?? '').toString().trim().isEmpty && name.isNotEmpty) owner['name'] = name;
+      if ((owner['phone'] ?? '').toString().trim().isEmpty && phone.isNotEmpty) owner['phone'] = phone;
       (owner['files'] as List<Map<String, dynamic>>).add(file);
     }
     final entries = grouped.values.toList()
