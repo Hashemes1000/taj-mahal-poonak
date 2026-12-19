@@ -1049,6 +1049,36 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     if (remindersChanged) await persist();
     if (mounted) setState(() => busy = false);
+    // Ensure a private daily snapshot exists even when the user has not edited
+    // anything since opening the app. Previously backups only started after persist().
+    unawaited(_ensureDailyLocalBackup().catchError((Object error, StackTrace stack) {
+      _reportDailyBackupFailure(error, stack);
+    }));
+  }
+
+  void _reportDailyBackupFailure(Object error, StackTrace stack) {
+    debugPrint('Automatic local backup failed: $error\\n$stack');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('پشتیبان خودکار ساخته نشد: $error'),
+      duration: const Duration(seconds: 10),
+    ));
+  }
+
+  Future<File> _dailyLocalBackupTarget() async {
+    final root = await getApplicationDocumentsDirectory();
+    final dir = Directory('${root.path}/taj_mahal_backups');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final now = tz.TZDateTime.now(tz.local);
+    final day = Jalali.fromDateTime(now);
+    final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
+    return File('${dir.path}/$name');
+  }
+
+  Future<void> _ensureDailyLocalBackup() async {
+    final target = await _dailyLocalBackupTarget();
+    if (await target.exists() && await target.length() >= 80) return;
+    await _writeBackupFile(target);
   }
 
   Future<void> persist() async {
@@ -1066,7 +1096,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       _dailyBackupPending = true;
     } else {
       unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
-        debugPrint('Automatic local backup failed: $error');
+        _reportDailyBackupFailure(error, stack);
       }));
     }
   }
@@ -1169,19 +1199,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (_dailyBackupInProgress) return;
     _dailyBackupInProgress = true;
     try {
-      final root = await getApplicationDocumentsDirectory();
-      final dir = Directory('${root.path}/taj_mahal_backups');
-      if (!await dir.exists()) await dir.create(recursive: true);
-      final now = tz.TZDateTime.now(tz.local);
-      final day = Jalali.fromDateTime(now);
-      final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.json';
-      await _writeBackupFile(File('${dir.path}/$name'));
+      await _writeBackupFile(await _dailyLocalBackupTarget());
     } finally {
       _dailyBackupInProgress = false;
       if (_dailyBackupPending && mounted) {
         _dailyBackupPending = false;
         unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
-          debugPrint('Queued automatic local backup failed: $error');
+          _reportDailyBackupFailure(error, stack);
         }));
       }
     }
@@ -1203,7 +1227,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'createBackupDocument',
         <String, dynamic>{'fileName': fileName},
       );
-      if (uri == null || uri.isEmpty) return;
+      if (uri == null || uri.isEmpty) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('ذخیره پشتیبان لغو شد؛ هنوز فایلی ذخیره نشده است.'),
+        ));
+        return;
+      }
 
       final copiedBytes = await _backupStorageChannel.invokeMethod<int>(
         'copyBackupToUri',
