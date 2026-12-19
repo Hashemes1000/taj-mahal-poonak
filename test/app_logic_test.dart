@@ -69,6 +69,17 @@ void main() {
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
     });
 
+    test('parses the complete real-world voice phrase with attached floor and unit numbers', () {
+      expect(
+        parseFileVoiceNumericFields('105 متر 3 خواب طبقه4 5 طبقه 2 واحدی'),
+        {'area':'105', 'bedrooms':'3', 'floor':'4', 'buildingFloors':'5', 'unitCount':'2'},
+      );
+      expect(
+        parseFileVoiceNumericFields('۱۰۵ متر، ۳ خواب، طبقه۴، ۵طبقه، ۲واحدی'),
+        {'area':'105', 'bedrooms':'3', 'floor':'4', 'buildingFloors':'5', 'unitCount':'2'},
+      );
+    });
+
     test('recognizes units per floor and construction age without confusing floor number', () {
       expect(parseFileVoiceNumericFields('طبقه سوم، هر طبقه دو واحد، ۱۰ سال ساخت'),
           {'floor':'3', 'unitCount':'2', 'buildingAge':'10'});
