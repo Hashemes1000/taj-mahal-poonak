@@ -3490,8 +3490,8 @@ class _RecordFormState extends State<RecordForm> {
           .replaceAll('ك', 'ک')
           .replaceAll('ۀ', 'ه')
           .replaceAll('ة', 'ه')
-          .replaceAll(RegExp(r'[\\u200c\\u200d]+'), ' ')
-          .replaceAll(RegExp(r'\\s+'), ' ')
+          .replaceAll(RegExp(r'[\u200c\u200d]+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
       // Capture the complete first/middle/last name after a title or an
       // explicit name cue; stop before budget, phone, area and purchase details.
