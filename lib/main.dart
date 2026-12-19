@@ -2966,21 +2966,18 @@ class _RecordFormState extends State<RecordForm> {
     final clean = value.trim();
     if (controller == null || clean.isEmpty) return;
     final current = controller.text.trim();
-    // A field populated manually is protected. A field populated by speech may
-    // be refined by later Android partial/final hypotheses from the same session.
-    final wasVoiceFilled = voiceTransferredFields.contains(key);
+    // Once a value exists (whether entered manually or filled by speech),
+    // later recognition hypotheses must never replace it. Address phrases may
+    // accumulate distinct location fragments while the same recording runs.
     String next;
     if (append && (key == 'address' || key == 'preferredArea')) {
       final currentNormalized = _normalizeAreaName(current);
       final incomingNormalized = _normalizeAreaName(clean);
       if (currentNormalized.contains(incomingNormalized)) return;
-      if (current.isNotEmpty && incomingNormalized.contains(currentNormalized)) {
-        next = clean;
-      } else {
-        next = current.isEmpty ? clean : '$current، $clean';
-      }
+      if (current.isNotEmpty && incomingNormalized.contains(currentNormalized)) return;
+      next = current.isEmpty ? clean : '$current، $clean';
     } else {
-      if (current.isNotEmpty && !wasVoiceFilled) return;
+      if (current.isNotEmpty) return;
       next = clean;
     }
     if (next == current) return;
