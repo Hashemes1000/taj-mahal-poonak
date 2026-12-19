@@ -246,10 +246,22 @@ jobs:
                   "takePendingContacts" -> {
                     val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
                     val raw=p.getString("pending","[]") ?: "[]"
-                    p.edit().putString("pending","[]").apply()
                     val a=JSONArray(raw); val out=ArrayList<Map<String,String>>()
                     for(i in 0 until a.length()) { val o=a.getJSONObject(i); out.add(mapOf("contactId" to o.optString("contactId"),"name" to o.optString("name"),"phone" to o.optString("phone"))) }
+                    // Keep the queue until Dart confirms a successful save.
                     result.success(out)
+                  }
+                  "ackPendingContacts" -> {
+                    val ids = call.argument<ArrayList<String>>("contactIds")?.toSet() ?: emptySet()
+                    val p=getSharedPreferences("taj_contact_watch", MODE_PRIVATE)
+                    val old=JSONArray(p.getString("pending","[]") ?: "[]")
+                    val kept=JSONArray()
+                    for(i in 0 until old.length()) {
+                      val item=old.getJSONObject(i)
+                      if(!ids.contains(item.optString("contactId"))) kept.put(item)
+                    }
+                    p.edit().putString("pending",kept.toString()).apply()
+                    result.success(true)
                   }
                   else -> result.notImplemented()
                 }
