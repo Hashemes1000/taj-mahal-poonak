@@ -518,6 +518,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Timer? _followUpTicker;
   Set<String> _visibleDueTaskIds = <String>{};
 
+  String _jalaliDateKey(DateTime value) {
+    final j = Jalali.fromDateTime(value);
+    return '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}';
+  }
+
   DateTime? _taskDueDateTime(Map<String, dynamic> task) {
     final stored = DateTime.tryParse((task['dueAt'] ?? '').toString());
     if (stored != null) return stored.toLocal();
@@ -1231,6 +1236,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
     final tomorrow = Jalali.fromDateTime(tz.TZDateTime.now(tz.local)).addDays(1);
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
+    final existingTime = (task['time'] ?? '').toString();
+    final timeParts = existingTime.split(':');
+    if (timeParts.length == 2) {
+      final hour = int.tryParse(timeParts[0]) ?? 9;
+      final minute = int.tryParse(timeParts[1]) ?? 0;
+      task['dueAt'] = tomorrow.toDateTime().add(Duration(hours: hour, minutes: minute)).toIso8601String();
+    }
     task['completed'] = false;
     await persist();
     if (mounted) {
@@ -1980,7 +1992,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                     final nextTask = Map<String, dynamic>.from(r)
                       ..['recordId'] = 'auto_follow_${DateTime.now().microsecondsSinceEpoch}'
                       ..['createdAt'] = DateTime.now().toIso8601String()
-                      ..['date'] = (Jalali.fromDateTime(nextDue)).let((j) => '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}')
+                      ..['date'] = _jalaliDateKey(nextDue)
                       ..['time'] = '${nextDue.hour.toString().padLeft(2,'0')}:${nextDue.minute.toString().padLeft(2,'0')}'
                       ..['dueAt'] = nextDue.toIso8601String()
                       ..['completed'] = false
