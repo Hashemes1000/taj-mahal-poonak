@@ -2,7 +2,7 @@ name: Build Taj Mahal Poonak Original APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, rebuild-from-signed-baseline]
   workflow_dispatch:
 
 permissions:
