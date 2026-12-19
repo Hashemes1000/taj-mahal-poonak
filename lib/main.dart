@@ -515,6 +515,73 @@ class MainPage extends StatefulWidget {
 
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
+  Timer? _followUpTicker;
+  Set<String> _visibleDueTaskIds = <String>{};
+
+  DateTime? _taskDueDateTime(Map<String, dynamic> task) {
+    final stored = DateTime.tryParse((task['dueAt'] ?? '').toString());
+    if (stored != null) return stored.toLocal();
+    final parts = _normalizedTaskDateKey(task['date']).split('-');
+    final timeParts = (task['time'] ?? '').toString().split(':');
+    if (parts.length != 3 || timeParts.length != 2) return null;
+    final y = int.tryParse(parts[0]), m = int.tryParse(parts[1]), d = int.tryParse(parts[2]);
+    final h = int.tryParse(timeParts[0]), minute = int.tryParse(timeParts[1]);
+    if ([y,m,d,h,minute].any((v) => v == null)) return null;
+    try { return Jalali(y!,m!,d!).toDateTime().add(Duration(hours:h!, minutes:minute!)); }
+    catch (_) { return null; }
+  }
+
+  Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
+    final jalali = Jalali.fromDateTime(due);
+    final name = (customer['name'] ?? 'مشتری').toString().trim();
+    return <String, dynamic>{
+      'recordId': 'auto_follow_${DateTime.now().microsecondsSinceEpoch}',
+      'createdAt': DateTime.now().toIso8601String(),
+      'subject': 'پیگیری مشتری: $name', 'type': 'تماس', 'person': 'مشتری',
+      'personName': name, 'phone': (customer['phone'] ?? '').toString(),
+      'date': '${jalali.year.toString().padLeft(4,'0')}-${jalali.month.toString().padLeft(2,'0')}-${jalali.day.toString().padLeft(2,'0')}',
+      'time': '${due.hour.toString().padLeft(2,'0')}:${due.minute.toString().padLeft(2,'0')}',
+      'dueAt': due.toIso8601String(), 'completed': false,
+      'description': 'یادآوری خودکار پس از ثبت مشتری؛ با مشتری تماس بگیر.',
+      'autoCustomerFollowUp': true,
+    };
+  }
+
+  void _scheduleCustomerFollowUp(Map<String, dynamic> customer) {
+    final created = DateTime.tryParse((customer['createdAt'] ?? '').toString()) ?? DateTime.now();
+    final due = created.add(const Duration(hours: 2));
+    final id = (customer['recordId'] ?? '').toString();
+    if (tasks.any((t) => t['autoCustomerFollowUp'] == true && t['customerRecordId'] == id && t['completed'] != true)) return;
+    final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
+    tasks.insert(0, task);
+  }
+
+  void _refreshDueFollowUps() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    final due = tasks.where((task) => task['completed'] != true && (_taskDueDateTime(task)?.isAfter(now) != true)).toList();
+    final nextIds = due.map((t) => (t['recordId'] ?? identityHashCode(t)).toString()).toSet();
+    if (nextIds.length != _visibleDueTaskIds.length || !nextIds.containsAll(_visibleDueTaskIds)) {
+      _visibleDueTaskIds = nextIds;
+      setState(() {});
+    }
+  }
+
+  Widget _dueFollowUpBanner() {
+    final due = tasks.where((task) => task['completed'] != true && (_taskDueDateTime(task)?.isAfter(DateTime.now()) != true)).toList();
+    if (due.isEmpty) return const SizedBox.shrink();
+    return Material(
+      color: const Color(0xFFFFE7B5),
+      child: InkWell(onTap: () => setState(() { tab = 4; showTaskHistory = false; }),
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [
+          const Icon(Icons.notifications_active, color: Color(0xFF8A4B08)),
+          const SizedBox(width: 8),
+          Expanded(child: Text('زمان پیگیری ${due.length} مشتری رسیده است؛ برای مشاهده و انجام پیگیری لمس کن.', style: const TextStyle(color: Color(0xFF603500), fontWeight: FontWeight.w700))),
+          const Icon(Icons.chevron_left, color: Color(0xFF8A4B08)),
+        ])),
+      ),
+    );
+  }
   bool _contactWatcherStarted = false;
   bool _dailyBackupInProgress = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
@@ -528,6 +595,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _importPendingContactDrafts();
+      _refreshDueFollowUps();
       unawaited(_archiveExpiredFiles());
     }
   }
@@ -569,7 +637,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         if (normalized.length < 7) continue;
         final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (alreadyExists) continue;
-        clients.insert(0, {
+        final importedClient = <String, dynamic>{
           'name': (rawContact['name'] ?? '').toString(),
           'phone': phone,
           'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
@@ -577,7 +645,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           'recordId': 'contact_$normalized',
           'createdAt': DateTime.now().toIso8601String(),
           'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
-        });
+        };
+        clients.insert(0, importedClient);
+        _scheduleCustomerFollowUp(importedClient);
         changed = true;
       }
       if (changed) {
@@ -633,11 +703,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   @override
-  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); }
+  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps()); }
 
   @override
   void dispose() {
     fileSearchController.dispose();
+    _followUpTicker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -1114,9 +1185,17 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     } else {
       setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
     }
+    if (kind == 'مشتری' && index == null) {
+      _scheduleCustomerFollowUp(result);
+      setState(() {});
+    }
+    if (kind == 'پیگیری') {
+      final due = _taskDueDateTime(result);
+      if (due != null) result['dueAt'] = due.toIso8601String();
+    }
     String? taskSaveMessage;
     if (kind == 'پیگیری') {
-      taskSaveMessage = 'پیگیری ذخیره شد؛ تاریخ و ساعت فقط برای اولویت‌بندی داخل برنامه ثبت شدند و هیچ آلارمی روی گوشی تنظیم نمی‌شود.';
+      taskSaveMessage = 'پیگیری ذخیره شد؛ در زمان تعیین‌شده داخل برنامه یادآوری نمایش داده می‌شود.';
     }
     if (kind == 'مشتری' && old != null) {
       result.remove('isDraft'); result.remove('draftSource'); result.remove('sourceContactId');
@@ -1230,13 +1309,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'ثبت پیگیری جدید', icon: const Icon(Icons.event_note), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
-      body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
-        dashboard(),
-        records('فایل', files),
-        records('مشتری', clients),
-        ownersPage(),
-        records('پیگیری', tasks),
-        settingsPage(),
+      body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        _dueFollowUpBanner(),
+        Expanded(child: IndexedStack(index: tab, children: [
+          dashboard(),
+          records('فایل', files),
+          records('مشتری', clients),
+          ownersPage(),
+          records('پیگیری', tasks),
+          settingsPage(),
+        ])),
       ]),
       floatingActionButton: tab == 0 || tab == 3 || tab == 5 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
@@ -1892,6 +1974,19 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 r['completed'] = v == true;
                 if (v == true) {
                   r['completedAt'] = DateTime.now().toIso8601String();
+                  if (r['autoCustomerFollowUp'] == true) {
+                    final due = _taskDueDateTime(r) ?? DateTime.now();
+                    final nextDue = due.add(const Duration(days: 1));
+                    final nextTask = Map<String, dynamic>.from(r)
+                      ..['recordId'] = 'auto_follow_${DateTime.now().microsecondsSinceEpoch}'
+                      ..['createdAt'] = DateTime.now().toIso8601String()
+                      ..['date'] = (Jalali.fromDateTime(nextDue)).let((j) => '${j.year.toString().padLeft(4,'0')}-${j.month.toString().padLeft(2,'0')}-${j.day.toString().padLeft(2,'0')}')
+                      ..['time'] = '${nextDue.hour.toString().padLeft(2,'0')}:${nextDue.minute.toString().padLeft(2,'0')}'
+                      ..['dueAt'] = nextDue.toIso8601String()
+                      ..['completed'] = false
+                      ..remove('completedAt');
+                    tasks.insert(0, nextTask);
+                  }
                 } else {
                   r.remove('completedAt');
                 }
@@ -2859,6 +2954,10 @@ class _RecordFormState extends State<RecordForm> {
     data['updatedAt'] = now.toIso8601String();
     if (widget.kind == 'پیگیری') {
       data['completed'] = widget.old?['completed'] == true;
+      final due = _taskDueDateTime(data);
+      if (due != null) data['dueAt'] = due.toIso8601String();
+      if (widget.old?['autoCustomerFollowUp'] == true) data['autoCustomerFollowUp'] = true;
+      if (widget.old?['customerRecordId'] != null) data['customerRecordId'] = widget.old?['customerRecordId'];
       if (widget.old?['completedAt'] != null && data['completed'] == true) {
         data['completedAt'] = widget.old?['completedAt'];
       }
