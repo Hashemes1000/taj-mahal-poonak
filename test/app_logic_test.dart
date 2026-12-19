@@ -79,6 +79,22 @@ void main() {
     });
   });
 
+  group('automatic follow-up recurrence', () {
+    test('creates the next follow-up tomorrow at the original due time', () {
+      final completedAt = DateTime(2026, 12, 19, 16, 42);
+      final originalDue = DateTime(2026, 12, 19, 10, 15);
+      expect(nextAutomaticFollowUpDue(completedAt, originalDue),
+          DateTime(2026, 12, 20, 10, 15));
+    });
+
+    test('handles month and year boundaries', () {
+      expect(nextAutomaticFollowUpDue(
+          DateTime(2026, 12, 31, 23, 58),
+          DateTime(2026, 12, 31, 9, 5)),
+          DateTime(2027, 1, 1, 9, 5));
+    });
+  });
+
   group('phone contact title classification', () {
     test('only explicit purchase or owner titles are imported', () {
       expect(contactCategoryFromTitle('علی خرید'), 'مشتری');
