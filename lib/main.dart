@@ -501,8 +501,8 @@ double parseFileArea(dynamic value) {
   final commaCount = ','.allMatches(text).length;
   if (commaCount == 1) {
     final commaAt = text.indexOf(',');
-    final tail = text.substring(commaAt + 1).replaceFirst(RegExp(r'\\s*(متر|m)\\s*$', caseSensitive: false), '');
-    text = tail.length == 3 && RegExp(r'^\\d{3}$').hasMatch(tail)
+    final tail = text.substring(commaAt + 1).replaceFirst(RegExp(r'\s*(متر|m)\s*$', caseSensitive: false), '');
+    text = tail.length == 3 && RegExp(r'^\d{3}$').hasMatch(tail)
         ? text.replaceAll(',', '')
         : text.replaceFirst(',', '.');
   } else {
