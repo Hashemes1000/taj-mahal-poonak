@@ -2959,20 +2959,21 @@ class _RecordFormState extends State<RecordForm> {
           if (result.finalResult) {
             if (chunk.isNotEmpty) {
               voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
-              // Parse the entire accumulated session, not only the latest
-              // speech-engine final segment. This preserves every area spoken
-              // across pauses and separate recognition results.
-              parseVoice(voiceBase, finalChunk: true);
             }
             recognized = '';
           } else {
-            // Transfer complete field phrases while the user is still speaking.
-            // Number-only partial hypotheses (for example "7" before "74 متر")
-            // do not match because every numeric field requires its unit/label.
+            // Keep the current partial hypothesis separate, then parse the
+            // complete accumulated utterance below. Android may split a phrase
+            // such as "دو واحدی" into separate recognition chunks; parsing only
+            // the latest chunk would miss the unit-count field.
             recognized = result.recognizedWords;
-            if (chunk.isNotEmpty) parseVoice(chunk);
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+          if (combined.isNotEmpty) {
+            // Re-parse the full running transcript on every callback so
+            // phrases split across partial/final chunks still fill their field.
+            parseVoice(combined, finalChunk: result.finalResult);
+          }
           _persistCompleteVoiceText(combined);
           // Voice-filled fields stay protected from subsequent speech but remain
           // editable manually in their respective text fields.
