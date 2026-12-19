@@ -1119,8 +1119,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     });
   }
 
-  Future<void> persist({bool refreshMatching = false}) async {
-    if (refreshMatching) _invalidateMatchingCache();
+  Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
     final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'owners': owners, 'tasks': tasks, 'dailyNotes': dailyNotes});
     final written = await p.setString(dataKey, encoded);
