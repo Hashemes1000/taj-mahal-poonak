@@ -161,6 +161,14 @@ void main() {
       expect(formatBudgetDisplay(spokenAmountFromVoice('پنجاه و شش میلیارد')), '56/000/000/000');
     });
 
+    test('preserves hundreds in spoken seven hundred and five billion customer budget', () {
+      expect(spokenAmountFromVoice('هفتصد و پنج میلیارد'), 705000000000);
+      expect(money('هفتصد و پنج میلیارد'), 705000000000);
+      expect(formatBudgetDisplay('هفتصد و پنج میلیارد'), '705/000/000/000');
+      expect(formatBudgetDisplay('705/000/000/000'), '705/000/000/000');
+      expect(money('705/000/000/000'), 705000000000);
+    });
+
     test('formats customer budget in slash-separated three-digit groups', () {
       expect(formatBudgetDisplay('38000000000'), '38/000/000/000');
       expect(formatBudgetDisplay('۳۸,۰۰۰,۰۰۰,۰۰۰ تومان'), '38/000/000/000');
