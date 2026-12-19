@@ -91,7 +91,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
             final restoredPath = restoredPaths[oldPath];
             if (restoredPath != null) {
               restoredRecordMedia.add(restoredPath);
-            } else if (await File(oldPath).exists()) {
+            } else if (File(oldPath).existsSync()) {
               // If a legacy backup referenced media stored separately on the
               // same device, keep that still-accessible file path.
               restoredRecordMedia.add(oldPath);
