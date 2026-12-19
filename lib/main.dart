@@ -130,6 +130,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV2(Map<String, dynamic> args)
     return <String, dynamic>{
       'files': restoreList('files'),
       'clients': restoreList('clients'),
+      'owners': restoreList('owners', optional: true),
       'tasks': restoreList('tasks'),
       'archivedFiles': restoreList('archivedFiles', optional: true),
       'dailyNotes': data['dailyNotes'] is List
@@ -249,6 +250,14 @@ Future<Map<String, dynamic>> _restoreBackupSnapshotV1(Map<String, dynamic> args)
     if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
     rethrow;
   }
+}
+
+/// Classifies phone-contact display names only when an explicit title keyword is present.
+String? contactCategoryFromTitle(String input) {
+  final normalized = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll(RegExp(r'[\u200c\s]+'), ' ').trim();
+  if (RegExp(r'(^|\s)مالک(\s|$)').hasMatch(normalized)) return 'مالک';
+  if (RegExp(r'(^|\s)خرید(\s|$)').hasMatch(normalized)) return 'مشتری';
+  return null;
 }
 
 String? customerGradeFromVoice(String input) {
@@ -642,10 +651,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       var changed = false;
       for (final rawContact in rows) {
         if (rawContact is! Map) continue;
+        final name = (rawContact['name'] ?? '').toString().trim();
+        final category = contactCategoryFromTitle(name);
+        if (category == null) continue;
         final phone = (rawContact['phone'] ?? '').toString().trim();
         final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
         if (normalized.length < 7) continue;
-        final alreadyExists = clients.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
+        final targetList = category == 'مالک' ? owners : clients;
+        final alreadyExists = targetList.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (alreadyExists) continue;
         final importedClient = <String, dynamic>{
           'name': (rawContact['name'] ?? '').toString(),
@@ -656,8 +669,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           'createdAt': DateTime.now().toIso8601String(),
           'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
         };
-        clients.insert(0, importedClient);
-        _scheduleCustomerFollowUp(importedClient);
+        targetList.insert(0, importedClient);
+        if (category == 'مشتری') _scheduleCustomerFollowUp(importedClient);
         changed = true;
       }
       if (changed) {
@@ -672,6 +685,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> files = [];
   List<Map<String, dynamic>> archivedFiles = [];
   List<Map<String, dynamic>> clients = [];
+  List<Map<String, dynamic>> owners = [];
   List<Map<String, dynamic>> tasks = [];
   List<Map<String, dynamic>> dailyNotes = [];
   String fileSearch = '';
@@ -755,6 +769,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final d = jsonDecode(raw) as Map<String, dynamic>;
         files = (d['files'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         clients = (d['clients'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
+        owners = (d['owners'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         tasks = (d['tasks'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         archivedFiles = (d['archivedFiles'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
         dailyNotes = (d['dailyNotes'] as List? ?? []).map((e) => Map<String, dynamic>.from(e)).toList();
@@ -798,7 +813,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     _matchingFilesById.clear();
     _matchingClientsById.clear();
     final p = await SharedPreferences.getInstance();
-    final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'tasks': tasks, 'dailyNotes': dailyNotes});
+    final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'owners': owners, 'tasks': tasks, 'dailyNotes': dailyNotes});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
     final readBack = p.getString(dataKey);
@@ -819,6 +834,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final fileSnapshot = files.map((item) => Map<String, dynamic>.from(item)).toList();
     final clientSnapshot = clients.map((item) => Map<String, dynamic>.from(item)).toList();
     final taskSnapshot = tasks.map((item) => Map<String, dynamic>.from(item)).toList();
+    final ownerSnapshot = owners.map((item) => Map<String, dynamic>.from(item)).toList();
     final archiveSnapshot = archivedFiles.map((item) => Map<String, dynamic>.from(item)).toList();
     final notesSnapshot = dailyNotes.map((item) => Map<String, dynamic>.from(item)).toList();
     final prefs = await SharedPreferences.getInstance();
@@ -827,7 +843,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       'fileFilters': prefs.getString('taj_file_filters_v1'),
     };
     final mediaPaths = <String>{};
-    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...archiveSnapshot, ...clientSnapshot, ...taskSnapshot]) {
+    for (final record in <Map<String, dynamic>>[...fileSnapshot, ...archiveSnapshot, ...clientSnapshot, ...ownerSnapshot, ...taskSnapshot]) {
       for (final rawPath in List<String>.from(record['media'] ?? const [])) {
         final path = rawPath.trim();
         if (path.isNotEmpty) mediaPaths.add(path);
@@ -858,6 +874,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         'files': fileSnapshot,
         'archivedFiles': archiveSnapshot,
         'clients': clientSnapshot,
+        'owners': ownerSnapshot,
         'tasks': taskSnapshot,
         'dailyNotes': notesSnapshot,
         'settings': settingsSnapshot,
