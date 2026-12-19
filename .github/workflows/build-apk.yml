@@ -230,6 +230,7 @@ jobs:
             private val scanRunnable = Runnable { scan(false) }
             private val prefs by lazy { getSharedPreferences("taj_contact_watch", MODE_PRIVATE) }
             override fun onBind(intent: Intent?) = null
+            override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
             override fun onCreate() {
               super.onCreate()
               val channel = "taj_contact_watch"
@@ -251,9 +252,11 @@ jobs:
             }
             private fun scan(initial: Boolean) {
               if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+              val hasBaseline = prefs.contains("known")
               val known = prefs.getStringSet("known", emptySet())?.toMutableSet() ?: mutableSetOf()
-              // Migrate the previous phone-only index once. New signatures include
-              // normalized phone and display name, detecting renames without number changes.
+              // Migrate the previous phone-only index without losing contacts added
+              // while the foreground watcher was stopped. Existing phone numbers are
+              // recognized; genuinely new numbers are queued during this same scan.
               val migratingLegacyIndex = known.any { !it.contains("|") }
               val current = mutableSetOf<String>()
               val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
@@ -275,14 +278,15 @@ jobs:
                   val signature = "$norm|${name.trim().lowercase()}"
                   current.add(signature)
                   val alreadyKnown = known.contains(signature) || (migratingLegacyIndex && known.contains(norm))
-                  if(!initial && !migratingLegacyIndex && !alreadyKnown && !pendingPhones.contains(norm)) {
+                  if(hasBaseline && !alreadyKnown && !pendingPhones.contains(norm)) {
                     pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
                     pendingPhones.add(norm)
                   }
                 }
               }
-              if(initial || migratingLegacyIndex) {
-                // Establish a quiet baseline; do not import every existing contact.
+              if(!hasBaseline) {
+                // Only the very first scan is a quiet baseline. Later service
+                // restarts must import contacts added while the watcher was down.
                 prefs.edit().putStringSet("known", current).putString("pending", pending.toString()).apply()
               } else {
                 prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply()
