@@ -821,8 +821,9 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // Start/confirm the watcher before draining its queue so the first-run
+      // baseline cannot race with a second import call.
       unawaited(_startContactWatcher());
-      unawaited(_importPendingContactDrafts());
       _refreshDueFollowUps();
       unawaited(_archiveExpiredFiles());
     } else if (state == AppLifecycleState.paused) {
@@ -853,7 +854,11 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   Future<void> _startContactWatcher() async {
-    if (_contactWatcherStarted || _contactWatcherStarting) return;
+    if (_contactWatcherStarting) return;
+    if (_contactWatcherStarted) {
+      await _importPendingContactDrafts();
+      return;
+    }
     _contactWatcherStarting = true;
     try {
       final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
