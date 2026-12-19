@@ -372,7 +372,7 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
     capture('unitCount', pattern);
   }
   text = text.replaceAll(RegExp(r'هر\s*طبقه'), ' ');
-  capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
+  capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)(?!\\s*واحدی?)'));
   capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
   capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
   final plainFloor = RegExp('($token)\\s*طبقه').firstMatch(text);
