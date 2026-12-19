@@ -355,6 +355,14 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
 
   capture('area', RegExp('(?:متراژ\\s*|مساحت\\s*)?($token)\\s*(?:مترمربع|متر)'));
   capture('bedrooms', RegExp('($token)\\s*(?:(?:تا\\s*)?خواب(?:ه)?|اتاق\\s*خواب(?:ه)?)'));
+  // Capture units-per-floor before removing that phrase from floor parsing;
+  // otherwise «هر طبقه دو واحد» could incorrectly fill the unit-floor field.
+  capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
+  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه|هر\\s*طبقه)'));
+  capture('unitCount', RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'));
+  capture('unitCount', RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحد'));
+  capture('unitCount', RegExp('($token)\\s*واحد\\s*طبقه'));
+  text = text.replaceAll(RegExp(r'هر\\s*طبقه'), ' ');
   capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
   capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
   capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
@@ -366,11 +374,6 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
       if (raw != null && number(raw) > 0) result['buildingFloors'] = number(raw).toString();
     }
   }
-  capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
-  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه|هر\\s*طبقه)'));
-  capture('unitCount', RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'));
-  capture('unitCount', RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحد'));
-  capture('unitCount', RegExp('($token)\\s*واحد\\s*طبقه'));
   capture('buildingAge', RegExp('($token)\\s*سال(?:ه)?(?:\\s*ساخت)?'));
   return result;
 }
