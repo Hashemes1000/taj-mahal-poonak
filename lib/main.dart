@@ -320,14 +320,14 @@ DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) {
 String _normalizeContactTitle(String input) => input
     .replaceAll('ي', 'ی')
     .replaceAll('ك', 'ک')
-    .replaceAll(RegExp(r'[\\u200c\\u200dـ]+'), ' ')
-    .replaceAllMapped(RegExp(r'(خرید)(?=[0-9۰-۹])'), (m) => '${m.group(1)} ')
-    .replaceAll(RegExp(r'\\s+'), ' ')
+    .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+    .replaceAllMapped(RegExp(r'(خرید)(?=[0-9۰-۹])'), (m) => '\${m.group(1)} ')
+    .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
 String? contactCategoryFromTitle(String input) {
   final normalized = _normalizeContactTitle(input);
-  final tokens = normalized.split(RegExp(r'[\\s،,;؛:_\\-]+'));
+  final tokens = normalized.split(RegExp(r'[\s،,;؛:_\-]+'));
   if (tokens.contains('مالک')) return 'مالک';
   if (tokens.contains('خرید')) return 'مشتری';
   return null;
@@ -336,10 +336,9 @@ String? contactCategoryFromTitle(String input) {
 /// Reads a budget only from an explicitly marked purchase contact title.
 int contactBudgetFromTitle(String input) {
   final normalized = _normalizeContactTitle(input);
-  if (!normalized.split(RegExp(r'[\\s،,;؛:_\\-]+')).contains('خرید')) return 0;
+  if (!normalized.split(RegExp(r'[\s،,;؛:_\-]+')).contains('خرید')) return 0;
   return money(normalized);
 }
-
 String? customerGradeFromVoice(String input) {
   final text = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک');
   if (!RegExp(r'(?:مشتری|رنگ\s*مشتری|درجه\s*مشتری)').hasMatch(text)) return null;
