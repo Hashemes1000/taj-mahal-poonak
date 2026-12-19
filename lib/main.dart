@@ -33,7 +33,18 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
   if (payload['format'] != 'taj-mahal-poonak-backup' || payload['version'] != 1) {
     throw const FormatException('قالب نسخه پشتیبان معتبر نیست.');
   }
-  final data = Map<String, dynamic>.from(payload['data'] as Map);
+  // Older app releases used the same v1 envelope but did not always include
+  // every referenced media file in the media map. Some early exports also put
+  // the records directly at the root instead of nesting them under "data".
+  final rawData = payload['data'];
+  final data = rawData is Map
+      ? Map<String, dynamic>.from(rawData)
+      : Map<String, dynamic>.from(payload);
+  for (final requiredKey in const ['files', 'clients', 'tasks']) {
+    if (data[requiredKey] is! List) {
+      throw FormatException('بخش $requiredKey در نسخه پشتیبان وجود ندارد یا معتبر نیست.');
+    }
+  }
   final mediaMap = payload['media'] is Map ? payload['media'] as Map : <dynamic, dynamic>{};
   payload.clear();
   final mediaDirPath = '$rootPath/taj_mahal_media/restored_batch_${DateTime.now().microsecondsSinceEpoch}';
@@ -41,6 +52,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
   await mediaDir.create(recursive: true);
   try {
     final restoredPaths = <String, String>{};
+    var missingMediaCount = 0;
     final mediaKeys = mediaMap.keys.toList(growable: false);
     var mediaIndex = 0;
     for (final rawKey in mediaKeys) {
@@ -77,10 +89,18 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
           for (final rawPath in media) {
             final oldPath = rawPath.toString();
             final restoredPath = restoredPaths[oldPath];
-            if (restoredPath == null) {
-              throw FormatException('رسانه یکی از رکوردها در نسخه پشتیبان موجود نیست: $oldPath');
+            if (restoredPath != null) {
+              restoredRecordMedia.add(restoredPath);
+            } else if (await File(oldPath).exists()) {
+              // If a legacy backup referenced media stored separately on the
+              // same device, keep that still-accessible file path.
+              restoredRecordMedia.add(oldPath);
+            } else {
+              // Early v1 exports could omit media that was unavailable when
+              // the backup was made. Restore the records instead of rejecting
+              // the entire backup; report the number of omitted media items.
+              missingMediaCount++;
             }
-            restoredRecordMedia.add(restoredPath);
           }
           record['media'] = restoredRecordMedia;
         } else {
@@ -101,6 +121,7 @@ Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) a
       'settings': data['settings'] is Map ? Map<String, dynamic>.from(data['settings'] as Map) : <String, dynamic>{},
       'mediaDirPath': mediaDir.path,
       'mediaCount': mediaIndex,
+      'missingMediaCount': missingMediaCount,
     };
   } catch (_) {
     if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
@@ -1412,7 +1433,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           _matchingFilesById.clear();
         });
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه.'),
+          content: Text(
+            'بازیابی انجام شد؛ ${nextFiles.length} فایل، ${nextClients.length} مشتری و ${restored['mediaCount']} رسانه بازیابی شد.'
+            '${(restored['missingMediaCount'] as int? ?? 0) > 0 ? ' ${restored['missingMediaCount']} رسانه در نسخه قدیمی موجود نبود و قابل بازیابی نبود؛ اطلاعات اصلی رکوردها حفظ شد.' : ''}',
+          ),
           duration: const Duration(seconds: 6),
         ));
       }
