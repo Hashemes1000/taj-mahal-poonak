@@ -3038,16 +3038,17 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (targetIndex < 0 || targetIndex >= files.length) {
       throw StateError('پرونده ملک برای ذخیره تور پیدا نشد.');
     }
-    final previous = Map<String, dynamic>.from(files[targetIndex]);
-    final next = Map<String, dynamic>.from(files[targetIndex]);
-    next['tourScenes'] = scenes.map((scene) => Map<String, dynamic>.from(scene)).toList();
-    next['tourUpdatedAt'] = DateTime.now().toIso8601String();
-    files[targetIndex] = next;
+    final target = files[targetIndex];
+    final previous = Map<String, dynamic>.from(target);
+    target['tourScenes'] = scenes.map((scene) => Map<String, dynamic>.from(scene)).toList();
+    target['tourUpdatedAt'] = DateTime.now().toIso8601String();
     try {
       await persist();
       if (mounted) setState(() {});
     } catch (error) {
-      files[targetIndex] = previous;
+      target
+        ..clear()
+        ..addAll(previous);
       if (mounted) setState(() {});
       rethrow;
     }
