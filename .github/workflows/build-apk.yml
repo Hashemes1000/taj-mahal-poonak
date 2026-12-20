@@ -483,7 +483,7 @@ jobs:
           indexes = [i for i, line in enumerate(lines) if line.startswith("version:")]
           if len(indexes) != 1:
               raise SystemExit("Could not find exactly one version field in pubspec.yaml")
-          lines[indexes[0]] = f"version: 1.0.0+{run_number}"
+          lines[indexes[0]] = f"version: 1.0.1+{run_number}"
           p.write_text("\n".join(lines) + "\n")
           print(f"Android versionCode for this release: {run_number}")
           PY
@@ -493,10 +493,12 @@ jobs:
           TAJ_MAHAL_KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
           TAJ_MAHAL_KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
         run: |
-          cd android
-          ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
-      - name: Verify release APK identity and signature
+          flutter build apk --release --build-name "1.0.1" --build-number "$GITHUB_RUN_NUMBER"
+      - name: Verify release APK identity, version, and signature
+        env:
+          EXPECTED_VERSION_CODE: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$APK"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
@@ -504,7 +506,11 @@ jobs:
           test -x "$APKSIGNER"
           test -x "$AAPT"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.tajmahal.poonak.next'"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.next'"
+          echo "$BADGING" | grep -F "versionCode='$EXPECTED_VERSION_CODE'"
+          echo "$BADGING" | grep -F "versionName='1.0.1'"
+          echo "$BADGING"
           sha256sum "$APK"
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
