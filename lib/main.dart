@@ -607,9 +607,9 @@ int spokenFilePriceFromVoice(String source) {
       // Do not absorb a preceding numeric field (e.g. floor 4) into
       // the price when the amount itself starts with a spoken number.
       if (int.tryParse(previous) != null) {
-        // Include a numeric amount immediately before its scale (e.g. 850
-        // million), but stop before an earlier property number.
-        startIndex--;
+        // Include a numeric amount only when it directly precedes the
+        // monetary scale (e.g. 850 million), not an earlier floor number.
+        if (startIndex == endIndex) startIndex--;
         break;
       }
       if (previous == 'و' || _persianNumberValue(previous) > 0) {
