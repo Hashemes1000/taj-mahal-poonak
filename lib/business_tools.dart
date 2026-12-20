@@ -24,7 +24,7 @@ int _ppm(Map<String, dynamic> f) {
   return p > 0 && a > 0 ? (p / a).round() : _num(f['pricePerMeter']);
 }
 String _place(String s) {
-  final t = _en(s).replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll('‌', '').replaceAll(RegExp(r'\\s+'), '');
+  final t = _en(s).replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll('‌', '').replaceAll(RegExp(r'\s+'), '');
   for (final p in ['شهرکهما','همیلا','پونک','جنتآباد','جنتاباد','شهرکنفت','چهاردیواری','سردار','گیشا','باغفیض','میرزابابایی','کمالی','بنفشه','شهران','اباذر','سازمانبرنامه','اشرفیاصفهانی']) {
     if (t.contains(p)) return p;
   }
