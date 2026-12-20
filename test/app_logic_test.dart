@@ -138,6 +138,26 @@ void main() {
     });
   });
 
+  group('spoken file price extraction', () {
+    test('extracts only the amount after the explicit file price label', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ قیمت کل ۲۵ میلیارد'), 25000000000);
+      expect(spokenFilePriceFromVoice('۷۵ متر، دو خواب، طبقه چهارم، قیمت بیست و پنج میلیارد تومان'), 25000000000);
+      expect(spokenFilePriceFromVoice('متراژ ۱۲۰ متر، ۲ خواب، قیمت ۱۸۵۰۰۰۰۰۰۰۰ تومان'), 18500000000);
+      expect(spokenFilePriceFromVoice('قیمت ۲۵'), 25);
+    });
+
+    test('finds the final monetary phrase without including earlier property numbers', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ بیست و پنج میلیارد'), 25000000000);
+      expect(spokenFilePriceFromVoice('۷۵ متر، دو خواب، ۸۵۰ میلیون'), 850000000);
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ ۲۵ میلیارد'), 25000000000);
+    });
+
+    test('does not turn property measurements into a price', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴'), 0);
+      expect(spokenFilePriceFromVoice('قیمت کل فایل نامشخص'), 0);
+    });
+  });
+
   group('voice amount parsing', () {
     test('does not mistake spoken area measurements for file prices', () {
       expect(spokenAmountFromVoice('هفتاد و دو متر'), 0);
