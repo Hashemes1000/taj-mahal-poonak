@@ -604,8 +604,10 @@ int spokenFilePriceFromVoice(String source) {
     var startIndex = endIndex;
     while (startIndex > 0) {
       final previous = tokens[startIndex - 1].group(0)!;
-      if (previous == 'و' || int.tryParse(previous) != null ||
-          _persianNumberValue(previous) > 0) {
+      // Do not absorb a preceding numeric field (e.g. floor 4) into
+      // the price when the amount itself starts with a spoken number.
+      if (int.tryParse(previous) != null) break;
+      if (previous == 'و' || _persianNumberValue(previous) > 0) {
         startIndex--;
       } else {
         break;
