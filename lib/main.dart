@@ -549,6 +549,78 @@ int spokenAmountFromVoice(String source) {
     ignoreRemainderAfterBillion: true,
   );
 }
+ 
+// Extract only the amount phrase belonging to a file price. This prevents
+// measurements (area, bedrooms, floor, etc.) elsewhere in the transcript
+// from being added to the total price.
+int spokenFilePriceFromVoice(String source) {
+  var normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('پونصد', 'پانصد')
+      .replaceAll('٬', '')
+      .replaceAll(',', '');
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+
+  final cuePattern = RegExp(
+    r'(?:قیمت(?:\s*کل)?(?:\s*فایل)?|مبلغ(?:\s*کل)?|کل\s*فایل)',
+  );
+  final cues = cuePattern.allMatches(normalized).toList();
+  String expression = '';
+
+  if (cues.isNotEmpty) {
+    final tail = normalized.substring(cues.last.end);
+    final matches = RegExp(r'[0-9]+|[آ-ی]+').allMatches(tail);
+    final parts = <String>[];
+    for (final match in matches) {
+      final token = match.group(0)!;
+      if (token == 'و' || int.tryParse(token) != null ||
+          _persianNumberValue(token) > 0 ||
+          const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) {
+        parts.add(token);
+        if (const ['میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) break;
+      } else {
+        break;
+      }
+    }
+    expression = parts.join(' ');
+  } else {
+    // When no explicit price label is spoken, use the final contiguous
+    // number phrase immediately before a monetary scale or currency unit.
+    final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
+    var endIndex = -1;
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      if (const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال']
+          .contains(tokens[i].group(0))) {
+        endIndex = i;
+        break;
+      }
+    }
+    if (endIndex < 0) return 0;
+    var startIndex = endIndex;
+    while (startIndex > 0) {
+      final previous = tokens[startIndex - 1].group(0)!;
+      if (previous == 'و' || int.tryParse(previous) != null ||
+          _persianNumberValue(previous) > 0) {
+        startIndex--;
+      } else {
+        break;
+      }
+    }
+    expression = normalized.substring(tokens[startIndex].start, tokens[endIndex].end);
+  }
+
+  if (expression.trim().isEmpty) return 0;
+  return _spokenPersianMoney(
+    expression,
+    ignoreRemainderAfterBillion: true,
+  );
+}
+
 
 double parseFileArea(dynamic value) {
   var text = (value ?? '').toString().trim();
