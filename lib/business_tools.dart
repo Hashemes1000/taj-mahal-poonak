@@ -24,7 +24,7 @@ int _ppm(Map<String, dynamic> f) {
   return p > 0 && a > 0 ? (p / a).round() : _num(f['pricePerMeter']);
 }
 String _place(String s) {
-  final t = s.replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll('‌', '').replaceAll(' ', '');
+  final t = _en(s).replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll('‌', '').replaceAll(RegExp(r'\\s+'), '');
   for (final p in ['شهرکهما','همیلا','پونک','جنتآباد','جنتاباد','شهرکنفت','چهاردیواری','سردار','گیشا','باغفیض','میرزابابایی','کمالی','بنفشه','شهران','اباذر','سازمانبرنامه','اشرفیاصفهانی']) {
     if (t.contains(p)) return p;
   }
@@ -47,9 +47,10 @@ List<Map<String, dynamic>> propertyPriceComparisonSamples(
       _ppm(file) > 0 &&
       _place(_str(file['address'])) == place;
   }).toList();
+  // Never mix unknown bedroom counts or Persian/Arabic digit variants.
   final sameBedrooms = beds.isEmpty
-    ? samePlace
-    : samePlace.where((file) => _str(file['bedrooms']) == beds).toList();
+    ? <Map<String, dynamic>>[]
+    : samePlace.where((file) => _en(_str(file['bedrooms'])) == _en(beds)).toList();
   final close = sameBedrooms.where((file) {
     final area = _area(file['area']);
     final baseArea = _area(base['area']);
@@ -212,8 +213,8 @@ class _PriceTabState extends State<_PriceTab> {
       f['archived'] != true && _area(f['area']) > 0 && _ppm(f) > 0 &&
       _place(_str(f['address'])) == place).toList();
     final sameBedrooms = beds.isEmpty
-      ? samePlace
-      : samePlace.where((f) => _str(f['bedrooms']) == beds).toList();
+      ? <Map<String, dynamic>>[]
+      : samePlace.where((f) => _en(_str(f['bedrooms'])) == _en(beds)).toList();
     final comps = propertyPriceComparisonSamples(base, all);
     final close = comps.where((f) {
       final a = _area(f['area']);
@@ -226,8 +227,10 @@ class _PriceTabState extends State<_PriceTab> {
     final low = values.isEmpty ? 0 : values.first, high = values.isEmpty ? 0 : values.last;
     final estimate = enoughSamples && median > 0 ? (median * area).round() : 0, currentPrice = _num(base['price']);
     final diff = currentPrice - estimate;
-    final note = close.length >= 2
-      ? 'مقایسه با فایل‌های هم‌محدوده، هم‌تعداد خواب و متراژ با اختلاف حداکثر ۲۰٪'
+    final note = beds.isEmpty
+      ? 'تعداد خواب فایل مبنا مشخص نیست؛ برای جلوگیری از مقایسه نامعتبر، برآوردی نمایش داده نمی‌شود'
+      : close.length >= 2
+        ? 'مقایسه با فایل‌های هم‌محدوده، هم‌تعداد خواب و متراژ با اختلاف حداکثر ۲۰٪'
       : sameBedrooms.length >= 2
         ? 'به‌دلیل کمبود نمونه نزدیک از نظر متراژ، فقط فایل‌های هم‌محدوده و هم‌تعداد خواب مقایسه شده‌اند'
         : sameBedrooms.length == 1
