@@ -2879,7 +2879,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         .allMatches(normalized).toList();
     var scaleIndex = -1;
     for (var i = tokens.length - 1; i >= 0; i--) {
-      if (scales.contains(tokens[i].group(0)) || currency.contains(tokens[i].group(0))) {
+      if (scales.contains(tokens[i].group(0))) {
         scaleIndex = i;
         break;
       }
