@@ -38,13 +38,36 @@ void main() {
       final files = <Map<String, dynamic>>[
         base,
         {'recordId': 'same-1', 'address': 'پونک', 'area': '78', 'bedrooms': '2', 'price': '10920000000'},
-        {'recordId': 'same-2', 'address': 'پونک', 'area': '90', 'bedrooms': '2', 'price': '12600000000'},
+        {'recordId': 'same-2', 'address': 'پونک', 'area': '90', 'bedrooms': '۲', 'price': '12600000000'},
         {'recordId': 'other-bed', 'address': 'پونک', 'area': '80', 'bedrooms': '3', 'price': '16000000000'},
         {'recordId': 'archived', 'address': 'پونک', 'area': '80', 'bedrooms': '2', 'price': '9000000000', 'archived': true},
         {'recordId': 'other-area', 'address': 'جنت آباد', 'area': '80', 'bedrooms': '2', 'price': '8000000000'},
       ];
       final samples = propertyPriceComparisonSamples(base, files);
       expect(samples.map((f) => f['recordId']).toSet(), {'same-1', 'same-2'});
+    });
+
+    test('does not estimate when the base file has no bedroom count', () {
+      final base = <String, dynamic>{
+        'recordId': 'base', 'address': 'پونک', 'area': '80', 'price': '12000000000',
+      };
+      final files = <Map<String, dynamic>>[
+        base,
+        {'recordId': 'one', 'address': 'پونک', 'area': '80', 'bedrooms': '2', 'price': '12000000000'},
+        {'recordId': 'two', 'address': 'پونک', 'area': '82', 'bedrooms': '2', 'price': '12300000000'},
+      ];
+      expect(propertyPriceComparisonSamples(base, files), isEmpty);
+    });
+
+    test('does not compare files outside recognized neighborhoods', () {
+      final base = <String, dynamic>{
+        'recordId': 'base', 'address': 'محدوده نامشخص', 'area': '80', 'bedrooms': '2', 'price': '12000000000',
+      };
+      final files = <Map<String, dynamic>>[
+        base,
+        {'recordId': 'one', 'address': 'محدوده نامشخص', 'area': '80', 'bedrooms': '2', 'price': '12000000000'},
+      ];
+      expect(propertyPriceComparisonSamples(base, files), isEmpty);
     });
 
     test('includes only available amenities and English digits', () {
