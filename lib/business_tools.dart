@@ -25,7 +25,7 @@ int _ppm(Map<String, dynamic> f) {
 }
 String _place(String s) {
   final t = _en(s).replaceAll('ي', 'ی').replaceAll('ك', 'ک')
-      .replaceAll('‌', '').replaceAll(RegExp(r'[\\s،,/_-]+'), '');
+      .replaceAll('‌', '').replaceAll(RegExp(r'[\s،,/_-]+'), '');
   const aliases = <String, List<String>>{
     'شهرک نفت': ['شهرکنفت'], 'چهاردیواری': ['چهاردیواری'],
     'شهرک هما': ['شهرکهما'], 'همیلا': ['همیلا'],
@@ -126,7 +126,7 @@ String _adBody(Map<String, dynamic> f, {String style = 'طبیعی و حرفه�
   }
   lines.addAll(['', 'اسماعیلی | مشاور تخصصی خرید و فروش منطقه 2 و 5',
     'املاک تاج محل | شعبه پونک، میرزابابایی']);
-  return lines.join('\\n');
+  return lines.join('\n');
 }
 String generatePropertyAdTitle(Map<String, dynamic> file, {String style = 'طبیعی و حرفه‌ای'}) => _adTitle(file, style: style);
 String generatePropertyAdBody(Map<String, dynamic> file, {String style = 'طبیعی و حرفه‌ای'}) => _adBody(file, style: style);
