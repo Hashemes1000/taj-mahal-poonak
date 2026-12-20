@@ -3429,7 +3429,10 @@ class _RecordFormState extends State<RecordForm> {
     return m?.group(1) ?? '';
   }
 
-  int _filePriceFromSpeech(String source) {
+  bool isPerMeterPriceSpeech(String text) =>
+    RegExp(r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)').hasMatch(text);
+
+int _filePriceFromSpeech(String source) {
     var normalized = _digits(source)
         .replaceAll('ي', 'ی')
         .replaceAll('ك', 'ک')
@@ -3557,7 +3560,7 @@ class _RecordFormState extends State<RecordForm> {
       match('ownerPhone', r'(09[0-9]{9})');
       final price = _filePriceFromSpeech(text);
       if (price > 0) {
-        final perMeter = RegExp(r'(?:قیمت\\s*(?:هر\\s*متر|متری)|(?:هر\\s*متر|متری)\\s*(?:قیمت)?)').hasMatch(text);
+        final perMeter = isPerMeterPriceSpeech(text);
         final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
         final total = perMeter
             ? ((double.tryParse((c['area']?.text ?? '').replaceAll(',', '').replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0) * price).round()
