@@ -172,6 +172,12 @@ void main() {
       expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ ۲۵ میلیارد'), 25000000000);
     });
 
+    test('extracts the total price from the complete natural file-entry sentence', () {
+      const transcript = 'هفتاد متر دو خواب طبقه سه فول امکانات، چهار طبقه دوواحدی چهل میلیارد';
+      expect(spokenFilePriceFromVoice(transcript), 40000000000);
+      expect(spokenFilePriceIsPerMeter(transcript), isFalse);
+    });
+
     test('does not turn property measurements into a price', () {
       expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴'), 0);
       expect(spokenFilePriceFromVoice('قیمت کل فایل نامشخص'), 0);
