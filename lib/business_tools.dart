@@ -180,21 +180,30 @@ class _PriceTabState extends State<_PriceTab> {
       padding: EdgeInsets.all(24), child: Text('برای تحلیل قیمت، حداقل یک فایل فعال با متراژ و قیمت معتبر لازم است.', textAlign: TextAlign.center)));
     final area = _area(base['area']), beds = _str(base['bedrooms']), place = _place(_str(base['address']));
     final samePlace = all.where((f) => place.isNotEmpty && _str(f['recordId']) != _str(base['recordId']) && _place(_str(f['address'])) == place).toList();
-    final close = samePlace.where((f) {
+    final sameBedrooms = beds.isEmpty
+      ? samePlace
+      : samePlace.where((f) => _str(f['bedrooms']) == beds).toList();
+    final close = sameBedrooms.where((f) {
       final a = _area(f['area']);
-      return a >= area * .8 && a <= area * 1.2 && (beds.isEmpty || _str(f['bedrooms']) == beds);
+      return a >= area * .8 && a <= area * 1.2;
     }).toList();
-    final comps = close.length >= 2 ? close : samePlace;
+    final comps = close.length >= 2 ? close : sameBedrooms;
     final values = comps.map(_ppm).where((v) => v > 0).toList()..sort();
-    final median = values.isEmpty ? 0 : values.length.isOdd ? values[values.length ~/ 2] :
+    final enoughSamples = values.length >= 2;
+    final median = !enoughSamples ? 0 : values.length.isOdd ? values[values.length ~/ 2] :
       ((values[values.length ~/ 2 - 1] + values[values.length ~/ 2]) / 2).round();
     final low = values.isEmpty ? 0 : values.first, high = values.isEmpty ? 0 : values.last;
-    final estimate = median > 0 ? (median * area).round() : 0, currentPrice = _num(base['price']);
+    final estimate = enoughSamples && median > 0 ? (median * area).round() : 0, currentPrice = _num(base['price']);
     final diff = currentPrice - estimate;
     final note = close.length >= 2
-      ? 'همان محدوده، خواب مشابه و متراژ با اختلاف حداکثر ۲۰٪'
-      : samePlace.isNotEmpty ? 'همان محدوده؛ به‌دلیل کمبود نمونه، دامنه متراژ گسترده‌تر است'
-      : 'نمونه هم‌محله‌ای پیدا نشد؛ برای جلوگیری از مقایسه گمراه‌کننده، برآوردی نمایش داده نمی‌شود';
+      ? 'مقایسه با فایل‌های هم‌محدوده، هم‌تعداد خواب و متراژ با اختلاف حداکثر ۲۰٪'
+      : sameBedrooms.length >= 2
+        ? 'به‌دلیل کمبود نمونه نزدیک از نظر متراژ، فقط فایل‌های هم‌محدوده و هم‌تعداد خواب مقایسه شده‌اند'
+        : sameBedrooms.length == 1
+          ? 'فقط یک فایل هم‌محدوده و هم‌تعداد خواب پیدا شد؛ برای برآورد معتبر حداقل ۲ نمونه لازم است'
+          : beds.isNotEmpty && samePlace.isNotEmpty
+            ? 'در این محدوده فایل هم‌تعداد خواب کافی پیدا نشد؛ فایل با خواب متفاوت مقایسه نشده است'
+            : 'نمونه هم‌محله‌ای کافی پیدا نشد؛ برای جلوگیری از مقایسه گمراه‌کننده، برآوردی نمایش داده نمی‌شود';
     return ListView(padding: const EdgeInsets.all(14), children: [
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('انتخاب فایل برای تحلیل', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -215,13 +224,13 @@ class _PriceTabState extends State<_PriceTab> {
         Align(alignment: Alignment.centerRight, child: Text(comps.length.toString() + ' فایل مقایسه‌ای | ' + values.length.toString() + ' قیمت معتبر',
           style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant))),
         const SizedBox(height: 10),
-        _row('کمترین قیمت هر متر', _price(low)),
-        _row('میانه قیمت هر متر', _price(median), strong: true),
-        _row('بیشترین قیمت هر متر', _price(high)),
+        _row('کمترین قیمت هر متر', values.isEmpty ? 'نمونه‌ای نیست' : _price(low)),
+        _row('میانه قیمت هر متر', enoughSamples ? _price(median) : 'حداقل ۲ نمونه لازم است', strong: true),
+        _row('بیشترین قیمت هر متر', values.isEmpty ? 'نمونه‌ای نیست' : _price(high)),
         const Divider(),
-        _row('برآورد کل برای ' + _en(base['area']) + ' متر', _price(estimate), strong: true),
+        _row('برآورد کل برای ' + _en(base['area']) + ' متر', enoughSamples ? _price(estimate) : 'داده کافی نیست', strong: true),
         if (currentPrice > 0 && estimate > 0)
-          _row('قیمت فایل نسبت به میانه', (diff > 0 ? 'بالاتر ' : diff < 0 ? 'پایین‌تر ' : 'برابر ') + _price(diff.abs())),
+          _row('قیمت فایل نسبت به میانه', diff == 0 ? 'برابر' : (diff > 0 ? 'بالاتر ' : 'پایین‌تر ') + _price(diff.abs())),
       ]))),
       Text(note, style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
       const SizedBox(height: 10),
