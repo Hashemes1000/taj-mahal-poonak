@@ -30,6 +30,23 @@ void main() {
       expect(title, contains('غرق نور'));
     });
 
+    test('price comparisons exclude different bedrooms and archived files', () {
+      final base = <String, dynamic>{
+        'recordId': 'base', 'address': 'پونک', 'area': '80', 'bedrooms': '2',
+        'price': '12000000000',
+      };
+      final files = <Map<String, dynamic>>[
+        base,
+        {'recordId': 'same-1', 'address': 'پونک', 'area': '78', 'bedrooms': '2', 'price': '10920000000'},
+        {'recordId': 'same-2', 'address': 'پونک', 'area': '90', 'bedrooms': '2', 'price': '12600000000'},
+        {'recordId': 'other-bed', 'address': 'پونک', 'area': '80', 'bedrooms': '3', 'price': '16000000000'},
+        {'recordId': 'archived', 'address': 'پونک', 'area': '80', 'bedrooms': '2', 'price': '9000000000', 'archived': true},
+        {'recordId': 'other-area', 'address': 'جنت آباد', 'area': '80', 'bedrooms': '2', 'price': '8000000000'},
+      ];
+      final samples = propertyPriceComparisonSamples(base, files);
+      expect(samples.map((f) => f['recordId']).toSet(), {'same-1', 'same-2'});
+    });
+
     test('includes only available amenities and English digits', () {
       final body = generatePropertyAdBody(file);
       expect(body, contains('پارکینگ، آسانسور، انباری'));
