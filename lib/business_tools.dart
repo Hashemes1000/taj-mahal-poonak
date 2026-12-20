@@ -30,6 +30,10 @@ String _place(String s) {
   }
   return '';
 }
+int propertyAskingPricePerMeter(Map<String, dynamic> file) => _ppm(file);
+String generatePropertyAdTitle(Map<String, dynamic> file) => _adTitle(file);
+String generatePropertyAdBody(Map<String, dynamic> file) => _adBody(file);
+
 String _adTitle(Map<String, dynamic> f) {
   final bits = <String>[];
   if (_str(f['address']).isNotEmpty) bits.add(_str(f['address']));
