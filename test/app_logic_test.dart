@@ -40,6 +40,10 @@ void main() {
   });
 
   group('file area and per-meter price calculation', () {
+    test('calculates dictated unit price with decimal area', () {
+      expect((120000000 * parseFileArea('۸۵٫۵')).round(), 10260000000);
+      expect((85000000 * parseFileArea('۸۰')).round(), 6800000000);
+    });
     test('parses Persian and Arabic area digits and decimal separators', () {
       expect(parseFileArea('۸۵'), 85);
       expect(parseFileArea('۸۵٫۵'), 85.5);
@@ -139,6 +143,15 @@ void main() {
   });
 
   group('spoken file price extraction', () {
+    test('recognizes explicit per-meter and per-unit price labels', () {
+      expect(spokenFilePriceFromVoice('قیمت هر متر ۱۲۰ میلیون'), 120000000);
+      expect(spokenFilePriceFromVoice('قیمت متری ۸۵ میلیون تومان'), 85000000);
+      expect(spokenFilePriceFromVoice('قیمت واحد ۹۰ میلیون'), 90000000);
+      expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت متری ۸۵ میلیون تومان'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت واحد ۹۰ میلیون'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت کل فایل ۲۵ میلیارد'), isFalse);
+    });
     test('extracts only the amount after the explicit file price label', () {
       expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ قیمت کل ۲۵ میلیارد'), 25000000000);
       expect(spokenFilePriceFromVoice('۷۵ متر، دو خواب، طبقه چهارم، قیمت بیست و پنج میلیارد تومان'), 25000000000);
