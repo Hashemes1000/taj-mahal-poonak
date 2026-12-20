@@ -1,4 +1,4 @@
-name: Build Taj Mahal Poonak Original APK
+name: Build Taj Mahal Poonak APK
 
 on:
   push:
@@ -34,17 +34,17 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           if p.exists():
               s = p.read_text()
-              s = s.replace('namespace = "com.tajmahal.poonak.taj_mahal_poonak"', 'namespace = "com.tajmahal.poonak.original"')
-              s = s.replace('applicationId = "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId = "com.tajmahal.poonak.original"')
+              s = s.replace('namespace = "com.tajmahal.poonak.taj_mahal_poonak"', 'namespace = "com.tajmahal.poonak.next"')
+              s = s.replace('applicationId = "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId = "com.tajmahal.poonak.next"')
           else:
               p = Path("android/app/build.gradle")
               s = p.read_text()
-              s = s.replace('namespace "com.tajmahal.poonak.taj_mahal_poonak"', 'namespace "com.tajmahal.poonak.original"')
-              s = s.replace('applicationId "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId "com.tajmahal.poonak.original"')
-          if 'namespace = "com.tajmahal.poonak.original"' not in s and 'namespace "com.tajmahal.poonak.original"' not in s:
-              raise SystemExit("Could not set the separate Android namespace")
-          if 'applicationId = "com.tajmahal.poonak.original"' not in s and 'applicationId "com.tajmahal.poonak.original"' not in s:
-              raise SystemExit("Could not set the separate Android application ID")
+              s = s.replace('namespace "com.tajmahal.poonak.taj_mahal_poonak"', 'namespace "com.tajmahal.poonak.next"')
+              s = s.replace('applicationId "com.tajmahal.poonak.taj_mahal_poonak"', 'applicationId "com.tajmahal.poonak.next"')
+          if 'namespace = "com.tajmahal.poonak.next"' not in s and 'namespace "com.tajmahal.poonak.next"' not in s:
+              raise SystemExit("Could not set the stable Android namespace")
+          if 'applicationId = "com.tajmahal.poonak.next"' not in s and 'applicationId "com.tajmahal.poonak.next"' not in s:
+              raise SystemExit("Could not set the stable Android application ID")
           # flutter_plugin_android_lifecycle now requires compileSdk 36.
           if p.name == "build.gradle.kts":
               import re
@@ -170,7 +170,7 @@ jobs:
               <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
               <application
-                  android:label="تاج محل پونک اورجینال"
+                  android:label="تاج محل پونک"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher">
                   <activity
@@ -208,12 +208,12 @@ jobs:
 
       - name: Install contact watcher native service
         run: |
-          PKG="com/tajmahal/poonak/original"
+          PKG="com/tajmahal/poonak/next"
           # Remove Flutter-generated MainActivity under the old package to avoid duplicate classes.
           rm -f android/app/src/main/kotlin/com/tajmahal/poonak/taj_mahal_poonak/MainActivity.kt
           mkdir -p "android/app/src/main/kotlin/$PKG"
           cat > "android/app/src/main/kotlin/$PKG/ContactWatcherService.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.original
+          package com.tajmahal.poonak.next
           import android.app.*
           import android.content.*
           import android.database.ContentObserver
@@ -235,7 +235,7 @@ jobs:
               val channel = "taj_contact_watch"
               if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(channel, "پایش مخاطبین تاج محل", NotificationManager.IMPORTANCE_LOW))
               val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channel) else Notification.Builder(this)
-              startForeground(8271, notification.setContentTitle("تاج محل پونک اورجینال").setContentText("ذخیره مخاطب‌های جدید برای پیش‌نویس مشتری").setSmallIcon(android.R.drawable.sym_action_call).build())
+              startForeground(8271, notification.setContentTitle("تاج محل پونک").setContentText("ذخیره مخاطب‌های جدید برای پیش‌نویس مشتری").setSmallIcon(android.R.drawable.sym_action_call).build())
               // Query the contacts provider on a worker thread, never the UI thread.
               workerThread = HandlerThread("TajContactWatcher").apply { start() }
               workerHandler = Handler(workerThread.looper)
@@ -308,7 +308,7 @@ jobs:
           }
           KOTLIN
           cat > "android/app/src/main/kotlin/$PKG/MainActivity.kt" <<'KOTLIN'
-          package com.tajmahal.poonak.original
+          package com.tajmahal.poonak.next
           import android.Manifest
           import android.app.Activity
           import android.content.Intent
@@ -523,10 +523,10 @@ jobs:
           echo "=== APK BADGING OUTPUT ==="
           printf '%s\n' "$BADGING"
           echo "=== END APK BADGING OUTPUT ==="
-          echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.original'"
+          echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.next'"
           echo "$BADGING" | grep -F "versionCode='2'"
           echo "$BADGING" | grep -F "versionName='1.0.1'"
-          echo "$BADGING" | grep -F "application-label:'تاج محل پونک اورجینال'"
+          echo "$BADGING" | grep -F "application-label:'تاج محل پونک'"
           if echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.taj_mahal_poonak'"; then
             echo "APK unexpectedly uses the old package ID"
             exit 1
@@ -535,6 +535,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: taj-mahal-poonak-original-apk
+          name: taj-mahal-poonak-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
