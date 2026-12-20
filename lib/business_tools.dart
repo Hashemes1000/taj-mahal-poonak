@@ -30,6 +30,34 @@ String _place(String s) {
   }
   return '';
 }
+List<Map<String, dynamic>> propertyPriceComparisonSamples(
+  Map<String, dynamic> base,
+  List<Map<String, dynamic>> files,
+) {
+  final place = _place(_str(base['address']));
+  if (place.isEmpty) return <Map<String, dynamic>>[];
+  final baseId = _str(base['recordId']);
+  final beds = _str(base['bedrooms']);
+  final samePlace = files.where((file) {
+    final id = _str(file['recordId']);
+    return !identical(file, base) &&
+      (baseId.isEmpty || id != baseId) &&
+      file['archived'] != true &&
+      _area(file['area']) > 0 &&
+      _ppm(file) > 0 &&
+      _place(_str(file['address'])) == place;
+  }).toList();
+  final sameBedrooms = beds.isEmpty
+    ? samePlace
+    : samePlace.where((file) => _str(file['bedrooms']) == beds).toList();
+  final close = sameBedrooms.where((file) {
+    final area = _area(file['area']);
+    final baseArea = _area(base['area']);
+    return area >= baseArea * .8 && area <= baseArea * 1.2;
+  }).toList();
+  return close.length >= 2 ? close : sameBedrooms;
+}
+
 int propertyAskingPricePerMeter(Map<String, dynamic> file) => _ppm(file);
 String generatePropertyAdTitle(Map<String, dynamic> file) => _adTitle(file);
 String generatePropertyAdBody(Map<String, dynamic> file) => _adBody(file);
@@ -179,15 +207,17 @@ class _PriceTabState extends State<_PriceTab> {
     if (base == null) return const Center(child: Padding(
       padding: EdgeInsets.all(24), child: Text('برای تحلیل قیمت، حداقل یک فایل فعال با متراژ و قیمت معتبر لازم است.', textAlign: TextAlign.center)));
     final area = _area(base['area']), beds = _str(base['bedrooms']), place = _place(_str(base['address']));
-    final samePlace = all.where((f) => place.isNotEmpty && _str(f['recordId']) != _str(base['recordId']) && _place(_str(f['address'])) == place).toList();
+    final samePlace = all.where((f) => place.isNotEmpty && !identical(f, base) &&
+      (_str(base['recordId']).isEmpty || _str(f['recordId']) != _str(base['recordId'])) &&
+      f['archived'] != true && _place(_str(f['address'])) == place).toList();
     final sameBedrooms = beds.isEmpty
       ? samePlace
       : samePlace.where((f) => _str(f['bedrooms']) == beds).toList();
-    final close = sameBedrooms.where((f) {
+    final comps = propertyPriceComparisonSamples(base, all);
+    final close = comps.where((f) {
       final a = _area(f['area']);
       return a >= area * .8 && a <= area * 1.2;
     }).toList();
-    final comps = close.length >= 2 ? close : sameBedrooms;
     final values = comps.map(_ppm).where((v) => v > 0).toList()..sort();
     final enoughSamples = values.length >= 2;
     final median = !enoughSamples ? 0 : values.length.isOdd ? values[values.length ~/ 2] :
