@@ -23,7 +23,7 @@ void main() {
     });
 
     test('generates a title from actual property facts', () {
-      final title = generatePropertyAdTitle(file);
+      final title = generatePropertyAdTitle(file, style: 'جذاب و کنجکاوی‌برانگیز');
       expect(title, contains('پونک'));
       expect(title, contains('80 متر'));
       expect(title, contains('2 خواب'));
@@ -42,6 +42,7 @@ void main() {
         {'recordId': 'other-bed', 'address': 'پونک', 'area': '80', 'bedrooms': '3', 'price': '16000000000'},
         {'recordId': 'archived', 'address': 'پونک', 'area': '80', 'bedrooms': '2', 'price': '9000000000', 'archived': true},
         {'recordId': 'other-area', 'address': 'جنت آباد', 'area': '80', 'bedrooms': '2', 'price': '8000000000'},
+        {'recordId': 'too-large-difference', 'address': 'پونک', 'area': '94', 'bedrooms': '2', 'price': '14000000000'},
       ];
       final samples = propertyPriceComparisonSamples(base, files);
       expect(samples.map((f) => f['recordId']).toSet(), {'same-1', 'same-2'});
@@ -74,7 +75,7 @@ void main() {
       final body = generatePropertyAdBody(file);
       expect(body, contains('پارکینگ، آسانسور، انباری'));
       expect(body, isNot(contains('بالکن')));
-      expect(body, contains('متراژ: 80 متر'));
+      expect(body, contains('یک واحد 80 متری'));
       expect(body, contains('قیمت هر متر: 150,000,000 تومان'));
       expect(body, contains('با یک تماس، چند فایل مشابه را هم بازدید کنید.'));
       expect(RegExp(r'[۰-۹]').hasMatch(body), isFalse);
