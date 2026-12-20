@@ -36,7 +36,7 @@ String generatePropertyAdBody(Map<String, dynamic> file) => _adBody(file);
 
 String _adTitle(Map<String, dynamic> f) {
   final bits = <String>[];
-  if (_str(f['address']).isNotEmpty) bits.add(_str(f['address']));
+  if (_str(f['address']).isNotEmpty) bits.add(_en(f['address']));
   if (_str(f['area']).isNotEmpty) bits.add(_en(f['area']) + ' متر');
   if (_str(f['bedrooms']).isNotEmpty) bits.add(_en(f['bedrooms']) + ' خواب');
   final base = bits.isEmpty ? 'فایل ویژه خرید' : bits.join(' | ');
@@ -52,7 +52,7 @@ String _adBody(Map<String, dynamic> f) {
     final v = _en(value).trim();
     if (v.isNotEmpty && v != '0') lines.add(label + ': ' + v + suffix);
   }
-  if (_str(f['address']).isNotEmpty) lines.add('محدوده: ' + _str(f['address']));
+  if (_str(f['address']).isNotEmpty) lines.add('محدوده: ' + _en(f['address']));
   add('متراژ', f['area'], ' متر'); add('تعداد خواب', f['bedrooms']);
   add('طبقه', f['floor']); add('تعداد واحد در هر طبقه', f['unitCount']);
   add('سن بنا', f['buildingAge'], ' سال'); add('نما', f['facade']);
@@ -63,13 +63,13 @@ String _adBody(Map<String, dynamic> f) {
   }
   if (amenities.isNotEmpty) lines.add('امکانات: ' + amenities.join('، '));
   add('وضعیت بازسازی', f['renovation']);
-  if (_str(f['features']).isNotEmpty) lines.add('ویژگی‌ها: ' + _str(f['features']));
+  if (_str(f['features']).isNotEmpty) lines.add('ویژگی‌ها: ' + _en(f['features']));
   final total = _num(f['price']), ppm = _ppm(f);
   if (total > 0) lines.add('قیمت کل: ' + _price(total));
   if (ppm > 0) lines.add('قیمت هر متر: ' + _price(ppm));
   lines.addAll(['', 'برای دریافت اطلاعات بیشتر و هماهنگی بازدید تماس بگیرید.',
     'با یک تماس، چند فایل مشابه را هم بازدید کنید.', '',
-    'اسماعیلی | مشاور تخصصی خرید و فروش منطقه ۲ و ۵',
+    'اسماعیلی | مشاور تخصصی خرید و فروش منطقه 2 و 5',
     'املاک تاج محل | شعبه پونک، میرزابابایی']);
   return lines.join('\n');
 }
