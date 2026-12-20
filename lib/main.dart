@@ -3020,6 +3020,9 @@ class RecordForm extends StatefulWidget {
   State<RecordForm> createState() => _RecordFormState();
 }
 
+bool isPerMeterPriceSpeech(String text) =>
+    RegExp(r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)').hasMatch(text);
+
 class _RecordFormState extends State<RecordForm> {
   final Map<String, TextEditingController> c = {};
   final List<String> media = [];
@@ -3428,9 +3431,6 @@ class _RecordFormState extends State<RecordForm> {
     final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
     return m?.group(1) ?? '';
   }
-
-  bool isPerMeterPriceSpeech(String text) =>
-    RegExp(r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)').hasMatch(text);
 
 int _filePriceFromSpeech(String source) {
     var normalized = _digits(source)
