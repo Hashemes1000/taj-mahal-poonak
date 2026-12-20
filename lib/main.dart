@@ -3163,6 +3163,30 @@ class _RecordFormState extends State<RecordForm> {
     scheduleDraftSave();
   }
 
+  // File price can be revised by later speech hypotheses, but only while
+  // the current value is still exactly the value previously filled by voice.
+  // A manual keyboard edit removes that voice ownership and is never replaced.
+  void _setVoicePriceFromSpeech(int amount) {
+    if (widget.kind != 'فایل' || amount <= 0) return;
+    final controller = c['price'];
+    if (controller == null) return;
+    final current = controller.text.trim();
+    final wasFilledByVoice = voiceTransferredFields.contains('price') &&
+        voiceFieldValues['price'] == current;
+    if (current.isNotEmpty && !wasFilledByVoice) return;
+    final formatted = _toman(amount);
+    if (formatted == current) return;
+    controller.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    voiceLockedFields.add('price');
+    voiceTransferredFields.add('price');
+    voiceFieldValues['price'] = formatted;
+    _recalculatePricePerMeter();
+    scheduleDraftSave();
+  }
+
   // Speech engines may revise partial hypotheses (e.g. «هفتاد و پنج» to
   // «هفتصد و پنج»). Let later speech results replace only a prior voice-filled
   // budget; never overwrite a value the user typed or edited manually.
@@ -3274,22 +3298,20 @@ class _RecordFormState extends State<RecordForm> {
         _setVoiceField('facade', value.contains('مرمر') ? 'مرمر' : value);
       }
       match('ownerPhone', r'(09[0-9]{9})');
-      // Interim recognition hypotheses must never lock an incorrect file price.
-      // Commit the price only from the completed transcript, using its price phrase.
-      if (!fromSpeech || finalChunk) {
+      // Parse the accumulated transcript on every speech callback. Android
+      // speech services do not always emit finalResult, so waiting for that
+      // event can leave the total-price field empty even after manual stop.
+      if (!fromSpeech || widget.kind == 'فایل') {
         final n = spokenFilePriceFromVoice(text);
-        final perMeter = spokenFilePriceIsPerMeter(text);
-        if (n > 0) {
-          if (perMeter) {
-            // Price-per-meter is derived. Convert it to total price using
-            // decimal-safe area parsing, then recalculate the displayed unit price.
-            final area = parseFileArea(c['area']?.text);
-            if (area > 0) {
-              _setVoiceField('price', _toman((n * area).round()));
-            }
-          } else {
-            _setVoiceField('price', _toman(n));
-          }
+        final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
+        final hasLongExplicitAmount = RegExp(
+          r'(?:قیمت(?:\s*(?:کل|فایل|واحد))?|مبلغ(?:\s*کل)?|کل\s*فایل)\s*[:：]?\s*[0-9]{5,}',
+        ).hasMatch(text);
+        if (n > 0 && (hasMoneyUnit || hasLongExplicitAmount)) {
+          final perMeter = spokenFilePriceIsPerMeter(text);
+          final area = parseFileArea(c['area']?.text);
+          final total = perMeter ? (area > 0 ? (n * area).round() : 0) : n;
+          if (total > 0) _setVoicePriceFromSpeech(total);
         }
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
