@@ -22,6 +22,66 @@ import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
 
+class NeighborhoodHighlightController extends TextEditingController {
+  NeighborhoodHighlightController({String? text}) : super(text: text);
+
+  static final RegExp _neighborhoods =
+      RegExp(r'پونک|شهرک[\s‌]*نفت|چهار[\s‌]*دیواری|چهاردیواری');
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final source = value.text;
+    final composing = value.composing;
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    TextStyle spanStyle(int start, int end, {Color? background, Color? foreground}) {
+      var result = (style ?? const TextStyle()).copyWith(
+        backgroundColor: background,
+        color: foreground,
+        fontWeight: background == null ? null : FontWeight.w700,
+      );
+      if (withComposing && composing.isValid && !composing.isCollapsed &&
+          composing.start < end && composing.end > start) {
+        result = result.copyWith(decoration: TextDecoration.underline);
+      }
+      return result;
+    }
+
+    for (final match in _neighborhoods.allMatches(source)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(
+          text: source.substring(cursor, match.start),
+          style: spanStyle(cursor, match.start),
+        ));
+      }
+      final value = match.group(0) ?? '';
+      final isPoonak = value == 'پونک';
+      spans.add(TextSpan(
+        text: value,
+        style: spanStyle(
+          match.start,
+          match.end,
+          background: isPoonak ? const Color(0xFFE5BD55) : const Color(0xFF7E57C2),
+          foreground: isPoonak ? const Color(0xFF352A12) : Colors.white,
+        ),
+      ));
+      cursor = match.end;
+    }
+    if (cursor < source.length) {
+      spans.add(TextSpan(
+        text: source.substring(cursor),
+        style: spanStyle(cursor, source.length),
+      ));
+    }
+    return TextSpan(style: style, children: spans);
+  }
+}
+
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupPath = args['backupPath'] as String;
   final rootPath = args['rootPath'] as String;
@@ -3061,7 +3121,12 @@ class _RecordFormState extends State<RecordForm> {
   @override
   void initState() {
     super.initState();
-    for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    for (final k in keys) {
+      final initial = widget.old?[k]?.toString() ?? '';
+      c[k] = widget.kind == 'فایل' && k == 'address'
+          ? NeighborhoodHighlightController(text: initial)
+          : TextEditingController(text: initial);
+    }
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
       c['price']?.addListener(_recalculatePricePerMeter);
