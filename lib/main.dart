@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'business_tools.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -2374,6 +2375,29 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         SizedBox(height: 12), Text('طراح و پیاده‌ساز: هاشم اسماعیلی'),
         Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
       ])),
+      const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('ابزارهای هوشمند خرید و فروش', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 0))),
+                icon: const Icon(Icons.campaign_outlined), label: const Text('آگهی‌ساز'))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 1))),
+                icon: const Icon(Icons.analytics_outlined), label: const Text('قیمت‌یار'))),
+            ]),
+            const Text('ساخت متن آماده دیوار و مقایسه قیمت فایل‌های مشابه ثبت‌شده',
+              style: TextStyle(fontSize: 11)),
+          ]),
+        ),
+      ),
       const SizedBox(height: 12),
       phoneSearchPanel(),
       const SizedBox(height: 14),
