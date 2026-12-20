@@ -526,17 +526,33 @@ jobs:
           printf '%s\n' "$BADGING"
           echo "=== END APK BADGING OUTPUT ==="
           echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.next'"
-          echo "$BADGING" | grep -F "versionCode='2'"
-          echo "$BADGING" | grep -F "versionName='1.0.1'"
+          VERSION_LINE="$(awk '$1 == "version:" {print $2; exit}' pubspec.yaml)"
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          VERSION_CODE="${VERSION_LINE##*+}"
+          test -n "$VERSION_NAME"
+          test -n "$VERSION_CODE"
+          echo "Expected version: $VERSION_NAME ($VERSION_CODE)"
+          echo "$BADGING" | grep -F "versionCode='$VERSION_CODE'"
+          echo "$BADGING" | grep -F "versionName='$VERSION_NAME'"
           echo "$BADGING" | grep -F "application-label:'تاج محل پونک'"
           if echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.taj_mahal_poonak'"; then
             echo "APK unexpectedly uses the old package ID"
             exit 1
           fi
           "$APKSIGNER" verify --verbose "$APK"
+          CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\n' "$CERTS"
+          echo "$CERTS" | grep -F "certificate SHA-256 digest: 30208dd4b5d776194a37447f228ce6a0ec4bf47e3a52e51c2ae37f7fdaa67aff"
+      - name: Generate APK SHA-256 checksum
+        run: |
+          cd build/app/outputs/flutter-apk
+          sha256sum app-release.apk > app-release.apk.sha256
+          cat app-release.apk.sha256
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: taj-mahal-poonak-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-release.apk.sha256
           if-no-files-found: error

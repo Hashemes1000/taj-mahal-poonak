@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'business_tools.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -20,6 +21,66 @@ import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
+
+class NeighborhoodHighlightController extends TextEditingController {
+  NeighborhoodHighlightController({String? text}) : super(text: text);
+
+  static final RegExp _neighborhoods =
+      RegExp(r'پونک|شهرک[\s‌]*نفت|چهار[\s‌]*دیواری|چهاردیواری');
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final source = value.text;
+    final composing = value.composing;
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+
+    TextStyle spanStyle(int start, int end, {Color? background, Color? foreground}) {
+      var result = (style ?? const TextStyle()).copyWith(
+        backgroundColor: background,
+        color: foreground,
+        fontWeight: background == null ? null : FontWeight.w700,
+      );
+      if (withComposing && composing.isValid && !composing.isCollapsed &&
+          composing.start < end && composing.end > start) {
+        result = result.copyWith(decoration: TextDecoration.underline);
+      }
+      return result;
+    }
+
+    for (final match in _neighborhoods.allMatches(source)) {
+      if (match.start > cursor) {
+        spans.add(TextSpan(
+          text: source.substring(cursor, match.start),
+          style: spanStyle(cursor, match.start),
+        ));
+      }
+      final value = match.group(0) ?? '';
+      final isPoonak = value == 'پونک';
+      spans.add(TextSpan(
+        text: value,
+        style: spanStyle(
+          match.start,
+          match.end,
+          background: isPoonak ? const Color(0xFFE5BD55) : const Color(0xFF7E57C2),
+          foreground: isPoonak ? const Color(0xFF352A12) : Colors.white,
+        ),
+      ));
+      cursor = match.end;
+    }
+    if (cursor < source.length) {
+      spans.add(TextSpan(
+        text: source.substring(cursor),
+        style: spanStyle(cursor, source.length),
+      ));
+    }
+    return TextSpan(style: style, children: spans);
+  }
+}
 
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupPath = args['backupPath'] as String;
@@ -2375,6 +2436,29 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
       ])),
       const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('ابزارهای هوشمند خرید و فروش', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 0))),
+                icon: const Icon(Icons.campaign_outlined), label: const Text('آگهی‌ساز'))),
+              const SizedBox(width: 8),
+              Expanded(child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 1))),
+                icon: const Icon(Icons.analytics_outlined), label: const Text('قیمت‌یار'))),
+            ]),
+            const Text('ساخت متن آماده دیوار و مقایسه قیمت فایل‌های مشابه ثبت‌شده',
+              style: TextStyle(fontSize: 11)),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
       phoneSearchPanel(),
       const SizedBox(height: 14),
       Row(children: [
@@ -2996,6 +3080,31 @@ class RecordForm extends StatefulWidget {
   State<RecordForm> createState() => _RecordFormState();
 }
 
+bool isPerMeterPriceSpeech(String text) =>
+    RegExp(r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)').hasMatch(text);
+
+int calculateTotalFilePriceFromSpeech(
+  int spokenPrice, {
+  required bool perMeter,
+  required String areaText,
+}) {
+  if (spokenPrice <= 0) return 0;
+  if (!perMeter) return spokenPrice;
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  var normalized = areaText.trim();
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  if (normalized.startsWith('-') || normalized.startsWith('−')) return 0;
+  final area = double.tryParse(normalized
+      .replaceAll(',', '')
+      .replaceAll('٬', '')
+      .replaceAll('٫', '.')
+      .replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+  return area > 0 ? (area * spokenPrice).round() : 0;
+}
+
 class _RecordFormState extends State<RecordForm> {
   final Map<String, TextEditingController> c = {};
   final List<String> media = [];
@@ -3034,7 +3143,12 @@ class _RecordFormState extends State<RecordForm> {
   @override
   void initState() {
     super.initState();
-    for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    for (final k in keys) {
+      final initial = widget.old?[k]?.toString() ?? '';
+      c[k] = widget.kind == 'فایل' && k == 'address'
+          ? NeighborhoodHighlightController(text: initial)
+          : TextEditingController(text: initial);
+    }
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
       c['price']?.addListener(_recalculatePricePerMeter);
@@ -3405,7 +3519,7 @@ class _RecordFormState extends State<RecordForm> {
     return m?.group(1) ?? '';
   }
 
-  int _filePriceFromSpeech(String source) {
+int _filePriceFromSpeech(String source) {
     var normalized = _digits(source)
         .replaceAll('ي', 'ی')
         .replaceAll('ك', 'ک')
@@ -3533,11 +3647,13 @@ class _RecordFormState extends State<RecordForm> {
       match('ownerPhone', r'(09[0-9]{9})');
       final price = _filePriceFromSpeech(text);
       if (price > 0) {
-        final perMeter = RegExp(r'(?:قیمت\\s*(?:هر\\s*متر|متری)|(?:هر\\s*متر|متری)\\s*(?:قیمت)?)').hasMatch(text);
+        final perMeter = isPerMeterPriceSpeech(text);
         final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
-        final total = perMeter
-            ? ((double.tryParse((c['area']?.text ?? '').replaceAll(',', '').replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0) * price).round()
-            : price;
+        final total = calculateTotalFilePriceFromSpeech(
+          price,
+          perMeter: perMeter,
+          areaText: c['area']?.text ?? '',
+        );
         if (hasMoneyUnit && total > 0) _setVoicePriceFromSpeech(total);
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
