@@ -616,10 +616,15 @@ int money(dynamic v) {
     }
     return total.round();
   }
+  // Plain numeric budgets may already contain grouping separators such as
+  // 705/000/000/000. Parse their digits before the spoken-number fallback,
+  // otherwise the spoken parser can mistake the leading group for 705.
+  final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
+  final numeric = int.tryParse(digits) ?? 0;
+  if (numeric > 0) return numeric;
   final spoken = _spokenPersianMoney(s);
   if (spoken > 0) return spoken;
-  final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
-  return int.tryParse(digits) ?? 0;
+  return 0;
 }
 
 String formatBudgetDisplay(dynamic raw) {
