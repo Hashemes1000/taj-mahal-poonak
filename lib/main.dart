@@ -789,11 +789,22 @@ int spokenFilePriceFromVoice(String source) {
     // number phrase immediately before a monetary scale or currency unit.
     final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
     var endIndex = -1;
+    // Prefer a monetary scale over a trailing currency word. For
+    // «نه میلیارد تومان», the amount ends at «میلیارد», not «تومان».
     for (var i = tokens.length - 1; i >= 0; i--) {
-      if (const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال']
+      if (const ['هزار', 'میلیون', 'میلیارد', 'تریلیون']
           .contains(tokens[i].group(0))) {
         endIndex = i;
         break;
+      }
+    }
+    // Plain numeric amounts may have no scale, e.g. «25000000000 تومان».
+    if (endIndex < 0) {
+      for (var i = tokens.length - 1; i >= 0; i--) {
+        if (const ['تومان', 'تومن', 'ریال'].contains(tokens[i].group(0))) {
+          endIndex = i;
+          break;
+        }
       }
     }
     if (endIndex < 0) return 0;
