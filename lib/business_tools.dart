@@ -275,16 +275,14 @@ class _PriceTabState extends State<_PriceTab> {
     final estimate = enoughSamples && median > 0 ? (median * area).round() : 0, currentPrice = _num(base['price']);
     final diff = currentPrice - estimate;
     final note = beds.isEmpty
-      ? 'تعداد خواب فایل مبنا مشخص نیست؛ برای جلوگیری از مقایسه نامعتبر، برآوردی نمایش داده نمی‌شود'
+      ? 'تعداد خواب فایل مبنا مشخص نیست؛ برای جلوگیری از مقایسه نامعتبر، برآوردی نمایش داده نمی‌شود.'
       : close.length >= 2
-        ? 'مقایسه با فایل‌های هم‌محدوده، هم‌تعداد خواب و متراژ با اختلاف حداکثر ۲۰٪'
-      : sameBedrooms.length >= 2
-        ? 'به‌دلیل کمبود نمونه نزدیک از نظر متراژ، فقط فایل‌های هم‌محدوده و هم‌تعداد خواب مقایسه شده‌اند'
-        : sameBedrooms.length == 1
-          ? 'فقط یک فایل هم‌محدوده و هم‌تعداد خواب پیدا شد؛ برای برآورد معتبر حداقل ۲ نمونه لازم است'
-          : beds.isNotEmpty && samePlace.isNotEmpty
-            ? 'در این محدوده فایل هم‌تعداد خواب کافی پیدا نشد؛ فایل با خواب متفاوت مقایسه نشده است'
-            : 'نمونه هم‌محله‌ای کافی پیدا نشد؛ برای جلوگیری از مقایسه گمراه‌کننده، برآوردی نمایش داده نمی‌شود';
+        ? 'مقایسه فقط با فایل‌های هم‌محدوده، هم‌تعداد خواب و متراژ با اختلاف حداکثر ۱۵٪ انجام شده است.'
+        : sameBedrooms.isNotEmpty
+          ? 'فایل هم‌محله و هم‌تعداد خواب وجود دارد، اما متراژ آن‌ها بیش از ۱۵٪ اختلاف دارد؛ برای جلوگیری از تخمین گمراه‌کننده استفاده نشده‌اند.'
+          : samePlace.isNotEmpty
+            ? 'در این محدوده فایل هم‌تعداد خواب کافی پیدا نشد؛ فایل با خواب متفاوت مقایسه نشده است.'
+            : 'نمونه هم‌محله‌ای معتبر پیدا نشد؛ تخمینی نمایش داده نمی‌شود.';
     return ListView(padding: const EdgeInsets.all(14), children: [
       Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('انتخاب فایل برای تحلیل', style: TextStyle(fontWeight: FontWeight.bold)),
