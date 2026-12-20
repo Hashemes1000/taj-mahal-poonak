@@ -34,6 +34,27 @@ void main() {
       expect(isPerMeterPriceSpeech('هر متر قیمت ۱۵۰ میلیون تومان'), isTrue);
     });
 
+    test('calculates total price from per-meter speech using Persian digits', () {
+      expect(calculateTotalFilePriceFromSpeech(
+        150000000,
+        perMeter: true,
+        areaText: '۸۰',
+      ), 12000000000);
+    });
+
+    test('keeps total-price speech unchanged and rejects missing area', () {
+      expect(calculateTotalFilePriceFromSpeech(
+        12000000000,
+        perMeter: false,
+        areaText: '۸۰',
+      ), 12000000000);
+      expect(calculateTotalFilePriceFromSpeech(
+        150000000,
+        perMeter: true,
+        areaText: '',
+      ), 0);
+    });
+
     test('does not classify total price as per-meter price', () {
       expect(isPerMeterPriceSpeech('قیمت کل ۱۲ میلیارد تومان'), isFalse);
       expect(isPerMeterPriceSpeech('قیمت فایل ۱۲ میلیارد تومان'), isFalse);
