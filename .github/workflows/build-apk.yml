@@ -543,9 +543,16 @@ jobs:
           CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
           printf '%s\n' "$CERTS"
           echo "$CERTS" | grep -F "certificate SHA-256 digest: 30208dd4b5d776194a37447f228ce6a0ec4bf47e3a52e51c2ae37f7fdaa67aff"
+      - name: Generate APK SHA-256 checksum
+        run: |
+          cd build/app/outputs/flutter-apk
+          sha256sum app-release.apk > app-release.apk.sha256
+          cat app-release.apk.sha256
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: taj-mahal-poonak-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-release.apk.sha256
           if-no-files-found: error
