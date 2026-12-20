@@ -3083,6 +3083,28 @@ class RecordForm extends StatefulWidget {
 bool isPerMeterPriceSpeech(String text) =>
     RegExp(r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)').hasMatch(text);
 
+int calculateTotalFilePriceFromSpeech(
+  int spokenPrice, {
+  required bool perMeter,
+  required String areaText,
+}) {
+  if (spokenPrice <= 0) return 0;
+  if (!perMeter) return spokenPrice;
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  var normalized = areaText.trim();
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  if (normalized.startsWith('-') || normalized.startsWith('−')) return 0;
+  final area = double.tryParse(normalized
+      .replaceAll(',', '')
+      .replaceAll('٬', '')
+      .replaceAll('٫', '.')
+      .replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+  return area > 0 ? (area * spokenPrice).round() : 0;
+}
+
 class _RecordFormState extends State<RecordForm> {
   final Map<String, TextEditingController> c = {};
   final List<String> media = [];
@@ -3627,9 +3649,11 @@ int _filePriceFromSpeech(String source) {
       if (price > 0) {
         final perMeter = isPerMeterPriceSpeech(text);
         final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
-        final total = perMeter
-            ? ((double.tryParse((c['area']?.text ?? '').replaceAll(',', '').replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0) * price).round()
-            : price;
+        final total = calculateTotalFilePriceFromSpeech(
+          price,
+          perMeter: perMeter,
+          areaText: c['area']?.text ?? '',
+        );
         if (hasMoneyUnit && total > 0) _setVoicePriceFromSpeech(total);
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
