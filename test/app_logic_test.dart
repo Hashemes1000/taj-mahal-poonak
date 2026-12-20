@@ -178,4 +178,30 @@ void main() {
     });
   });
 
+
+  group('spoken file total price', () {
+    test('extracts total price from the complete natural file-entry sentence', () {
+      const transcript = 'هفتاد متر دو خواب طبقه سه فول امکانات، چهار طبقه دوواحدی چهل میلیارد';
+      expect(spokenFilePriceFromVoice(transcript), 40000000000);
+      expect(spokenFilePriceIsPerMeter(transcript), isFalse);
+    });
+
+    test('recognizes explicit total and per-meter price phrases', () {
+      expect(spokenFilePriceFromVoice('قیمت کل فایل ۲۵ میلیارد تومان'), 25000000000);
+      expect(spokenFilePriceFromVoice('قیمت هر متر ۱۲۰ میلیون'), 120000000);
+      expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت واحد ۲۵ میلیارد'), isFalse);
+    });
+
+    test('does not interpret property measurements alone as a price', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴'), 0);
+      expect(spokenFilePriceFromVoice('قیمت کل فایل نامشخص'), 0);
+    });
+
+    test('keeps Persian spoken billions and ignores ambiguous remainder', () {
+      expect(spokenFilePriceFromVoice('چهل و پنج میلیارد و پانصد'), 45000000000);
+      expect(spokenFilePriceFromVoice('نه میلیارد تومان'), 9000000000);
+    });
+  });
+
 }
