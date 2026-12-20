@@ -3000,6 +3000,10 @@ class _RecordFormState extends State<RecordForm> {
     final clean = value.trim();
     if (controller == null || clean.isEmpty) return;
     final current = controller.text.trim();
+    // In file entry, the first speech-filled value permanently blocks later
+    // speech for this field during the form session, even if the user edits
+    // or clears it manually. Manual TextField editing remains enabled.
+    if (widget.kind == 'فایل' && voiceLockedFields.contains(key)) return;
     // Once a value exists (whether entered manually or filled by speech),
     // later recognition hypotheses must never replace it. Address phrases may
     // accumulate distinct location fragments while the same recording runs.
@@ -3727,7 +3731,9 @@ class _RecordFormState extends State<RecordForm> {
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
           onChanged: (value) {
-            voiceLockedFields.remove(k);
+            // Keep the speech lock for file fields after manual edits. This
+            // prevents later voice chunks from refilling or replacing them.
+            if (widget.kind != 'فایل') voiceLockedFields.remove(k);
             voiceFieldValues.remove(k);
             if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter();
             // Treat customer notes/request as structured input too. The parser
