@@ -80,9 +80,6 @@ List<Map<String, dynamic>> propertyPriceComparisonSamples(
 }
 
 int propertyAskingPricePerMeter(Map<String, dynamic> file) => _ppm(file);
-String generatePropertyAdTitle(Map<String, dynamic> file) => _adTitle(file);
-String generatePropertyAdBody(Map<String, dynamic> file) => _adBody(file);
-
 String _adTitle(Map<String, dynamic> f, {String style = 'طبیعی و حرفه‌ای'}) {
   final facts = <String>[];
   if (_str(f['address']).isNotEmpty) facts.add(_en(f['address']));
