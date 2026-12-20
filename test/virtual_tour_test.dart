@@ -3,6 +3,17 @@ import 'package:taj_mahal_poonak/virtual_tour.dart';
 
 void main() {
   group('virtual tour scene validation', () {
+    test('preserves the order in which videos were selected', () {
+      final scenes = buildTourScenesInSelectionOrder(
+        ['/third.mp4', '/first.mp4', '/second.mp4'],
+        {'/third.mp4': 'اتاق', '/first.mp4': 'پذیرایی', '/second.mp4': 'آشپزخانه'},
+      );
+      expect(scenes.map((scene) => scene['path']).toList(),
+          ['/third.mp4', '/first.mp4', '/second.mp4']);
+      expect(scenes.first['title'], 'اتاق');
+    });
+
+
     test('recognizes supported video files without case sensitivity', () {
       expect(isTourVideoPath('/files/living-room.MP4'), isTrue);
       expect(isTourVideoPath('/files/room.mov'), isTrue);
