@@ -541,7 +541,7 @@ jobs:
           fi
           "$APKSIGNER" verify --verbose "$APK"
           CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
-          printf '%s\\n' "$CERTS"
+          printf '%s\n' "$CERTS"
           echo "$CERTS" | grep -F "Signer #1 certificate SHA-256 digest: 30208dd4b5d776194a37447f228ce6a0ec4bf47e3a52e51c2ae37f7fdaa67aff"
       - name: Upload APK
         uses: actions/upload-artifact@v4
