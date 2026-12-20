@@ -2862,59 +2862,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     });
   }
 
-  int _filePriceFromSpeech(String source) {
-    var normalized = _digits(source)
-        .replaceAll('ي', 'ی')
-        .replaceAll('ك', 'ک')
-        .replaceAll('پونصد', 'پانصد')
-        .replaceAll('٬', '')
-        .replaceAll(',', '')
-        .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
-    const scales = ['هزار', 'میلیون', 'میلیارد'];
-    final cue = RegExp(r'(?:قیمت(?:\s*(?:کل|فایل|واحد|هر\s*متر|متری))?|مبلغ(?:\s*کل)?|کل\s*فایل)')
-        .allMatches(normalized).toList();
-    var scaleIndex = -1;
-    for (var i = tokens.length - 1; i >= 0; i--) {
-      if (scales.contains(tokens[i].group(0))) {
-        scaleIndex = i;
-        break;
-      }
-    }
-    if (scaleIndex >= 0 && scales.contains(tokens[scaleIndex].group(0))) {
-      var start = scaleIndex - 1;
-      if (start < 0) return 0;
-      final last = tokens[start].group(0)!;
-      if (int.tryParse(last) == null) {
-        while (start > 0) {
-          final previous = tokens[start - 1].group(0)!;
-          if (previous == 'و' || _persianNumberWords(previous) > 0) {
-            start--;
-          } else {
-            break;
-          }
-        }
-      }
-      final phrase = tokens.sublist(start, scaleIndex).map((m) => m.group(0)!).join(' ');
-      final scale = tokens[scaleIndex].group(0)!;
-      final multiplier = scale == 'میلیارد' ? 1000000000 : scale == 'میلیون' ? 1000000 : 1000;
-      final numeric = int.tryParse(phrase);
-      if (numeric != null) return numeric * multiplier;
-      final words = _persianNumberWords('$phrase $scale');
-      return words > 0 ? words : 0;
-    }
-    if (cue.isNotEmpty) {
-      final tail = normalized.substring(cue.last.end);
-      final explicit = RegExp(r'[0-9]{5,}').firstMatch(tail);
-      if (explicit != null) return int.tryParse(explicit.group(0)!) ?? 0;
-    }
-    final currencyMatch = RegExp(r'([0-9]{5,})\s*(?:تومان|تومن|ریال)').allMatches(normalized).toList();
-    if (currencyMatch.isNotEmpty) return int.tryParse(currencyMatch.last.group(1)!) ?? 0;
-    return 0;
-  }
-
   String _toman(int value) {
     final raw = value.toString();
     final buffer = StringBuffer();
@@ -3456,6 +3403,59 @@ class _RecordFormState extends State<RecordForm> {
     if (words > 0) return words.toString();
     final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
     return m?.group(1) ?? '';
+  }
+
+  int _filePriceFromSpeech(String source) {
+    var normalized = _digits(source)
+        .replaceAll('ي', 'ی')
+        .replaceAll('ك', 'ک')
+        .replaceAll('پونصد', 'پانصد')
+        .replaceAll('٬', '')
+        .replaceAll(',', '')
+        .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
+    const scales = ['هزار', 'میلیون', 'میلیارد'];
+    final cue = RegExp(r'(?:قیمت(?:\s*(?:کل|فایل|واحد|هر\s*متر|متری))?|مبلغ(?:\s*کل)?|کل\s*فایل)')
+        .allMatches(normalized).toList();
+    var scaleIndex = -1;
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      if (scales.contains(tokens[i].group(0))) {
+        scaleIndex = i;
+        break;
+      }
+    }
+    if (scaleIndex >= 0 && scales.contains(tokens[scaleIndex].group(0))) {
+      var start = scaleIndex - 1;
+      if (start < 0) return 0;
+      final last = tokens[start].group(0)!;
+      if (int.tryParse(last) == null) {
+        while (start > 0) {
+          final previous = tokens[start - 1].group(0)!;
+          if (previous == 'و' || _persianNumberWords(previous) > 0) {
+            start--;
+          } else {
+            break;
+          }
+        }
+      }
+      final phrase = tokens.sublist(start, scaleIndex).map((m) => m.group(0)!).join(' ');
+      final scale = tokens[scaleIndex].group(0)!;
+      final multiplier = scale == 'میلیارد' ? 1000000000 : scale == 'میلیون' ? 1000000 : 1000;
+      final numeric = int.tryParse(phrase);
+      if (numeric != null) return numeric * multiplier;
+      final words = _persianNumberWords('$phrase $scale');
+      return words > 0 ? words : 0;
+    }
+    if (cue.isNotEmpty) {
+      final tail = normalized.substring(cue.last.end);
+      final explicit = RegExp(r'[0-9]{5,}').firstMatch(tail);
+      if (explicit != null) return int.tryParse(explicit.group(0)!) ?? 0;
+    }
+    final currencyMatch = RegExp(r'([0-9]{5,})\s*(?:تومان|تومن|ریال)').allMatches(normalized).toList();
+    if (currencyMatch.isNotEmpty) return int.tryParse(currencyMatch.last.group(1)!) ?? 0;
+    return 0;
   }
 
   String _toman(int value) {
