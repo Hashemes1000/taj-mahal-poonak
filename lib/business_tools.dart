@@ -174,7 +174,7 @@ class _PriceTabState extends State<_PriceTab> {
     if (base == null) return const Center(child: Padding(
       padding: EdgeInsets.all(24), child: Text('برای تحلیل قیمت، حداقل یک فایل فعال با متراژ و قیمت معتبر لازم است.', textAlign: TextAlign.center)));
     final area = _area(base['area']), beds = _str(base['bedrooms']), place = _place(_str(base['address']));
-    final samePlace = all.where((f) => place.isNotEmpty && _place(_str(f['address'])) == place).toList();
+    final samePlace = all.where((f) => place.isNotEmpty && _str(f['recordId']) != _str(base['recordId']) && _place(_str(f['address'])) == place).toList();
     final close = samePlace.where((f) {
       final a = _area(f['area']);
       return a >= area * .8 && a <= area * 1.2 && (beds.isEmpty || _str(f['bedrooms']) == beds);
