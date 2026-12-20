@@ -24,84 +24,115 @@ int _ppm(Map<String, dynamic> f) {
   return p > 0 && a > 0 ? (p / a).round() : _num(f['pricePerMeter']);
 }
 String _place(String s) {
-  final t = _en(s).replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll('‌', '').replaceAll(RegExp(r'\s+'), '');
-  for (final p in ['شهرکهما','همیلا','پونک','جنتآباد','جنتاباد','شهرکنفت','چهاردیواری','سردار','گیشا','باغفیض','میرزابابایی','کمالی','بنفشه','شهران','اباذر','سازمانبرنامه','اشرفیاصفهانی']) {
-    if (t.contains(p)) return p;
+  final t = _en(s).replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+      .replaceAll('‌', '').replaceAll(RegExp(r'[\\s،,/_-]+'), '');
+  const aliases = <String, List<String>>{
+    'شهرک نفت': ['شهرکنفت'], 'چهاردیواری': ['چهاردیواری'],
+    'شهرک هما': ['شهرکهما'], 'همیلا': ['همیلا'],
+    'پونک': ['پونک', 'میرزابابایی'],
+    'جنت آباد': ['جنتآباد', 'جنتاباد'],
+    'سردار جنگل': ['سردار'], 'گیشا': ['گیشا'],
+    'باغ فیض': ['باغفیض'], 'شهران': ['شهران'],
+    'اباذر': ['اباذر'], 'سازمان برنامه': ['سازمانبرنامه'],
+    'اشرفی اصفهانی': ['اشرفیاصفهانی'], 'کمالی': ['کمالی'], 'بنفشه': ['بنفشه'],
+  };
+  for (final entry in aliases.entries) {
+    if (entry.value.any(t.contains)) return entry.key;
   }
   return '';
 }
+String _bedrooms(dynamic value) => _en(value).replaceAll(RegExp(r'[^0-9]'), '');
+double _areaRatio(double a, double b) => a <= 0 || b <= 0 ? 0 : a / b;
+
 List<Map<String, dynamic>> propertyPriceComparisonSamples(
   Map<String, dynamic> base,
   List<Map<String, dynamic>> files,
 ) {
   final place = _place(_str(base['address']));
-  if (place.isEmpty) return <Map<String, dynamic>>[];
+  final baseArea = _area(base['area']);
+  final beds = _bedrooms(base['bedrooms']);
+  if (place.isEmpty || baseArea <= 0 || beds.isEmpty) return <Map<String, dynamic>>[];
   final baseId = _str(base['recordId']);
-  final beds = _str(base['bedrooms']);
-  final samePlace = files.where((file) {
+  final candidates = files.where((file) {
     final id = _str(file['recordId']);
+    final candidateArea = _area(file['area']);
+    final ratio = _areaRatio(candidateArea, baseArea);
     return !identical(file, base) &&
       (baseId.isEmpty || id != baseId) &&
       file['archived'] != true &&
-      _area(file['area']) > 0 &&
+      candidateArea > 0 && ratio >= .85 && ratio <= 1.15 &&
       _ppm(file) > 0 &&
-      _place(_str(file['address'])) == place;
+      _place(_str(file['address'])) == place &&
+      _bedrooms(file['bedrooms']) == beds;
   }).toList();
-  // Never mix unknown bedroom counts or Persian/Arabic digit variants.
-  final sameBedrooms = beds.isEmpty
-    ? <Map<String, dynamic>>[]
-    : samePlace.where((file) => _en(_str(file['bedrooms'])) == _en(beds)).toList();
-  final close = sameBedrooms.where((file) {
-    final area = _area(file['area']);
-    final baseArea = _area(base['area']);
-    return area >= baseArea * .8 && area <= baseArea * 1.2;
-  }).toList();
-  return close.length >= 2 ? close : sameBedrooms;
+  candidates.sort((a, b) {
+    final areaOrder = (_area(a['area']) - baseArea).abs()
+        .compareTo((_area(b['area']) - baseArea).abs());
+    if (areaOrder != 0) return areaOrder;
+    final ageA = _num(a['buildingAge']), ageB = _num(b['buildingAge']);
+    final baseAge = _num(base['buildingAge']);
+    if (ageA > 0 && ageB > 0 && baseAge > 0) {
+      return (ageA - baseAge).abs().compareTo((ageB - baseAge).abs());
+    }
+    return 0;
+  });
+  return candidates;
 }
 
 int propertyAskingPricePerMeter(Map<String, dynamic> file) => _ppm(file);
 String generatePropertyAdTitle(Map<String, dynamic> file) => _adTitle(file);
 String generatePropertyAdBody(Map<String, dynamic> file) => _adBody(file);
 
-String _adTitle(Map<String, dynamic> f) {
-  final bits = <String>[];
-  if (_str(f['address']).isNotEmpty) bits.add(_en(f['address']));
-  if (_str(f['area']).isNotEmpty) bits.add(_en(f['area']) + ' متر');
-  if (_str(f['bedrooms']).isNotEmpty) bits.add(_en(f['bedrooms']) + ' خواب');
-  final base = bits.isEmpty ? 'فایل ویژه خرید' : bits.join(' | ');
+String _adTitle(Map<String, dynamic> f, {String style = 'طبیعی و حرفه‌ای'}) {
+  final facts = <String>[];
+  if (_str(f['address']).isNotEmpty) facts.add(_en(f['address']));
+  if (_area(f['area']) > 0) facts.add(_en(f['area']) + ' متر');
+  if (_bedrooms(f['bedrooms']).isNotEmpty) facts.add(_bedrooms(f['bedrooms']) + ' خواب');
   final features = _str(f['features']);
-  if (features.contains('غرق نور')) return base + ' | غرق نور';
-  if (features.contains('ویوی ابدی')) return base + ' | ویوی ابدی';
-  if (_str(f['renovation']).contains('کامل')) return base + ' | فول بازسازی';
-  return base + ' | مناسب خرید';
-}
-String _adBody(Map<String, dynamic> f) {
-  final lines = <String>[];
-  void add(String label, dynamic value, [String suffix = '']) {
-    final v = _en(value).trim();
-    if (v.isNotEmpty && v != '0') lines.add(label + ': ' + v + suffix);
+  String highlight = '';
+  for (final phrase in ['غرق نور', 'ویوی ابدی', 'بدون دیوار مشترک', 'نقشه مهندسی', 'سالن پرده‌خور', 'فول امکانات']) {
+    if (features.contains(phrase)) { highlight = phrase; break; }
   }
-  if (_str(f['address']).isNotEmpty) lines.add('محدوده: ' + _en(f['address']));
-  add('متراژ', f['area'], ' متر'); add('تعداد خواب', f['bedrooms']);
-  add('طبقه', f['floor']); add('تعداد واحد در هر طبقه', f['unitCount']);
-  add('سن بنا', f['buildingAge'], ' سال'); add('نما', f['facade']);
+  if (highlight.isEmpty && _str(f['renovation']).contains('کامل')) highlight = 'فول بازسازی';
+  if (style == 'جذاب و کنجکاوی‌برانگیز' && highlight.isNotEmpty) facts.add(highlight);
+  return facts.isEmpty ? 'فایل ویژه خرید' : facts.join(' | ');
+}
+String _adBody(Map<String, dynamic> f, {String style = 'طبیعی و حرفه‌ای'}) {
+  final lines = <String>[];
+  final intro = <String>[];
+  if (_str(f['address']).isNotEmpty) intro.add('در محدوده ' + _en(f['address']));
+  if (_area(f['area']) > 0) intro.add('یک واحد ' + _en(f['area']) + ' متری');
+  if (_bedrooms(f['bedrooms']).isNotEmpty) intro.add(_bedrooms(f['bedrooms']) + ' خوابه');
+  if (intro.isNotEmpty) lines.add(intro.join('، ') + ' برای خرید ارائه شده است.');
+  final specs = <String>[];
+  if (_str(f['floor']).isNotEmpty && _str(f['floor']) != '0') specs.add('طبقه ' + _en(f['floor']));
+  if (_str(f['unitCount']).isNotEmpty && _str(f['unitCount']) != '0') specs.add(_en(f['unitCount']) + ' واحد در هر طبقه');
+  if (_str(f['buildingAge']).isNotEmpty && _str(f['buildingAge']) != '0') specs.add(_en(f['buildingAge']) + ' سال ساخت');
+  if (_str(f['facade']).isNotEmpty) specs.add('نمای ' + _en(f['facade']));
+  if (specs.isNotEmpty) lines.add(specs.join('، ') + '.');
   final amenities = <String>[];
   for (final entry in {'parking':'پارکینگ','elevator':'آسانسور','storage':'انباری','balcony':'بالکن'}.entries) {
     final v = _str(f[entry.key]);
-    if (v.isNotEmpty && v != 'ندارد' && v != 'خیر') amenities.add(entry.value);
+    if (v == 'دارد' || v == 'بله') amenities.add(entry.value);
   }
-  if (amenities.isNotEmpty) lines.add('امکانات: ' + amenities.join('، '));
-  add('وضعیت بازسازی', f['renovation']);
-  if (_str(f['features']).isNotEmpty) lines.add('ویژگی‌ها: ' + _en(f['features']));
+  if (amenities.isNotEmpty) lines.add('امکانات: ' + amenities.join('، ') + '.');
+  if (_str(f['renovation']).isNotEmpty) lines.add('وضعیت بازسازی: ' + _en(f['renovation']) + '.');
+  if (_str(f['features']).isNotEmpty) lines.add(_en(f['features']).replaceAll(RegExp(r'[،,؛; ]+$'), '') + '.');
   final total = _num(f['price']), ppm = _ppm(f);
   if (total > 0) lines.add('قیمت کل: ' + _price(total));
   if (ppm > 0) lines.add('قیمت هر متر: ' + _price(ppm));
-  lines.addAll(['', 'برای دریافت اطلاعات بیشتر و هماهنگی بازدید تماس بگیرید.',
-    'با یک تماس، چند فایل مشابه را هم بازدید کنید.', '',
-    'اسماعیلی | مشاور تخصصی خرید و فروش منطقه 2 و 5',
+  if (style == 'رسمی و دقیق') {
+    lines.addAll(['', 'جهت دریافت جزئیات و هماهنگی بازدید تماس بگیرید.']);
+  } else {
+    lines.addAll(['', 'برای دریافت اطلاعات بیشتر و هماهنگی بازدید تماس بگیرید.',
+      'با یک تماس، چند فایل مشابه را هم بازدید کنید.']);
+  }
+  lines.addAll(['', 'اسماعیلی | مشاور تخصصی خرید و فروش منطقه 2 و 5',
     'املاک تاج محل | شعبه پونک، میرزابابایی']);
-  return lines.join('\n');
+  return lines.join('\\n');
 }
+String generatePropertyAdTitle(Map<String, dynamic> file, {String style = 'طبیعی و حرفه‌ای'}) => _adTitle(file, style: style);
+String generatePropertyAdBody(Map<String, dynamic> file, {String style = 'طبیعی و حرفه‌ای'}) => _adBody(file, style: style);
 
 class TajMahalBusinessToolsPage extends StatelessWidget {
   final List<Map<String, dynamic>> files;
@@ -129,6 +160,7 @@ class _AdTab extends StatefulWidget {
 }
 class _AdTabState extends State<_AdTab> {
   String? selected;
+  String adStyle = 'طبیعی و حرفه‌ای';
   final title = TextEditingController(), body = TextEditingController();
   List<Map<String, dynamic>> get records => widget.files.where((f) => f['archived'] != true).toList();
   Map<String, dynamic>? get current {
@@ -143,7 +175,7 @@ class _AdTabState extends State<_AdTab> {
   @override
   void dispose() { title.dispose(); body.dispose(); super.dispose(); }
   void _choose(Map<String, dynamic> f) {
-    setState(() { selected = _str(f['recordId']); title.text = _adTitle(f); body.text = _adBody(f); });
+    setState(() { selected = _str(f['recordId']); title.text = _adTitle(f, style: adStyle); body.text = _adBody(f, style: adStyle); });
   }
   Future<void> _copy(String value, String label) async {
     if (value.trim().isEmpty) return;
@@ -166,6 +198,26 @@ class _AdTabState extends State<_AdTab> {
           onChanged: (id) { if (id == null) return; _choose(all.firstWhere((f) => _str(f['recordId']) == id)); },
         ),
       ]))),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        value: adStyle,
+        decoration: const InputDecoration(labelText: 'سبک نگارش آگهی', border: OutlineInputBorder()),
+        items: const [
+          DropdownMenuItem(value: 'طبیعی و حرفه‌ای', child: Text('طبیعی و حرفه‌ای')),
+          DropdownMenuItem(value: 'جذاب و کنجکاوی‌برانگیز', child: Text('جذاب و کنجکاوی‌برانگیز')),
+          DropdownMenuItem(value: 'رسمی و دقیق', child: Text('رسمی و دقیق')),
+        ],
+        onChanged: (value) {
+          if (value == null) return;
+          setState(() {
+            adStyle = value;
+            if (file != null) {
+              title.text = _adTitle(file, style: adStyle);
+              body.text = _adBody(file, style: adStyle);
+            }
+          });
+        },
+      ),
       const SizedBox(height: 10),
       TextField(controller: title, maxLines: 2, decoration: InputDecoration(
         labelText: 'عنوان آگهی', border: const OutlineInputBorder(),
@@ -216,12 +268,10 @@ class _PriceTabState extends State<_PriceTab> {
       ? <Map<String, dynamic>>[]
       : samePlace.where((f) => _en(_str(f['bedrooms'])) == _en(beds)).toList();
     final comps = propertyPriceComparisonSamples(base, all);
-    final close = comps.where((f) {
-      final a = _area(f['area']);
-      return a >= area * .8 && a <= area * 1.2;
-    }).toList();
+    final close = comps;
     final values = comps.map(_ppm).where((v) => v > 0).toList()..sort();
     final enoughSamples = values.length >= 2;
+    final confidence = values.length >= 5 ? 'متوسط؛ ۵ نمونه یا بیشتر' : values.length >= 3 ? 'محدود؛ ۳ تا ۴ نمونه' : values.length == 2 ? 'پایین؛ فقط ۲ نمونه' : 'قابل تعیین نیست';
     final median = !enoughSamples ? 0 : values.length.isOdd ? values[values.length ~/ 2] :
       ((values[values.length ~/ 2 - 1] + values[values.length ~/ 2]) / 2).round();
     final low = values.isEmpty ? 0 : values.first, high = values.isEmpty ? 0 : values.last;
@@ -260,6 +310,7 @@ class _PriceTabState extends State<_PriceTab> {
         const SizedBox(height: 10),
         _row('کمترین قیمت هر متر', values.isEmpty ? 'نمونه‌ای نیست' : _price(low)),
         _row('میانه قیمت هر متر', enoughSamples ? _price(median) : 'حداقل ۲ نمونه لازم است', strong: true),
+        _row('سطح اطمینان', confidence),
         _row('بیشترین قیمت هر متر', values.isEmpty ? 'نمونه‌ای نیست' : _price(high)),
         const Divider(),
         _row('برآورد کل برای ' + _en(base['area']) + ' متر', enoughSamples ? _price(estimate) : 'داده کافی نیست', strong: true),
@@ -276,7 +327,7 @@ class _PriceTabState extends State<_PriceTab> {
         trailing: Text(_price(_ppm(f)), textAlign: TextAlign.end, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
         onTap: () => setState(() => selected = _str(f['recordId']))))),
       const SizedBox(height: 8),
-      Text('این تحلیل فقط از قیمت‌های پیشنهادی فایل‌های ثبت‌شده در برنامه استفاده می‌کند؛ قیمت معامله قطعی یا آمار رسمی بازار نیست. دقت نتیجه به تعداد و کیفیت نمونه‌ها بستگی دارد.',
+      Text('این تحلیل فقط از قیمت‌های پیشنهادی فایل‌های ثبت‌شده در برنامه استفاده می‌کند؛ قیمت معامله قطعی یا آمار رسمی بازار نیست. سطح اطمینان با تعداد نمونه‌ها نمایش داده می‌شود و به معنی تضمین صحت قیمت نیست.',
         style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
     ]);
   }
