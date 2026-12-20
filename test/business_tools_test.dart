@@ -71,7 +71,34 @@ void main() {
       expect(propertyPriceComparisonSamples(base, files), isEmpty);
     });
 
-    test('includes only available amenities and English digits', () {
+
+    test('normalizes neighborhood spelling and address variants before comparison', () {
+      final base = <String, dynamic>{
+        'recordId': 'base', 'address': 'شهرک نفت، خیابان نمونه', 'area': '80',
+        'bedrooms': '2', 'price': '12000000000',
+      };
+      final files = <Map<String, dynamic>>[
+        base,
+        {'recordId': 'oil-1', 'address': 'شهرکنفت', 'area': '82', 'bedrooms': '۲', 'price': '12300000000'},
+        {'recordId': 'other', 'address': 'چهار دیواری', 'area': '80', 'bedrooms': '2', 'price': '12000000000'},
+      ];
+      expect(propertyPriceComparisonSamples(base, files).map((f) => f['recordId']).toSet(), {'oil-1'});
+    });
+
+    test('rejects negative price and area values instead of turning them positive', () {
+      final base = <String, dynamic>{
+        'recordId': 'base', 'address': 'پونک', 'area': '80', 'bedrooms': '2',
+        'price': '12000000000',
+      };
+      final files = <Map<String, dynamic>>[
+        base,
+        {'recordId': 'negative-price', 'address': 'پونک', 'area': '80', 'bedrooms': '2', 'price': '-12000000000'},
+        {'recordId': 'negative-area', 'address': 'پونک', 'area': '-80', 'bedrooms': '2', 'price': '12000000000'},
+        {'recordId': 'valid', 'address': 'پونک', 'area': '82', 'bedrooms': '2', 'price': '12300000000'},
+      ];
+      expect(propertyPriceComparisonSamples(base, files).map((f) => f['recordId']).toSet(), {'valid'});
+    });
+\n    test('includes only available amenities and English digits', () {
       final body = generatePropertyAdBody(file);
       expect(body, contains('پارکینگ، آسانسور، انباری'));
       expect(body, isNot(contains('بالکن')));
