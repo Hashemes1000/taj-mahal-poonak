@@ -2869,13 +2869,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         .replaceAll('پونصد', 'پانصد')
         .replaceAll('٬', '')
         .replaceAll(',', '')
-        .replaceAll(RegExp(r'[\\u200c\\u200dـ]+'), ' ')
-        .replaceAll(RegExp(r'\\s+'), ' ')
+        .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
     const scales = ['هزار', 'میلیون', 'میلیارد'];
-    const currency = ['تومان', 'تومن', 'ریال'];
-    final cue = RegExp(r'(?:قیمت(?:\\s*(?:کل|فایل|واحد|هر\\s*متر|متری))?|مبلغ(?:\\s*کل)?|کل\\s*فایل)')
+    final cue = RegExp(r'(?:قیمت(?:\s*(?:کل|فایل|واحد|هر\s*متر|متری))?|مبلغ(?:\s*کل)?|کل\s*فایل)')
         .allMatches(normalized).toList();
     var scaleIndex = -1;
     for (var i = tokens.length - 1; i >= 0; i--) {
@@ -2911,7 +2910,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final explicit = RegExp(r'[0-9]{5,}').firstMatch(tail);
       if (explicit != null) return int.tryParse(explicit.group(0)!) ?? 0;
     }
-    final currencyMatch = RegExp(r'([0-9]{5,})\\s*(?:تومان|تومن|ریال)').allMatches(normalized).toList();
+    final currencyMatch = RegExp(r'([0-9]{5,})\s*(?:تومان|تومن|ریال)').allMatches(normalized).toList();
     if (currencyMatch.isNotEmpty) return int.tryParse(currencyMatch.last.group(1)!) ?? 0;
     return 0;
   }
