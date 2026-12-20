@@ -2855,6 +2855,7 @@ class _RecordFormState extends State<RecordForm> {
   final Set<String> voiceLockedFields = <String>{};
   final Set<String> voiceTransferredFields = <String>{};
   final Map<String, String> voiceFieldValues = <String, String>{};
+  bool _manualPricePerMeter = false;
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
@@ -2904,7 +2905,7 @@ class _RecordFormState extends State<RecordForm> {
   String get draftKey => 'taj_draft_${widget.kind}_${widget.old?['createdAt'] ?? 'new'}';
 
   void _recalculatePricePerMeter() {
-    if (widget.kind != 'فایل') return;
+    if (widget.kind != 'فایل' || _manualPricePerMeter) return;
     final area = parseFileArea(c['area']?.text);
     final totalPrice = money(c['price']?.text);
     final target = c['pricePerMeter'];
@@ -3861,16 +3862,21 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
-          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && k == 'pricePerMeter'),
+          readOnly: widget.kind == 'پیگیری' && (k == 'date' || k == 'time'),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
           onChanged: (value) {
-            // Keep the speech lock for file fields after manual edits. This
-            // prevents later voice chunks from refilling or replacing them.
-            if (widget.kind != 'فایل') voiceLockedFields.remove(k);
+            // File fields remain manually editable. Voice locks are deliberately
+            // retained so later speech chunks cannot change values already filled
+            // by voice; keyboard edits always apply normally.
             voiceFieldValues.remove(k);
-            if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter();
+            if (widget.kind == 'فایل' && k == 'pricePerMeter') {
+              _manualPricePerMeter = true;
+            }
+            if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) {
+              _recalculatePricePerMeter();
+            }
             // Treat customer notes/request as structured input too. The parser
             // only fills empty fields, so manually entered values are preserved.
             if (widget.kind == 'مشتری' && (k == 'notes' || k == 'request')) {
