@@ -1,7 +1,7 @@
 name: taj_mahal_poonak
 description: Persian offline real-estate assistant for Taj Mahal Poonak.
 publish_to: "none"
-version: 1.0.0+1
+version: 1.0.1+1
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
