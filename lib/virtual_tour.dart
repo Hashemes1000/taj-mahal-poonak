@@ -5,6 +5,22 @@ import 'package:video_player/video_player.dart';
 bool isTourVideoPath(String path) =>
     RegExp(r'\.(mp4|mov|m4v|3gp|mkv|webm)$', caseSensitive: false).hasMatch(path);
 
+List<Map<String, dynamic>> buildTourScenesInSelectionOrder(
+  Iterable<String> selectedPaths,
+  Map<String, String> titles,
+) {
+  final result = <Map<String, dynamic>>[];
+  for (final path in selectedPaths) {
+    if (!isTourVideoPath(path) || result.length >= 4) continue;
+    final title = (titles[path] ?? '').trim();
+    result.add(<String, dynamic>{
+      'path': path,
+      'title': title.isEmpty ? 'فضای ${result.length + 1}' : title,
+    });
+  }
+  return result;
+}
+
 List<Map<String, dynamic>> normalizeTourScenes(dynamic raw) {
   if (raw is! List) return <Map<String, dynamic>>[];
   final result = <Map<String, dynamic>>[];
@@ -127,14 +143,7 @@ class _VirtualTourSetupPageState extends State<VirtualTourSetupPage> {
                     Expanded(
                       child: FilledButton.icon(
                         onPressed: selected.isEmpty ? null : () {
-                          final result = <Map<String, dynamic>>[];
-                          for (final path in videos) {
-                            if (!selected.contains(path)) continue;
-                            result.add(<String, dynamic>{
-                              'path': path,
-                              'title': (titles[path] ?? '').trim().isEmpty ? 'فضای ${result.length + 1}' : titles[path]!.trim(),
-                            });
-                          }
+                          final result = buildTourScenesInSelectionOrder(selected, titles);
                           Navigator.pop(context, result);
                         },
                         icon: const Icon(Icons.check),
