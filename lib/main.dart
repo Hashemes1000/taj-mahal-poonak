@@ -3137,10 +3137,11 @@ class _RecordFormState extends State<RecordForm> {
         _setVoiceField('facade', value.contains('مرمر') ? 'مرمر' : value);
       }
       match('ownerPhone', r'(09[0-9]{9})');
-      final price = _amountFromSpeech(text);
-      final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
-      if (price.isNotEmpty) {
-        final n = int.tryParse(price) ?? 0;
+      // Interim recognition hypotheses must never lock an incorrect file price.
+      // Commit the price only from the completed transcript, using its price phrase.
+      if (!fromSpeech || finalChunk) {
+        final n = spokenFilePriceFromVoice(text);
+        final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
         if (n > 0) {
           if (perMeter) {
             _setVoiceField('pricePerMeter', _toman(n));
