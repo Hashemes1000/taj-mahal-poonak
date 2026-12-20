@@ -10,8 +10,16 @@ String _en(dynamic value) {
   for (var i = 0; i < 10; i++) { s = s.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i'); }
   return s;
 }
-int _num(dynamic v) {\n  final raw = _en(v).trim();\n  if (raw.startsWith('-') || raw.startsWith('−')) return 0;\n  return int.tryParse(raw.replaceAll(',', '').replaceAll('٬', '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;\n}
-double _area(dynamic v) {\n  final raw = _en(v).trim();\n  if (raw.startsWith('-') || raw.startsWith('−')) return 0;\n  return double.tryParse(raw.replaceAll(',', '').replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;\n}
+int _num(dynamic v) {
+  final raw = _en(v).trim();
+  if (raw.startsWith('-') || raw.startsWith('−')) return 0;
+  return int.tryParse(raw.replaceAll(',', '').replaceAll('٬', '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+}
+double _area(dynamic v) {
+  final raw = _en(v).trim();
+  if (raw.startsWith('-') || raw.startsWith('−')) return 0;
+  return double.tryParse(raw.replaceAll(',', '').replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+}
 String _group(int n) {
   final s = n.toString(); final b = StringBuffer();
   for (var i = 0; i < s.length; i++) { if (i > 0 && (s.length - i) % 3 == 0) b.write(','); b.write(s[i]); }
