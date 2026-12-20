@@ -609,7 +609,7 @@ int spokenFilePriceFromVoice(String source) {
       if (int.tryParse(previous) != null) {
         // Include a numeric amount immediately before its scale (e.g. 850
         // million), but stop before an earlier property number.
-        if (startIndex == endIndex - 1) startIndex--;
+        startIndex--;
         break;
       }
       if (previous == 'و' || _persianNumberValue(previous) > 0) {
