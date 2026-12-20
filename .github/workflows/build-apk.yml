@@ -2,7 +2,7 @@ name: Build Taj Mahal Poonak APK
 
 on:
   push:
-    branches: [main, feat/ad-builder-price-guide]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
