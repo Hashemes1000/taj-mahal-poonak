@@ -98,7 +98,8 @@ void main() {
       ];
       expect(propertyPriceComparisonSamples(base, files).map((f) => f['recordId']).toSet(), {'valid'});
     });
-\n    test('includes only available amenities and English digits', () {
+
+    test('includes only available amenities and English digits', () {
       final body = generatePropertyAdBody(file);
       expect(body, contains('پارکینگ، آسانسور، انباری'));
       expect(body, isNot(contains('بالکن')));
