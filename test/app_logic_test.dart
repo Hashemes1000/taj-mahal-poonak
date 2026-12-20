@@ -4,6 +4,29 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:taj_mahal_poonak/main.dart';
 
 void main() {
+  testWidgets('highlights only the requested neighborhoods in the file address field', (tester) async {
+    final controller = NeighborhoodHighlightController(
+      text: 'پونک، شهرک نفت، چهاردیواری، جنت‌آباد',
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: TextField(controller: controller)),
+    ));
+    final field = tester.element(find.byType(TextField));
+    final span = controller.buildTextSpan(
+      context: field,
+      style: const TextStyle(),
+      withComposing: false,
+    );
+    final highlighted = span.children!.whereType<TextSpan>()
+        .where((part) => part.style?.backgroundColor != null).toList();
+    expect(highlighted.map((part) => part.text).toList(),
+        ['پونک', 'شهرک نفت', 'چهاردیواری']);
+    expect(highlighted.first.style?.backgroundColor, const Color(0xFFE5BD55));
+    expect(highlighted[1].style?.backgroundColor, const Color(0xFF7E57C2));
+    expect(highlighted[2].style?.backgroundColor, const Color(0xFF7E57C2));
+    controller.dispose();
+  });
+
   group('spoken per-meter price detection', () {
     test('recognizes Persian per-meter price phrases', () {
       expect(isPerMeterPriceSpeech('قیمت هر متر ۱۵۰ میلیون تومان'), isTrue);
