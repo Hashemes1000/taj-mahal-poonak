@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'business_tools.dart';
+import 'virtual_tour.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -3025,10 +3026,43 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     );
   }
 
+
+  Future<void> _saveVirtualTour(
+    Map<String, dynamic> record,
+    int index,
+    List<Map<String, dynamic>> scenes,
+  ) async {
+    final currentIndex = files.indexWhere((item) =>
+        item['recordId'] != null && item['recordId'] == record['recordId']);
+    final targetIndex = currentIndex >= 0 ? currentIndex : index;
+    if (targetIndex < 0 || targetIndex >= files.length) {
+      throw StateError('پرونده ملک برای ذخیره تور پیدا نشد.');
+    }
+    final target = files[targetIndex];
+    final previous = Map<String, dynamic>.from(target);
+    target['tourScenes'] = scenes.map((scene) => Map<String, dynamic>.from(scene)).toList();
+    target['tourUpdatedAt'] = DateTime.now().toIso8601String();
+    try {
+      await persist();
+      if (mounted) setState(() {});
+    } catch (error) {
+      target
+        ..clear()
+        ..addAll(previous);
+      if (mounted) setState(() {});
+      rethrow;
+    }
+  }
+
   Future<void> openRecordPreview(String kind, Map<String, dynamic> record, int index) async {
     final editRequested = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => RecordPreviewPage(kind: kind, record: record, onCall: _callPhone)),
+      MaterialPageRoute(builder: (_) => RecordPreviewPage(
+        kind: kind,
+        record: record,
+        onCall: _callPhone,
+        onSaveTour: (scenes) => _saveVirtualTour(record, index, scenes),
+      )),
     );
     if (editRequested == true && mounted) {
       edit(kind, old: record, index: index);
@@ -4267,7 +4301,8 @@ class RecordPreviewPage extends StatelessWidget {
   final String kind;
   final Map<String, dynamic> record;
   final Future<void> Function(String) onCall;
-  const RecordPreviewPage({super.key, required this.kind, required this.record, required this.onCall});
+  final Future<void> Function(List<Map<String, dynamic>>) onSaveTour;
+  const RecordPreviewPage({super.key, required this.kind, required this.record, required this.onCall, required this.onSaveTour});
 
   String _createdDate() {
     final parsed = DateTime.tryParse((record['createdAt'] ?? '').toString());
@@ -4348,6 +4383,69 @@ class RecordPreviewPage extends StatelessWidget {
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(14), children: [
+
+        if (kind == 'فایل') ...[
+          Builder(builder: (context) {
+            final scenes = normalizeTourScenes(record['tourScenes']);
+            final videos = media.where(isTourVideoPath).toList();
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    const Icon(Icons.view_in_ar_outlined, color: brand),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('تور مجازی ملک', style: Theme.of(context).textTheme.titleMedium)),
+                    if (scenes.isNotEmpty) Text('${scenes.length} فضا'),
+                  ]),
+                  const SizedBox(height: 8),
+                  if (scenes.isNotEmpty)
+                    FilledButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => VirtualTourViewerPage(scenes: scenes),
+                      )),
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: const Text('مشاهده تور مجازی'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: videos.isEmpty
+                        ? null
+                        : () async {
+                            final result = await Navigator.push<List<Map<String, dynamic>>>(
+                              context,
+                              MaterialPageRoute(builder: (_) => VirtualTourSetupPage(
+                                videos: videos,
+                                initialScenes: scenes,
+                              )),
+                            );
+                            if (result == null || !context.mounted) return;
+                            try {
+                              await onSaveTour(result);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('تور مجازی در پرونده ملک ذخیره شد.')),
+                                );
+                              }
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('ذخیره تور انجام نشد: $error')),
+                                );
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.tune),
+                    label: Text(scenes.isEmpty ? 'ساخت تور از ویدئوهای موجود' : 'ویرایش فضاهای تور'),
+                  ),
+                  if (videos.isEmpty)
+                    const Text('برای ساخت تور، ابتدا ویدئوی ملک را در بخش رسانه‌های پرونده اضافه کن.',
+                      style: TextStyle(fontSize: 12)),
+                ]),
+              ),
+            );
+          }),
+          const SizedBox(height: 12),
+        ],
         if (media.isNotEmpty) ...[
           SizedBox(
             height: 270,
