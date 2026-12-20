@@ -553,6 +553,18 @@ int spokenAmountFromVoice(String source) {
 // Extract only the amount phrase belonging to a file price. This prevents
 // measurements (area, bedrooms, floor, etc.) elsewhere in the transcript
 // from being added to the total price.
+bool spokenFilePriceIsPerMeter(String source) {
+  final normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return RegExp(
+    r'(?:قیمت\s*(?:هر\s*متر|متری|واحد)|(?:هر\s*متر|متری)\s*(?:قیمت)?)',
+  ).hasMatch(normalized);
+}
+
 int spokenFilePriceFromVoice(String source) {
   var normalized = source
       .replaceAll('ي', 'ی')
@@ -567,7 +579,7 @@ int spokenFilePriceFromVoice(String source) {
   }
 
   final cuePattern = RegExp(
-    r'(?:قیمت(?:\s*کل)?(?:\s*فایل)?|مبلغ(?:\s*کل)?|کل\s*فایل)',
+    r'(?:قیمت(?:\s*کل)?(?:\s*فایل)?(?:\s*(?:هر\s*متر|متری|واحد))?|مبلغ(?:\s*کل)?|کل\s*فایل)',
   );
   final cues = cuePattern.allMatches(normalized).toList();
   String expression = '';
@@ -742,6 +754,41 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
   }
   final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
   return firstPart.isEmpty ? address : firstPart;
+}
+
+TextSpan neighborhoodHighlightSpan(String value, TextStyle? baseStyle) {
+  final expression = RegExp(r'پونک|شهرک\s*نفت|چهار[\s\u200c]*دیواری|چهاردیواری');
+  final children = <InlineSpan>[];
+  var cursor = 0;
+  for (final match in expression.allMatches(value)) {
+    if (match.start > cursor) {
+      children.add(TextSpan(text: value.substring(cursor, match.start), style: baseStyle));
+    }
+    final token = match.group(0) ?? '';
+    children.add(TextSpan(
+      text: token,
+      style: (baseStyle ?? const TextStyle()).copyWith(
+        color: token == 'پونک' ? const Color(0xFFE5BD55) : const Color(0xFF7950A8),
+        fontWeight: FontWeight.w900,
+      ),
+    ));
+    cursor = match.end;
+  }
+  if (cursor < value.length) {
+    children.add(TextSpan(text: value.substring(cursor), style: baseStyle));
+  }
+  return TextSpan(children: children, style: baseStyle);
+}
+
+class NeighborhoodHighlightController extends TextEditingController {
+  NeighborhoodHighlightController({super.text});
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) => neighborhoodHighlightSpan(text, style);
 }
 
 Color? fileCardColor(String rawAddress) {
@@ -2822,7 +2869,10 @@ class _RecordFormState extends State<RecordForm> {
     super.initState();
     for (final k in keys) {
       final initial = widget.old?[k]?.toString() ?? '';
-      c[k] = TextEditingController(text: widget.kind == 'مشتری' && k == 'budget' && initial.isNotEmpty ? formatBudgetDisplay(initial) : initial);
+      final initialText = widget.kind == 'مشتری' && k == 'budget' && initial.isNotEmpty ? formatBudgetDisplay(initial) : initial;
+      c[k] = widget.kind == 'فایل' && k == 'address'
+          ? NeighborhoodHighlightController(text: initialText)
+          : TextEditingController(text: initialText);
     }
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
@@ -3220,12 +3270,15 @@ class _RecordFormState extends State<RecordForm> {
       // Commit the price only from the completed transcript, using its price phrase.
       if (!fromSpeech || finalChunk) {
         final n = spokenFilePriceFromVoice(text);
-        final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
+        final perMeter = spokenFilePriceIsPerMeter(text);
         if (n > 0) {
           if (perMeter) {
-            _setVoiceField('pricePerMeter', _toman(n));
-            final area = int.tryParse(c['area']?.text ?? '') ?? 0;
-            if (area > 0) _setVoiceField('price', _toman(n * area));
+            // Price-per-meter is derived. Convert it to total price using
+            // decimal-safe area parsing, then recalculate the displayed unit price.
+            final area = parseFileArea(c['area']?.text);
+            if (area > 0) {
+              _setVoiceField('price', _toman((n * area).round()));
+            }
           } else {
             _setVoiceField('price', _toman(n));
           }
@@ -3696,12 +3749,8 @@ class _RecordFormState extends State<RecordForm> {
                 .replaceAll('آ', 'ا')
                 .replaceAll(RegExp(r'[\s‌ـ]+'), '');
             final fixedColor = fileCardColor(address);
-            final ribbonColor = fixedColor ?? Theme.of(context).colorScheme.surfaceContainerHighest;
-            final textColor = fixedColor == null
-                ? Theme.of(context).colorScheme.onSurface
-                : fixedColor.computeLuminance() < 0.40
-                    ? Colors.white
-                    : const Color(0xFF241D12);
+            final ribbonColor = Theme.of(context).colorScheme.surfaceContainerHighest;
+            final textColor = Theme.of(context).colorScheme.onSurface;
             return Container(
               height: 62,
               margin: const EdgeInsets.only(bottom: 12),
@@ -3735,16 +3784,15 @@ class _RecordFormState extends State<RecordForm> {
                             ),
                           ],
                         ),
-                        child: Text(
-                          address,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textDirection: TextDirection.rtl,
-                          style: TextStyle(
+                        child: Text.rich(
+                          neighborhoodHighlightSpan(address, TextStyle(
                             color: textColor,
                             fontWeight: FontWeight.w800,
                             fontSize: 15,
-                          ),
+                          )),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.rtl,
                         ),
                       ),
                     ),
