@@ -99,6 +99,13 @@ void main() {
       expect(propertyPriceComparisonSamples(base, files).map((f) => f['recordId']).toSet(), {'valid'});
     });
 
+    test('keeps the similar-files call to action in every writing style', () {
+      for (final style in ['طبیعی و حرفه‌ای', 'جذاب و کنجکاوی‌برانگیز', 'رسمی و دقیق']) {
+        expect(generatePropertyAdBody(file, style: style),
+            contains('با یک تماس، چند فایل مشابه را هم بازدید کنید.'));
+      }
+    });
+
     test('includes only available amenities and English digits', () {
       final body = generatePropertyAdBody(file);
       expect(body, contains('پارکینگ، آسانسور، انباری'));
