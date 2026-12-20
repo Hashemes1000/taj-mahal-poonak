@@ -493,7 +493,19 @@ jobs:
           TAJ_MAHAL_KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
           TAJ_MAHAL_KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
         run: |
-          flutter build apk --release --build-name "1.0.1" --build-number "$GITHUB_RUN_NUMBER"
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Release build attempt $attempt of 3"
+            if flutter build apk --release --build-name "1.0.1" --build-number "$GITHUB_RUN_NUMBER"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed; waiting before retry in case Maven/Gradle rate limiting is temporary."
+              sleep $((attempt * 25))
+            fi
+          done
+          echo "Release APK build failed after 3 attempts."
+          exit 1
       - name: Verify release APK identity, version, and signature
         env:
           EXPECTED_VERSION_CODE: ${{ github.run_number }}
