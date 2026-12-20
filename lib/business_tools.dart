@@ -80,6 +80,7 @@ class TajMahalBusinessToolsPage extends StatelessWidget {
   const TajMahalBusinessToolsPage({super.key, required this.files, this.initialTab = 0});
   @override
   Widget build(BuildContext context) => DefaultTabController(
+    initialIndex: initialTab.clamp(0, 1).toInt(),
     length: 2,
     child: Scaffold(
       appBar: AppBar(title: const Text('ابزارهای هوشمند تاج محل'), bottom: const TabBar(tabs: [
