@@ -18,6 +18,10 @@ void main() {
 
     test('uses the requested colors only for the specified neighborhood groups', () {
       expect(fileCardColor('پونک، میرزابابایی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('پونک، کمالی شرقی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('پونک، شهرک نفت، خیابان فرعی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('جنت‌آباد شمالی، شهرک نفت'), const Color(0xFF287A50));
+      expect(fileCardColor('کمالی شرقی، پونک'), isNull);
       expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
@@ -147,9 +151,12 @@ void main() {
       expect(spokenFilePriceFromVoice('قیمت هر متر ۱۲۰ میلیون'), 120000000);
       expect(spokenFilePriceFromVoice('قیمت متری ۸۵ میلیون تومان'), 85000000);
       expect(spokenFilePriceFromVoice('قیمت واحد ۹۰ میلیون'), 90000000);
+      expect(spokenFilePriceFromVoice('قیمت واحد ۲۵ میلیارد'), 25000000000);
+      expect(spokenFilePriceIsPerMeter('قیمت واحد ۲۵ میلیارد'), isFalse);
+      expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
       expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
       expect(spokenFilePriceIsPerMeter('قیمت متری ۸۵ میلیون تومان'), isTrue);
-      expect(spokenFilePriceIsPerMeter('قیمت واحد ۹۰ میلیون'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت واحد ۹۰ میلیون'), isFalse);
       expect(spokenFilePriceIsPerMeter('قیمت کل فایل ۲۵ میلیارد'), isFalse);
     });
     test('extracts only the amount after the explicit file price label', () {
