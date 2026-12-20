@@ -72,7 +72,8 @@ String _adBody(Map<String, dynamic> f) {
 
 class TajMahalBusinessToolsPage extends StatelessWidget {
   final List<Map<String, dynamic>> files;
-  const TajMahalBusinessToolsPage({super.key, required this.files});
+  final int initialTab;
+  const TajMahalBusinessToolsPage({super.key, required this.files, this.initialTab = 0});
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 2,
