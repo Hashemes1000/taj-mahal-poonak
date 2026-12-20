@@ -2753,7 +2753,7 @@ class _RecordFormState extends State<RecordForm> {
         String cleanAddressTail(String raw) {
           var value = raw.trim();
           final stop = RegExp(
-            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|طبقه\s*[0-9]+|[0-9]+\s*واحد|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری|تعداد خواب|قیمت کل|قیمت هر متر)'
+            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری|تعداد خواب|قیمت کل|قیمت هر متر)'
           ).firstMatch(value);
           if (stop != null) value = value.substring(0, stop.start);
           return value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '')
