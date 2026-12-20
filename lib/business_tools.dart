@@ -209,7 +209,8 @@ class _PriceTabState extends State<_PriceTab> {
     final area = _area(base['area']), beds = _str(base['bedrooms']), place = _place(_str(base['address']));
     final samePlace = all.where((f) => place.isNotEmpty && !identical(f, base) &&
       (_str(base['recordId']).isEmpty || _str(f['recordId']) != _str(base['recordId'])) &&
-      f['archived'] != true && _place(_str(f['address'])) == place).toList();
+      f['archived'] != true && _area(f['area']) > 0 && _ppm(f) > 0 &&
+      _place(_str(f['address'])) == place).toList();
     final sameBedrooms = beds.isEmpty
       ? samePlace
       : samePlace.where((f) => _str(f['bedrooms']) == beds).toList();
