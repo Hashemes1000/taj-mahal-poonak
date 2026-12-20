@@ -15,7 +15,7 @@ List<Map<String, dynamic>> normalizeTourScenes(dynamic raw) {
     final title = (item['title'] ?? '').toString().trim();
     result.add(<String, dynamic>{
       'path': path,
-      'title': title.isEmpty ? 'فضای \${result.length + 1}' : title,
+      'title': title.isEmpty ? 'فضای ${result.length + 1}' : title,
     });
     if (result.length == 4) break;
   }
@@ -58,7 +58,7 @@ class _VirtualTourSetupPageState extends State<VirtualTourSetupPage> {
           return;
         }
         selected.add(path);
-        titles.putIfAbsent(path, () => 'فضای \${selected.length}');
+        titles.putIfAbsent(path, () => 'فضای ${selected.length}');
       } else {
         selected.remove(path);
       }
@@ -79,7 +79,7 @@ class _VirtualTourSetupPageState extends State<VirtualTourSetupPage> {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: Align(alignment: Alignment.centerRight, child: Text('\${selected.length} از ۴ ویدئو انتخاب شده')),
+                child: Align(alignment: Alignment.centerRight, child: Text('${selected.length} از ۴ ویدئو انتخاب شده')),
               ),
               Expanded(
                 child: ListView.separated(
@@ -96,7 +96,7 @@ class _VirtualTourSetupPageState extends State<VirtualTourSetupPage> {
                           CheckboxListTile(
                             contentPadding: EdgeInsets.zero,
                             value: checked,
-                            title: Text('ویدئوی \${index + 1}'),
+                            title: Text('ویدئوی ${index + 1}'),
                             subtitle: Text(path.split(Platform.pathSeparator).last, maxLines: 1, overflow: TextOverflow.ellipsis),
                             secondary: const Icon(Icons.videocam_outlined),
                             onChanged: (value) => _toggle(path, value ?? false),
@@ -132,7 +132,7 @@ class _VirtualTourSetupPageState extends State<VirtualTourSetupPage> {
                             if (!selected.contains(path)) continue;
                             result.add(<String, dynamic>{
                               'path': path,
-                              'title': (titles[path] ?? '').trim().isEmpty ? 'فضای \${result.length + 1}' : titles[path]!.trim(),
+                              'title': (titles[path] ?? '').trim().isEmpty ? 'فضای ${result.length + 1}' : titles[path]!.trim(),
                             });
                           }
                           Navigator.pop(context, result);
@@ -211,7 +211,7 @@ class _VirtualTourViewerPageState extends State<VirtualTourViewerPage> {
   }
 
   String _time(Duration value) =>
-      '\${value.inMinutes.remainder(60).toString().padLeft(2, '0')}:\${value.inSeconds.remainder(60).toString().padLeft(2, '0')}';
+      '${value.inMinutes.remainder(60).toString().padLeft(2, '0')}:${value.inSeconds.remainder(60).toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -230,7 +230,7 @@ class _VirtualTourViewerPageState extends State<VirtualTourViewerPage> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Row(children: [
                   Expanded(child: Text((_scene['title'] ?? 'فضای ملک').toString(), style: Theme.of(context).textTheme.titleLarge)),
-                  Text('\${_index + 1} از \${widget.scenes.length}'),
+                  Text('${_index + 1} از ${widget.scenes.length}'),
                 ]),
               ),
               Expanded(
