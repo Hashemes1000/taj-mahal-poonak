@@ -127,7 +127,8 @@ String _adBody(Map<String, dynamic> f, {String style = 'طبیعی و حرفه�
   if (total > 0) lines.add('قیمت کل: ' + _price(total));
   if (ppm > 0) lines.add('قیمت هر متر: ' + _price(ppm));
   if (style == 'رسمی و دقیق') {
-    lines.addAll(['', 'جهت دریافت جزئیات و هماهنگی بازدید تماس بگیرید.']);
+    lines.addAll(['', 'جهت دریافت جزئیات و هماهنگی بازدید تماس بگیرید.',
+      'با یک تماس، چند فایل مشابه را هم بازدید کنید.']);
   } else {
     lines.addAll(['', 'برای دریافت اطلاعات بیشتر و هماهنگی بازدید تماس بگیرید.',
       'با یک تماس، چند فایل مشابه را هم بازدید کنید.']);
@@ -276,7 +277,7 @@ class _PriceTabState extends State<_PriceTab> {
     final close = comps;
     final values = comps.map(_ppm).where((v) => v > 0).toList()..sort();
     final enoughSamples = values.length >= 2;
-    final confidence = values.length >= 5 ? 'متوسط؛ ۵ نمونه یا بیشتر' : values.length >= 3 ? 'محدود؛ ۳ تا ۴ نمونه' : values.length == 2 ? 'پایین؛ فقط ۲ نمونه' : 'قابل تعیین نیست';
+    final confidence = values.length >= 5 ? 'مناسب‌تر؛ ۵ نمونه یا بیشتر' : values.length >= 3 ? 'محدود؛ ۳ تا ۴ نمونه' : values.length == 2 ? 'بسیار محدود؛ فقط ۲ نمونه' : 'قابل تعیین نیست';
     final median = !enoughSamples ? 0 : values.length.isOdd ? values[values.length ~/ 2] :
       ((values[values.length ~/ 2 - 1] + values[values.length ~/ 2]) / 2).round();
     final low = values.isEmpty ? 0 : values.first, high = values.isEmpty ? 0 : values.last;
@@ -313,7 +314,7 @@ class _PriceTabState extends State<_PriceTab> {
         const SizedBox(height: 10),
         _row('کمترین قیمت هر متر', values.isEmpty ? 'نمونه‌ای نیست' : _price(low)),
         _row('میانه قیمت هر متر', enoughSamples ? _price(median) : 'حداقل ۲ نمونه لازم است', strong: true),
-        _row('سطح اطمینان', confidence),
+        _row('کفایت نمونه‌ها', confidence),
         _row('بیشترین قیمت هر متر', values.isEmpty ? 'نمونه‌ای نیست' : _price(high)),
         const Divider(),
         _row('برآورد کل برای ' + _en(base['area']) + ' متر', enoughSamples ? _price(estimate) : 'داده کافی نیست', strong: true),
