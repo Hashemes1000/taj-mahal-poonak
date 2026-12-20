@@ -18,6 +18,10 @@ void main() {
 
     test('uses the requested colors only for the specified neighborhood groups', () {
       expect(fileCardColor('پونک، میرزابابایی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('پونک، کمالی شرقی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('پونک، شهرک نفت، خیابان فرعی'), const Color(0xFFE5BD55));
+      expect(fileCardColor('جنت‌آباد شمالی، شهرک نفت'), const Color(0xFF287A50));
+      expect(fileCardColor('کمالی شرقی، پونک'), isNull);
       expect(fileCardColor('همیلا'), const Color(0xFFE5BD55));
       expect(fileCardColor('شهرک هما'), const Color(0xFFE5BD55));
       expect(fileCardColor('جنت‌آباد جنوبی'), const Color(0xFF287A50));
@@ -40,6 +44,10 @@ void main() {
   });
 
   group('file area and per-meter price calculation', () {
+    test('calculates dictated unit price with decimal area', () {
+      expect((120000000 * parseFileArea('۸۵٫۵')).round(), 10260000000);
+      expect((85000000 * parseFileArea('۸۰')).round(), 6800000000);
+    });
     test('parses Persian and Arabic area digits and decimal separators', () {
       expect(parseFileArea('۸۵'), 85);
       expect(parseFileArea('۸۵٫۵'), 85.5);
@@ -69,9 +77,63 @@ void main() {
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
     });
 
+    test('parses the complete real-world voice phrase with attached floor and unit numbers', () {
+      expect(
+        parseFileVoiceNumericFields('105 متر 3 خواب طبقه4 5 طبقه 2 واحدی'),
+        {'area':'105', 'bedrooms':'3', 'floor':'4', 'buildingFloors':'5', 'unitCount':'2'},
+      );
+      expect(
+        parseFileVoiceNumericFields('۱۰۵ متر، ۳ خواب، طبقه۴، ۵طبقه، ۲واحدی'),
+        {'area':'105', 'bedrooms':'3', 'floor':'4', 'buildingFloors':'5', 'unitCount':'2'},
+      );
+    });
+
     test('recognizes units per floor and construction age without confusing floor number', () {
       expect(parseFileVoiceNumericFields('طبقه سوم، هر طبقه دو واحد، ۱۰ سال ساخت'),
           {'floor':'3', 'unitCount':'2', 'buildingAge':'10'});
+    });
+
+    test('recognizes unit count when spoken as an explicit field label', () {
+      expect(parseFileVoiceNumericFields('تعداد واحد در هر طبقه دو'), {'unitCount':'2'});
+      expect(parseFileVoiceNumericFields('در هر طبقه سه واحد'), {'unitCount':'3'});
+      expect(parseFileVoiceNumericFields('چهار واحد در هر طبقه'), {'unitCount':'4'});
+    });
+
+    test('recognizes standalone unit counts and separates them from building floors', () {
+      expect(parseFileVoiceNumericFields('۳ واحدی'), {'unitCount':'3'});
+      expect(parseFileVoiceNumericFields('ده واحدی'), {'unitCount':'10'});
+      expect(parseFileVoiceNumericFields('بیست واحدی'), {'unitCount':'20'});
+      expect(parseFileVoiceNumericFields('سی واحد'), {'unitCount':'30'});
+      expect(parseFileVoiceNumericFields('یک واحد'), {'unitCount':'1'});
+      expect(parseFileVoiceNumericFields('پنج طبقه دو واحدی'), {'buildingFloors':'5', 'unitCount':'2'});
+      expect(parseFileVoiceNumericFields('5 طبقه 2 واحدی'), {'buildingFloors':'5', 'unitCount':'2'});
+    });
+
+    test('recognizes every unit count from one through ten across digit and speech formats', () {
+      const spoken = ['یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده'];
+      const faDigits = ['۱','۲','۳','۴','۵','۶','۷','۸','۹','۱۰'];
+      const arDigits = ['١','٢','٣','٤','٥','٦','٧','٨','٩','١٠'];
+      for (var i = 1; i <= 10; i++) {
+        final expected = {'unitCount': '$i'};
+        expect(parseFileVoiceNumericFields('${i}واحدی'), expected, reason: 'English attached $i');
+        expect(parseFileVoiceNumericFields('${i} واحدی'), expected, reason: 'English spaced $i');
+        expect(parseFileVoiceNumericFields('${faDigits[i-1]}واحدی'), expected, reason: 'Persian attached $i');
+        expect(parseFileVoiceNumericFields('${faDigits[i-1]} واحدی'), expected, reason: 'Persian spaced $i');
+        expect(parseFileVoiceNumericFields('${arDigits[i-1]}واحدی'), expected, reason: 'Arabic attached $i');
+        expect(parseFileVoiceNumericFields('${spoken[i-1]} واحدی'), expected, reason: 'spoken $i');
+      }
+    });
+
+    test('keeps unit count separate from floor and building floor in combined speech', () {
+      for (var units = 1; units <= 10; units++) {
+        final spoken = ['یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه','ده'][units-1];
+        expect(parseFileVoiceNumericFields('۵ طبقه ${units}واحدی'),
+            {'buildingFloors':'5', 'unitCount':'$units'});
+        expect(parseFileVoiceNumericFields('پنج طبقه ${spoken} واحدی'),
+            {'buildingFloors':'5', 'unitCount':'$units'});
+      }
+      expect(parseFileVoiceNumericFields('طبقه ۳، ساختمان ۵ طبقه، ۲ واحدی'),
+          {'floor':'3', 'buildingFloors':'5', 'unitCount':'2'});
     });
 
     test('recognizes everyday spoken forms and Persian/Arabic digits for every core field', () {
@@ -81,6 +143,44 @@ void main() {
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
       expect(parseFileVoiceNumericFields('هفتاد و پنج متر، دو خواب، طبقه چهارم، ساختمان پنج طبقه'),
           {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+    });
+  });
+
+  group('spoken file price extraction', () {
+    test('recognizes explicit per-meter and per-unit price labels', () {
+      expect(spokenFilePriceFromVoice('قیمت هر متر ۱۲۰ میلیون'), 120000000);
+      expect(spokenFilePriceFromVoice('قیمت متری ۸۵ میلیون تومان'), 85000000);
+      expect(spokenFilePriceFromVoice('قیمت واحد ۹۰ میلیون'), 90000000);
+      expect(spokenFilePriceFromVoice('قیمت واحد ۲۵ میلیارد'), 25000000000);
+      expect(spokenFilePriceIsPerMeter('قیمت واحد ۲۵ میلیارد'), isFalse);
+      expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت متری ۸۵ میلیون تومان'), isTrue);
+      expect(spokenFilePriceIsPerMeter('قیمت واحد ۹۰ میلیون'), isFalse);
+      expect(spokenFilePriceIsPerMeter('قیمت کل فایل ۲۵ میلیارد'), isFalse);
+    });
+    test('extracts only the amount after the explicit file price label', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ قیمت کل ۲۵ میلیارد'), 25000000000);
+      expect(spokenFilePriceFromVoice('۷۵ متر، دو خواب، طبقه چهارم، قیمت بیست و پنج میلیارد تومان'), 25000000000);
+      expect(spokenFilePriceFromVoice('متراژ ۱۲۰ متر، ۲ خواب، قیمت ۱۸۵۰۰۰۰۰۰۰۰ تومان'), 18500000000);
+      expect(spokenFilePriceFromVoice('قیمت ۲۵'), 25);
+    });
+
+    test('finds the final monetary phrase without including earlier property numbers', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ بیست و پنج میلیارد'), 25000000000);
+      expect(spokenFilePriceFromVoice('۷۵ متر، دو خواب، ۸۵۰ میلیون'), 850000000);
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴ ۲۵ میلیارد'), 25000000000);
+    });
+
+    test('extracts the total price from the complete natural file-entry sentence', () {
+      const transcript = 'هفتاد متر دو خواب طبقه سه فول امکانات، چهار طبقه دوواحدی چهل میلیارد';
+      expect(spokenFilePriceFromVoice(transcript), 40000000000);
+      expect(spokenFilePriceIsPerMeter(transcript), isFalse);
+    });
+
+    test('does not turn property measurements into a price', () {
+      expect(spokenFilePriceFromVoice('۱۰۵ متر ۳ خواب طبقه ۴'), 0);
+      expect(spokenFilePriceFromVoice('قیمت کل فایل نامشخص'), 0);
     });
   });
 
@@ -96,6 +196,28 @@ void main() {
       expect(spokenAmountFromVoice('۴۵ میلیارد و ۵۰۰'), 45000000000);
       expect(spokenAmountFromVoice('۴۵ میلیارد تومان'), 45000000000);
       expect(spokenAmountFromVoice('۸۵۰ میلیون'), 850000000);
+    });
+  });
+
+  group('budget display formatting', () {
+    test('preserves all zeros for spoken fifty-six billion customer budget', () {
+      expect(spokenAmountFromVoice('پنجاه و شش میلیارد'), 56000000000);
+      expect(money('پنجاه و شش میلیارد'), 56000000000);
+      expect(formatBudgetDisplay('پنجاه و شش میلیارد'), '56/000/000/000');
+      expect(formatBudgetDisplay(spokenAmountFromVoice('پنجاه و شش میلیارد')), '56/000/000/000');
+    });
+
+    test('preserves hundreds in spoken seven hundred and five billion customer budget', () {
+      expect(spokenAmountFromVoice('هفتصد و پنج میلیارد'), 705000000000);
+      expect(money('هفتصد و پنج میلیارد'), 705000000000);
+      expect(formatBudgetDisplay('هفتصد و پنج میلیارد'), '705/000/000/000');
+      expect(formatBudgetDisplay('705/000/000/000'), '705/000/000/000');
+      expect(money('705/000/000/000'), 705000000000);
+    });
+
+    test('formats customer budget in slash-separated three-digit groups', () {
+      expect(formatBudgetDisplay('38000000000'), '38/000/000/000');
+      expect(formatBudgetDisplay('۳۸,۰۰۰,۰۰۰,۰۰۰ تومان'), '38/000/000/000');
     });
   });
 
@@ -269,6 +391,8 @@ void main() {
 
     test('extracts the complete purchase budget from contact titles', () {
       expect(contactBudgetFromTitle('علی خرید ۴۵ میلیارد'), 45000000000);
+      expect(contactBudgetFromTitle('خرید 56 میلیارد'), 56000000000);
+      expect(formatBudgetDisplay(contactBudgetFromTitle('خرید 56 میلیارد')), '56/000/000/000');
       expect(contactBudgetFromTitle('خرید ۴۵ میلیارد و ۵۰۰'), 45500000000);
       expect(contactBudgetFromTitle('چهل و پنج میلیارد خرید'), 45000000000);
       expect(contactBudgetFromTitle('چهل و پنج میلیارد و پونصد خرید'), 45500000000);

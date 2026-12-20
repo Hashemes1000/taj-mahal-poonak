@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -20,31 +19,6 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
-final FlutterLocalNotificationsPlugin _followUpNotifications = FlutterLocalNotificationsPlugin();
-final GlobalKey<_MainPageState> _mainPageKey = GlobalKey<_MainPageState>();
-String? _pendingNotificationTaskId;
-bool _followUpNotificationsReady = false;
-
-int _stableNotificationId(String value) {
-  var hash = 0x811c9dc5;
-  for (final unit in value.codeUnits) {
-    hash ^= unit;
-    hash = (hash * 0x01000193) & 0x7fffffff;
-  }
-  return hash == 0 ? 1 : hash;
-}
-
-Future<void> _initializeFollowUpNotifications() async {
-  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-  await _followUpNotifications.initialize(settings, onDidReceiveNotificationResponse: (response) {
-    if (response.actionId == 'dismiss') return;
-    _pendingNotificationTaskId = response.payload;
-    _mainPageKey.currentState?.openTaskFromNotification(response.payload);
-  });
-  _followUpNotificationsReady = true;
-}
-
-
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupFile = File(args['backupPath'] as String);
   final handle = await backupFile.open();
@@ -381,7 +355,24 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
 
   capture('area', RegExp('(?:متراژ\\s*|مساحت\\s*)?($token)\\s*(?:مترمربع|متر)'));
   capture('bedrooms', RegExp('($token)\\s*(?:(?:تا\\s*)?خواب(?:ه)?|اتاق\\s*خواب(?:ه)?)'));
-  capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
+  // Unit count is a single shared field: accept digits (Persian, Arabic,
+  // English), attached/separated forms, and spoken Persian numbers 1..10.
+  // Run the most explicit forms first and keep the first valid match so a
+  // later, looser pattern cannot overwrite a correctly parsed value.
+  final unitPatterns = <RegExp>[
+    RegExp('هر\\s*طبقه\\s*($token)\\s*واحدی?'),
+    RegExp('در\\s*هر\\s*طبقه\\s*($token)\\s*واحدی?'),
+    RegExp('تعداد\\s*واحد(?:\\s*در\\s*هر\\s*طبقه)?\\s*($token)'),
+    RegExp('($token)\\s*واحدی?\\s*(?:در\\s*هر\\s*طبقه|هر\\s*طبقه)'),
+    RegExp('($token)\\s*واحد\\s*طبقه'),
+    RegExp('($token)\\s*واحدی?(?![آ-ی])'),
+  ];
+  for (final pattern in unitPatterns) {
+    if (result.containsKey('unitCount')) break;
+    capture('unitCount', pattern);
+  }
+  text = text.replaceAll(RegExp(r'هر\s*طبقه'), ' ');
+  capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)(?![0-9۰-۹٠-٩])(?!\\s*واحدی?)'));
   capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
   capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
   final plainFloor = RegExp('($token)\\s*طبقه').firstMatch(text);
@@ -392,8 +383,6 @@ Map<String, String> parseFileVoiceNumericFields(String input) {
       if (raw != null && number(raw) > 0) result['buildingFloors'] = number(raw).toString();
     }
   }
-  capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
-  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه)'));
   capture('buildingAge', RegExp('($token)\\s*سال(?:ه)?(?:\\s*ساخت)?'));
   return result;
 }
@@ -419,14 +408,7 @@ Future<void> main() async {
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
-  await _initializeFollowUpNotifications();
-  final launch = await _followUpNotifications.getNotificationAppLaunchDetails();
-  if (launch?.didNotificationLaunchApp == true) _pendingNotificationTaskId = launch?.notificationResponse?.payload;
   runApp(const TajMahalApp());
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    if (android != null) unawaited(android.requestNotificationsPermission().then((_) {}));
-  });
 }
 
 class TajMahalApp extends StatelessWidget {
@@ -467,7 +449,7 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      home: MainPage(key: _mainPageKey),
+      home: const MainPage(),
     ),
   );
 }
@@ -567,6 +549,99 @@ int spokenAmountFromVoice(String source) {
     ignoreRemainderAfterBillion: true,
   );
 }
+ 
+// Extract only the amount phrase belonging to a file price. This prevents
+// measurements (area, bedrooms, floor, etc.) elsewhere in the transcript
+// from being added to the total price.
+bool spokenFilePriceIsPerMeter(String source) {
+  final normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  // «قیمت واحد» means the total price of the apartment.
+  // Only explicit per-meter wording should trigger area multiplication.
+  return RegExp(
+    r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)',
+  ).hasMatch(normalized);
+}
+
+int spokenFilePriceFromVoice(String source) {
+  var normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('پونصد', 'پانصد')
+      .replaceAll('٬', '')
+      .replaceAll(',', '');
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+
+  final cuePattern = RegExp(
+    r'(?:قیمت(?:\s*کل)?(?:\s*فایل)?(?:\s*(?:هر\s*متر|متری|واحد))?|مبلغ(?:\s*کل)?|کل\s*فایل)',
+  );
+  final cues = cuePattern.allMatches(normalized).toList();
+  String expression = '';
+
+  if (cues.isNotEmpty) {
+    final tail = normalized.substring(cues.last.end);
+    final matches = RegExp(r'[0-9]+|[آ-ی]+').allMatches(tail);
+    final parts = <String>[];
+    for (final match in matches) {
+      final token = match.group(0)!;
+      if (token == 'و' || int.tryParse(token) != null ||
+          _persianNumberValue(token) > 0 ||
+          const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) {
+        parts.add(token);
+        if (const ['میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) break;
+      } else {
+        break;
+      }
+    }
+    expression = parts.join(' ');
+  } else {
+    // When no explicit price label is spoken, use the final contiguous
+    // number phrase immediately before a monetary scale or currency unit.
+    final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
+    var endIndex = -1;
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      if (const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال']
+          .contains(tokens[i].group(0))) {
+        endIndex = i;
+        break;
+      }
+    }
+    if (endIndex < 0) return 0;
+    var startIndex = endIndex;
+    while (startIndex > 0) {
+      final previous = tokens[startIndex - 1].group(0)!;
+      // Do not absorb a preceding numeric field (e.g. floor 4) into
+      // the price when the amount itself starts with a spoken number.
+      if (int.tryParse(previous) != null) {
+        // Include a numeric amount only when it directly precedes the
+        // monetary scale (e.g. 850 million), not an earlier floor number.
+        if (startIndex == endIndex) startIndex--;
+        break;
+      }
+      if (previous == 'و' || _persianNumberValue(previous) > 0) {
+        startIndex--;
+      } else {
+        break;
+      }
+    }
+    expression = normalized.substring(tokens[startIndex].start, tokens[endIndex].end);
+  }
+
+  if (expression.trim().isEmpty) return 0;
+  return _spokenPersianMoney(
+    expression,
+    ignoreRemainderAfterBillion: true,
+  );
+}
+
 
 double parseFileArea(dynamic value) {
   var text = (value ?? '').toString().trim();
@@ -634,10 +709,27 @@ int money(dynamic v) {
     }
     return total.round();
   }
+  // Plain numeric budgets may already contain grouping separators such as
+  // 705/000/000/000. Parse their digits before the spoken-number fallback,
+  // otherwise the spoken parser can mistake the leading group for 705.
+  final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
+  final numeric = int.tryParse(digits) ?? 0;
+  if (numeric > 0) return numeric;
   final spoken = _spokenPersianMoney(s);
   if (spoken > 0) return spoken;
-  final digits = s.replaceAll(RegExp(r'[^0-9]'), '');
-  return int.tryParse(digits) ?? 0;
+  return 0;
+}
+
+String formatBudgetDisplay(dynamic raw) {
+  final value = money(raw);
+  if (value <= 0) return (raw ?? '').toString();
+  final digits = value.toString();
+  final out = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write('/');
+    out.write(digits[i]);
+  }
+  return out.toString();
 }
 
 // Customer-first matching: accept files within 3 billion toman below
@@ -652,7 +744,10 @@ String _normalizeAreaName(String value) => value
 
 String fileNeighborhoodLabel(dynamic rawAddress) {
   final address = (rawAddress ?? '').toString().trim();
-  final normalized = _normalizeAreaName(address);
+  // The first comma-separated neighborhood is the file's category.
+  // Street names and later address details must never change its color/label.
+  final primaryArea = address.split(RegExp(r'[،,؛]')).first.trim();
+  final normalized = _normalizeAreaName(primaryArea);
   const known = <String>[
     'سازمان برنامه شمالی', 'جنت‌آباد شمالی', 'جنت‌آباد جنوبی',
     'جنت‌آباد مرکزی', 'چهار دیواری', 'سردار جنگل', 'شهرک نفت',
@@ -662,12 +757,49 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
   for (final name in known) {
     if (normalized.contains(_normalizeAreaName(name))) return name;
   }
-  final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
-  return firstPart.isEmpty ? address : firstPart;
+  return primaryArea.isEmpty ? address : primaryArea;
+}
+
+TextSpan neighborhoodHighlightSpan(String value, TextStyle? baseStyle) {
+  final expression = RegExp(r'پونک|شهرک\s*نفت|چهار[\s\u200c]*دیواری|چهاردیواری');
+  final children = <InlineSpan>[];
+  var cursor = 0;
+  for (final match in expression.allMatches(value)) {
+    if (match.start > cursor) {
+      children.add(TextSpan(text: value.substring(cursor, match.start), style: baseStyle));
+    }
+    final token = match.group(0) ?? '';
+    children.add(TextSpan(
+      text: token,
+      style: (baseStyle ?? const TextStyle()).copyWith(
+        color: token == 'پونک' ? const Color(0xFFE5BD55) : const Color(0xFF7950A8),
+        fontWeight: FontWeight.w900,
+      ),
+    ));
+    cursor = match.end;
+  }
+  if (cursor < value.length) {
+    children.add(TextSpan(text: value.substring(cursor), style: baseStyle));
+  }
+  return TextSpan(children: children, style: baseStyle);
+}
+
+class NeighborhoodHighlightController extends TextEditingController {
+  NeighborhoodHighlightController({super.text});
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) => neighborhoodHighlightSpan(text, style);
 }
 
 Color? fileCardColor(String rawAddress) {
-  final address = _normalizeAreaName(rawAddress);
+  // Only the first entered neighborhood determines the card color.
+  // Later street/area details are descriptive and cannot override it.
+  final primaryArea = rawAddress.split(RegExp(r'[،,؛]')).first.trim();
+  final address = _normalizeAreaName(primaryArea);
   // Fixed neighborhood palette: Poonak/Hamila/Homa = gold,
   // Shahrak Naft/Chahardivari = purple, Jannat Abad = green.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
@@ -770,38 +902,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     catch (_) { return null; }
   }
 
-Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
-  if (!_followUpNotificationsReady || task['completed'] == true) return;
-  final recordId = (task['recordId'] ?? '').toString();
-  final due = _taskDueDateTime(task);
-  if (recordId.isEmpty || due == null) return;
-  final now = tz.TZDateTime.now(tz.local);
-  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
-  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
-  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
-  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
-  const details = NotificationDetails(android: AndroidNotificationDetails(
-    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
-    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
-    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
-    actions: <AndroidNotificationAction>[
-      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
-      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
-    ],
-  ));
-  final id = _stableNotificationId(recordId);
-  await _followUpNotifications.cancel(id);
-  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
-    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-    uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
-}
-
-Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
-  if (!_followUpNotificationsReady) return;
-  final recordId = (task['recordId'] ?? '').toString();
-  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
-}
-
   Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
     final tehranDue = tz.TZDateTime.from(due, tz.local);
     final jalali = Jalali.fromDateTime(tehranDue);
@@ -826,13 +926,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (hasAutomaticFollowUpForCustomer(tasks, id)) return;
     final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
     tasks.insert(0, task);
-    unawaited(_scheduleFollowUpNotification(task));
-  }
-
-  void openTaskFromNotification(String? taskId) {
-    if (!mounted) return;
-    setState(() { tab = 4; showTaskHistory = false; });
-    _pendingNotificationTaskId = null;
   }
 
   bool _isTaskDue(Map<String, dynamic> task, DateTime now) {
@@ -852,16 +945,22 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   }
 
   Widget _dueFollowUpBanner() {
-    final due = tasks.where((task) => _isTaskDue(task, DateTime.now())).toList();
-    if (due.isEmpty) return const SizedBox.shrink();
+    final today = _jalaliTodayKey();
+    final pending = tasks.where((task) => task['completed'] != true).toList();
+    final todayCount = pending.where((task) => _normalizedTaskDateKey(task['date']) == today).length;
+    final overdueCount = pending.where((task) {
+      final date = _normalizedTaskDateKey(task['date']);
+      return date.isNotEmpty && date.compareTo(today) < 0;
+    }).length;
+    if (todayCount + overdueCount == 0) return const SizedBox.shrink();
     return Material(
-      color: const Color(0xFFFFE7B5),
-      child: InkWell(onTap: () => setState(() { tab = 4; showTaskHistory = false; }),
+      color: const Color(0xFFE8F4F1),
+      child: InkWell(onTap: openNotificationCenter,
         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10), child: Row(children: [
-          const Icon(Icons.notifications_active, color: Color(0xFF8A4B08)),
+          const Icon(Icons.notifications_active_outlined, color: brand),
           const SizedBox(width: 8),
-          Expanded(child: Text('زمان پیگیری ${due.length} مشتری رسیده است؛ برای مشاهده و انجام پیگیری لمس کن.', style: const TextStyle(color: Color(0xFF603500), fontWeight: FontWeight.w700))),
-          const Icon(Icons.chevron_left, color: Color(0xFF8A4B08)),
+          Expanded(child: Text('امروز $todayCount پیگیری | $overdueCount مورد عقب‌افتاده؛ مشاهده مرکز اعلان‌ها', style: const TextStyle(color: Color(0xFF245D52), fontWeight: FontWeight.w700))),
+          const Icon(Icons.chevron_left, color: brand),
         ])),
       ),
     );
@@ -971,7 +1070,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
         };
         if (category == 'مشتری') {
           final parsedBudget = contactBudgetFromTitle(name);
-          if (parsedBudget > 0) importedClient['budget'] = parsedBudget.toString();
+          if (parsedBudget > 0) importedClient['budget'] = formatBudgetDisplay(parsedBudget);
         }
         targetList.insert(0, importedClient);
         if (category == 'مشتری') {
@@ -1023,6 +1122,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
   String fileStorage = 'همه';
   String fileBalcony = 'همه';
   bool showTaskHistory = false;
+  String followUpFilter = 'today';
   final TextEditingController fileSearchController = TextEditingController();
 
   Future<void> _callPhone(String phone) async {
@@ -1051,10 +1151,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     WidgetsBinding.instance.addObserver(this);
     load();
     _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final pending = _pendingNotificationTaskId;
-      if (pending != null) openTaskFromNotification(pending);
-    });
   }
 
   @override
@@ -1116,7 +1212,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       await persist();
     }
     if (mounted) setState(() => busy = false);
-    for (final task in tasks) { if (task['completed'] != true) unawaited(_scheduleFollowUpNotification(task)); }
     await _startContactWatcher();
   }
 
@@ -1551,6 +1646,26 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     }
     final result = await Navigator.push<Map<String, dynamic>>(context, MaterialPageRoute(builder: (_) => RecordForm(kind: kind, old: old)));
     if (result == null) return;
+    if (kind == 'مشتری') {
+      final phone = (result['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+      final oldId = (old?['recordId'] ?? '').toString();
+      Map<String, dynamic>? duplicate;
+      if (phone.length >= 7) {
+        for (final candidate in clients) {
+          final candidatePhone = (candidate['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '');
+          if (candidatePhone == phone && (candidate['recordId'] ?? '').toString() != oldId) { duplicate = candidate; break; }
+        }
+      }
+      if (duplicate != null) {
+        final proceed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('شماره تکراری'),
+          content: Text('این شماره قبلاً برای «${duplicate?['name'] ?? 'مشتری دیگر'}» ثبت شده است. آیا با وجود تکرار ذخیره شود؟'),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('بازگشت')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ثبت با وجود تکرار'))],
+        ));
+        if (proceed != true) return;
+      }
+    }
     final savedKind = result['_recordKind'];
     if (savedKind != null && savedKind != kind) {
       throw StateError('نوع فرم ذخیره‌شده با بخش مقصد یکسان نیست: $savedKind / $kind');
@@ -1641,7 +1756,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     if (kind != 'فایل') {
       await persist();
     }
-    if (kind == 'پیگیری') unawaited(_scheduleFollowUpNotification(result));
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -1655,14 +1769,12 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     task['date'] = '${tomorrow.year.toString().padLeft(4,'0')}-${tomorrow.month.toString().padLeft(2,'0')}-${tomorrow.day.toString().padLeft(2,'0')}';
     final existingTime = (task['time'] ?? '').toString();
     final timeParts = existingTime.split(':');
-    if (timeParts.length == 2) {
-      final hour = int.tryParse(timeParts[0]) ?? 9;
-      final minute = int.tryParse(timeParts[1]) ?? 0;
-      task['dueAt'] = _tehranDateTimeFromJalali(tomorrow.year, tomorrow.month, tomorrow.day, hour: hour, minute: minute).toUtc().toIso8601String();
-    }
+    final hour = timeParts.length == 2 ? (int.tryParse(timeParts[0]) ?? 9) : 9;
+    final minute = timeParts.length == 2 ? (int.tryParse(timeParts[1]) ?? 0) : 0;
+    task['time'] = '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+    task['dueAt'] = _tehranDateTimeFromJalali(tomorrow.year, tomorrow.month, tomorrow.day, hour: hour, minute: minute).toUtc().toIso8601String();
     task['completed'] = false;
     await persist();
-    unawaited(_scheduleFollowUpNotification(task));
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1675,7 +1787,6 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
-    if (kind == 'پیگیری') unawaited(_cancelFollowUpNotification(removed));
     if (kind == 'فایل') _removeMatchingFileRecord(removed);
     if (kind == 'مشتری') _removeMatchingClientRecord(removed);
     setState(() => list.removeAt(index));
@@ -1787,11 +1898,84 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
     return matches;
   }
 
+  void openNotificationCenter() {
+    final today = _jalaliTodayKey();
+    final pending = tasks.where((task) => task['completed'] != true).toList();
+    final overdue = pending.where((task) { final date = _normalizedTaskDateKey(task['date']); return date.isNotEmpty && date.compareTo(today) < 0; }).toList();
+    final dueToday = pending.where((task) => _normalizedTaskDateKey(task['date']) == today).toList();
+    final future = pending.where((task) => _normalizedTaskDateKey(task['date']).compareTo(today) > 0).toList();
+    final opportunities = clients.where((client) => clientFiles(client).isNotEmpty).toList();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        List<Widget> taskSection(String title, List<Map<String, dynamic>> rows, IconData icon) {
+          if (rows.isEmpty) return const <Widget>[];
+          return <Widget>[
+            Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 6), child: Text('$title (${rows.length})', style: const TextStyle(fontWeight: FontWeight.bold))),
+            ...rows.map((task) => ListTile(
+              leading: Icon(icon, color: brand),
+              title: Text((task['personName'] ?? task['subject'] ?? 'پیگیری').toString()),
+              subtitle: Text('${task['subject'] ?? task['type'] ?? 'پیگیری'} | ${task['date'] ?? ''} ${task['time'] ?? ''}'),
+              trailing: TextButton(onPressed: () async {
+                await moveTaskToTomorrow(task);
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
+              }, child: const Text('بعداً')),
+              onTap: () {
+                final index = tasks.indexOf(task);
+                Navigator.pop(sheetContext);
+                if (index >= 0) {
+                  setState(() { tab = 4; showTaskHistory = false; followUpFilter = _normalizedTaskDateKey(task['date']).compareTo(today) < 0 ? 'overdue' : _normalizedTaskDateKey(task['date']).compareTo(today) > 0 ? 'future' : 'today'; });
+                  openRecordPreview('پیگیری', task, index);
+                }
+              },
+            )),
+          ];
+        }
+        return SafeArea(child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .82,
+          child: Column(children: [
+            const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 12), child: Row(children: [Icon(Icons.notifications_active_outlined, color: brand), SizedBox(width: 8), Text('مرکز اعلان‌های تاج محل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))])),
+            Expanded(child: ListView(children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('امروز ${dueToday.length} پیگیری | ${overdue.length} عقب‌افتاده | ${opportunities.length} فرصت دارای فایل منطبق', style: Theme.of(sheetContext).textTheme.bodySmall)),
+              ...taskSection('پیگیری‌های عقب‌افتاده', overdue, Icons.warning_amber_rounded),
+              ...taskSection('پیگیری‌های امروز', dueToday, Icons.today_rounded),
+              ...taskSection('پیگیری‌های آینده', future, Icons.event_available_outlined),
+              if (opportunities.isNotEmpty) ...[
+                Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 6), child: Text('فرصت‌های طلایی (${opportunities.length})', style: const TextStyle(fontWeight: FontWeight.bold))),
+                ...opportunities.map((client) => ListTile(
+                  leading: const Icon(Icons.auto_awesome, color: Color(0xFFB88A20)),
+                  title: Text((client['name'] ?? 'مشتری').toString()),
+                  subtitle: Text('${clientFiles(client).length} فایل منطبق | بودجه: ${formatBudgetDisplay(client['budget'])}'),
+                  onTap: () { final index = clients.indexOf(client); Navigator.pop(sheetContext); if (index >= 0) openRecordPreview('مشتری', client, index); },
+                )),
+              ],
+              if (overdue.isEmpty && dueToday.isEmpty && future.isEmpty && opportunities.isEmpty)
+                const Padding(padding: EdgeInsets.all(28), child: Center(child: Text('اعلان و پیگیری تازه‌ای وجود ندارد.'))),
+            ])),
+          ]),
+        ));
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'تنظیمات'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'ثبت پیگیری جدید', icon: const Icon(Icons.event_note), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [
+        IconButton(tooltip: 'مرکز اعلان‌ها', onPressed: openNotificationCenter, icon: Builder(builder: (context) {
+          final today = _jalaliTodayKey();
+          final pendingCount = tasks.where((task) { final date = _normalizedTaskDateKey(task['date']); return task['completed'] != true && date.isNotEmpty && date.compareTo(today) <= 0; }).length;
+          final opportunityCount = clients.where((client) => clientFiles(client).isNotEmpty).length;
+          final count = pendingCount + opportunityCount;
+          return Badge(isLabelVisible: count > 0, label: Text(count > 99 ? '99+' : '$count'), child: const Icon(Icons.notifications_none_rounded));
+        })),
+        ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)),
+        IconButton(tooltip: 'ثبت پیگیری جدید', icon: const Icon(Icons.event_note), onPressed: () => edit('پیگیری')),
+        IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)
+      ]),
       body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
         _dueFollowUpBanner(),
         Expanded(child: IndexedStack(index: tab, children: [
@@ -2126,7 +2310,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
                       final subtitle = kind == 'فایل'
                         ? 'آخرین بروزرسانی: ${_createdAtDateTimeLabel(item['updatedAt'] ?? item['createdAt'])}'
                         : kind == 'مشتری'
-                          ? 'بودجه: ${item['budget'] ?? '-'} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
+                          ? 'بودجه: ${formatBudgetDisplay(item['budget'])} | تماس: ${item['phone'] ?? '-'}\nمحدوده: ${item['preferredArea'] ?? '-'} | درجه: ${item['grade'] ?? 'خاکستری'}\nثبت: ${_createdAtDateTimeLabel(item['createdAt'])}'
                           : '${item['type'] ?? 'سایر'} | ${item['person'] ?? ''} ${item['personName'] ?? ''}\nساعت: ${item['time'] ?? '-'} | شرح: ${item['description'] ?? '-'}\nوضعیت: ${item['completed'] == true ? 'انجام‌شده' : 'در انتظار'}';
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
@@ -2382,20 +2566,16 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       else if (fileSort == 'بیشترین متراژ') ordered.sort((a,b) => _areaValue(b['area']).compareTo(_areaValue(a['area'])));
       else ordered.sort((a,b) => (b['createdAt'] ?? '').toString().compareTo((a['createdAt'] ?? '').toString()));
     } else if (kind == 'پیگیری') {
-      ordered = ordered.where((task) => (task['completed'] == true) == showTaskHistory).toList();
       final today = _jalaliTodayKey();
-      int priority(Map<String, dynamic> task) {
+      ordered = ordered.where((task) {
+        if (showTaskHistory) return task['completed'] == true;
+        if (task['completed'] == true) return false;
         final date = _normalizedTaskDateKey(task['date']);
-        if (task['completed'] == true) return 3;
-        if (date.isEmpty || date.compareTo(today) > 0) return 2;
-        if (date == today) return 1;
-        return 0;
-      }
-      ordered.sort((a, b) {
-        final rank = priority(a).compareTo(priority(b));
-        if (rank != 0) return rank;
-        return ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}');
-      });
+        if (followUpFilter == 'overdue') return date.isNotEmpty && date.compareTo(today) < 0;
+        if (followUpFilter == 'future') return date.isNotEmpty && date.compareTo(today) > 0;
+        return date.isEmpty || date == today;
+      }).toList();
+      ordered.sort((a, b) => ('${a['date'] ?? ''} ${a['time'] ?? ''}').compareTo('${b['date'] ?? ''} ${b['time'] ?? ''}'));
     }
     final hasFileHeader = kind == 'فایل';
     final hasTaskHeader = kind == 'پیگیری';
@@ -2410,28 +2590,29 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
           IconButton.filledTonal(tooltip: 'فیلترهای فایل', onPressed: _showFileFilters, icon: const Icon(Icons.filter_list)),
         ]),
       );
-      if (hasTaskHeader && i == 0) return Padding(
-        padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
-        child: Column(children: [
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment<bool>(value: false, label: Text('پیگیری‌های اولویت‌دار'), icon: Icon(Icons.pending_actions)),
-              ButtonSegment<bool>(value: true, label: Text('سوابق انجام‌شده'), icon: Icon(Icons.check_circle_outline)),
-            ],
-            selected: <bool>{showTaskHistory},
-            onSelectionChanged: (value) => setState(() => showTaskHistory = value.first),
-          ),
-          Align(alignment: Alignment.centerRight, child: TextButton.icon(
-            onPressed: openDailyLog,
-            icon: const Icon(Icons.menu_book_outlined, size: 18),
-            label: const Text('دفتر گزارش کار روزانه'),
-          )),
-        ]),
-      );
+      if (hasTaskHeader && i == 0) {
+        final todayKey = _jalaliTodayKey();
+        final pendingTasks = tasks.where((task) => task['completed'] != true).toList();
+        final todayCount = pendingTasks.where((task) => _normalizedTaskDateKey(task['date']) == todayKey).length;
+        final overdueCount = pendingTasks.where((task) { final date = _normalizedTaskDateKey(task['date']); return date.isNotEmpty && date.compareTo(todayKey) < 0; }).length;
+        final futureCount = pendingTasks.where((task) => _normalizedTaskDateKey(task['date']).compareTo(todayKey) > 0).length;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(spacing: 7, runSpacing: 7, children: [
+              ChoiceChip(label: Text('امروز ($todayCount)'), selected: !showTaskHistory && followUpFilter == 'today', onSelected: (_) => setState(() { showTaskHistory = false; followUpFilter = 'today'; })),
+              ChoiceChip(label: Text('عقب‌افتاده ($overdueCount)'), selected: !showTaskHistory && followUpFilter == 'overdue', onSelected: (_) => setState(() { showTaskHistory = false; followUpFilter = 'overdue'; })),
+              ChoiceChip(label: Text('آینده ($futureCount)'), selected: !showTaskHistory && followUpFilter == 'future', onSelected: (_) => setState(() { showTaskHistory = false; followUpFilter = 'future'; })),
+              ChoiceChip(label: Text('سوابق (${tasks.where((task) => task['completed'] == true).length})'), selected: showTaskHistory, onSelected: (_) => setState(() => showTaskHistory = true)),
+            ]),
+            Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: openDailyLog, icon: const Icon(Icons.menu_book_outlined, size: 18), label: const Text('دفتر گزارش کار روزانه'))),
+          ]),
+        );
+      }
       final recordIndex = i - headerCount;
       if (headerCount == 1 && ordered.isEmpty) return Padding(
         padding: const EdgeInsets.all(24),
-        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : 'پیگیری پیش‌رو ثبت نشده است.')),
+        child: Center(child: Text(hasFileHeader ? 'فایلی با این فیلترها پیدا نشد.' : showTaskHistory ? 'هنوز پیگیری انجام‌شده‌ای در سوابق نیست.' : followUpFilter == 'overdue' ? 'پیگیری عقب‌افتاده‌ای وجود ندارد.' : followUpFilter == 'future' ? 'پیگیری آینده‌ای ثبت نشده است.' : 'برای امروز پیگیری‌ای ثبت نشده است.')),
       );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
@@ -2447,7 +2628,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
             'ثبت: ${_createdAtJalaliLabel(r['createdAt'])} | تماس: ${(r['ownerPhone'] ?? '').toString().trim().isEmpty ? '-' : r['ownerPhone']} | املاک تاج محل',
           ].join('\n')
         : kind == 'مشتری'
-          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (r['isDraft'] != true) 'بودجه: ${r['budget'] ?? '-'}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
+          ? [(r['isDraft'] == true ? 'پیش‌نویس خودکار از مخاطبین گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), if (money(r['budget']) > 0) 'بودجه: ${formatBudgetDisplay(r['budget'])}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
       final clientGrade = (r['grade'] ?? 'خاکستری').toString();
       final address = mergeFileAddress(r['address'], r['addressDetails']);
@@ -2505,14 +2686,11 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
                 }
               });
               if (v == true) {
-                unawaited(_cancelFollowUpNotification(r));
                 _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
                 final parentId = (r['recordId'] ?? '').toString();
                 for (final nextTask in tasks.where((task) => (task['parentFollowUpRecordId'] ?? '').toString() == parentId && task['completed'] != true)) {
-                  unawaited(_scheduleFollowUpNotification(nextTask));
                 }
               } else {
-                unawaited(_scheduleFollowUpNotification(r));
               }
               await persist();
             },
@@ -2632,7 +2810,7 @@ Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
       Expanded(child: matches.isEmpty ? const Center(child: Text('مورد متناسبی پیدا نشد.')) : ListView(children: matches.map((m) => ListTile(
         leading: Icon(showFile ? Icons.apartment : Icons.person_outline, color: brand),
         title: Text(showFile ? ((m['area'] ?? '-') .toString() + ' متر | ' + (m['bedrooms'] ?? '-') .toString() + ' خواب | طبقه ' + (m['floor'] ?? '-').toString()) : (m['name'] ?? 'مشتری').toString()),
-        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + (m['budget'] ?? '-') .toString() + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
+        subtitle: Text((showFile ? 'قیمت: ' + (m['price'] ?? '-') .toString() + ' | مالک: ' + (m['owner'] ?? '-') .toString() + ' | تماس: ' + (m['ownerPhone'] ?? '-') .toString() : 'بودجه: ' + formatBudgetDisplay(m['budget']) + ' | تماس: ' + (m['phone'] ?? '-') .toString())),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           if (showFile && (m['ownerPhone'] ?? '').toString().trim().isNotEmpty)
             IconButton(tooltip: 'تماس با مالک', icon: const Icon(Icons.call, color: brand), onPressed: () => _callPhone(m['ownerPhone'].toString())),
@@ -2677,6 +2855,7 @@ class _RecordFormState extends State<RecordForm> {
   final Set<String> voiceLockedFields = <String>{};
   final Set<String> voiceTransferredFields = <String>{};
   final Map<String, String> voiceFieldValues = <String, String>{};
+  bool _manualPricePerMeter = false;
 
   List<String> get keys => widget.kind == 'فایل'
     ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
@@ -2696,7 +2875,13 @@ class _RecordFormState extends State<RecordForm> {
   @override
   void initState() {
     super.initState();
-    for (final k in keys) { c[k] = TextEditingController(text: widget.old?[k]?.toString() ?? ''); }
+    for (final k in keys) {
+      final initial = widget.old?[k]?.toString() ?? '';
+      final initialText = widget.kind == 'مشتری' && k == 'budget' && initial.isNotEmpty ? formatBudgetDisplay(initial) : initial;
+      c[k] = widget.kind == 'فایل' && k == 'address'
+          ? NeighborhoodHighlightController(text: initialText)
+          : TextEditingController(text: initialText);
+    }
     if (widget.kind == 'فایل') {
       c['area']?.addListener(_recalculatePricePerMeter);
       c['price']?.addListener(_recalculatePricePerMeter);
@@ -2720,7 +2905,7 @@ class _RecordFormState extends State<RecordForm> {
   String get draftKey => 'taj_draft_${widget.kind}_${widget.old?['createdAt'] ?? 'new'}';
 
   void _recalculatePricePerMeter() {
-    if (widget.kind != 'فایل') return;
+    if (widget.kind != 'فایل' || _manualPricePerMeter) return;
     final area = parseFileArea(c['area']?.text);
     final totalPrice = money(c['price']?.text);
     final target = c['pricePerMeter'];
@@ -2854,7 +3039,7 @@ class _RecordFormState extends State<RecordForm> {
           .trim();
       if (finalTranscript.isNotEmpty) {
         _persistCompleteVoiceText(finalTranscript);
-        parseVoice(finalTranscript, finalChunk: true);
+        parseVoice(finalTranscript, finalChunk: true, fromSpeech: true);
       }
       if (mounted) setState(() => listening = false);
       return;
@@ -2881,7 +3066,7 @@ class _RecordFormState extends State<RecordForm> {
                   .trim();
               if (finalTranscript.isNotEmpty) {
                 _persistCompleteVoiceText(finalTranscript);
-                parseVoice(finalTranscript, finalChunk: true);
+                parseVoice(finalTranscript, finalChunk: true, fromSpeech: true);
               }
               if (mounted) setState(() => listening = false);
             });
@@ -2916,20 +3101,21 @@ class _RecordFormState extends State<RecordForm> {
           if (result.finalResult) {
             if (chunk.isNotEmpty) {
               voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
-              // Parse the entire accumulated session, not only the latest
-              // speech-engine final segment. This preserves every area spoken
-              // across pauses and separate recognition results.
-              parseVoice(voiceBase, finalChunk: true);
             }
             recognized = '';
           } else {
-            // Transfer complete field phrases while the user is still speaking.
-            // Number-only partial hypotheses (for example "7" before "74 متر")
-            // do not match because every numeric field requires its unit/label.
+            // Keep the current partial hypothesis separate, then parse the
+            // complete accumulated utterance below. Android may split a phrase
+            // such as "دو واحدی" into separate recognition chunks; parsing only
+            // the latest chunk would miss the unit-count field.
             recognized = result.recognizedWords;
-            if (chunk.isNotEmpty) parseVoice(chunk);
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+          if (combined.isNotEmpty) {
+            // Re-parse the full running transcript on every callback so
+            // phrases split across partial/final chunks still fill their field.
+            parseVoice(combined, finalChunk: result.finalResult, fromSpeech: true);
+          }
           _persistCompleteVoiceText(combined);
           // Voice-filled fields stay protected from subsequent speech but remain
           // editable manually in their respective text fields.
@@ -2951,6 +3137,10 @@ class _RecordFormState extends State<RecordForm> {
     final clean = value.trim();
     if (controller == null || clean.isEmpty) return;
     final current = controller.text.trim();
+    // In file entry, the first speech-filled value permanently blocks later
+    // speech for this field during the form session, even if the user edits
+    // or clears it manually. Manual TextField editing remains enabled.
+    if (widget.kind == 'فایل' && voiceLockedFields.contains(key)) return;
     // Once a value exists (whether entered manually or filled by speech),
     // later recognition hypotheses must never replace it. Address phrases may
     // accumulate distinct location fragments while the same recording runs.
@@ -2970,6 +3160,53 @@ class _RecordFormState extends State<RecordForm> {
     voiceLockedFields.add(key);
     voiceTransferredFields.add(key);
     voiceFieldValues[key] = next;
+    scheduleDraftSave();
+  }
+
+  // File price can be revised by later speech hypotheses, but only while
+  // the current value is still exactly the value previously filled by voice.
+  // A manual keyboard edit removes that voice ownership and is never replaced.
+  void _setVoicePriceFromSpeech(int amount) {
+    if (widget.kind != 'فایل' || amount <= 0) return;
+    final controller = c['price'];
+    if (controller == null) return;
+    final current = controller.text.trim();
+    final wasFilledByVoice = voiceTransferredFields.contains('price') &&
+        voiceFieldValues['price'] == current;
+    if (current.isNotEmpty && !wasFilledByVoice) return;
+    final formatted = _toman(amount);
+    if (formatted == current) return;
+    controller.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    voiceLockedFields.add('price');
+    voiceTransferredFields.add('price');
+    voiceFieldValues['price'] = formatted;
+    _recalculatePricePerMeter();
+    scheduleDraftSave();
+  }
+
+  // Speech engines may revise partial hypotheses (e.g. «هفتاد و پنج» to
+  // «هفتصد و پنج»). Let later speech results replace only a prior voice-filled
+  // budget; never overwrite a value the user typed or edited manually.
+  void _setVoiceBudgetFromSpeech(int amount) {
+    if (widget.kind != 'مشتری' || amount <= 0) return;
+    final controller = c['budget'];
+    if (controller == null) return;
+    final current = controller.text.trim();
+    final wasFilledByVoice = voiceTransferredFields.contains('budget') &&
+        voiceFieldValues['budget'] == current;
+    if (current.isNotEmpty && !wasFilledByVoice) return;
+    final formatted = formatBudgetDisplay(amount);
+    if (formatted == current) return;
+    controller.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    voiceLockedFields.add('budget');
+    voiceTransferredFields.add('budget');
+    voiceFieldValues['budget'] = formatted;
     scheduleDraftSave();
   }
 
@@ -3030,7 +3267,7 @@ class _RecordFormState extends State<RecordForm> {
     return chosen.toSet().join('، ');
   }
 
-  String parseVoice(String s, {bool finalChunk = false}) {
+  String parseVoice(String s, {bool finalChunk = false, bool fromSpeech = false}) {
     final text = _digits(s);
     void match(String key, String pattern) {
       final m = RegExp(pattern).firstMatch(text);
@@ -3061,18 +3298,20 @@ class _RecordFormState extends State<RecordForm> {
         _setVoiceField('facade', value.contains('مرمر') ? 'مرمر' : value);
       }
       match('ownerPhone', r'(09[0-9]{9})');
-      final price = _amountFromSpeech(text);
-      final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
-      if (price.isNotEmpty) {
-        final n = int.tryParse(price) ?? 0;
-        if (n > 0) {
-          if (perMeter) {
-            _setVoiceField('pricePerMeter', _toman(n));
-            final area = int.tryParse(c['area']?.text ?? '') ?? 0;
-            if (area > 0) _setVoiceField('price', _toman(n * area));
-          } else {
-            _setVoiceField('price', _toman(n));
-          }
+      // Parse the accumulated transcript on every speech callback. Android
+      // speech services do not always emit finalResult, so waiting for that
+      // event can leave the total-price field empty even after manual stop.
+      if (!fromSpeech || widget.kind == 'فایل') {
+        final n = spokenFilePriceFromVoice(text);
+        final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
+        final hasLongExplicitAmount = RegExp(
+          r'(?:قیمت(?:\s*(?:کل|فایل|واحد))?|مبلغ(?:\s*کل)?|کل\s*فایل)\s*[:：]?\s*[0-9]{5,}',
+        ).hasMatch(text);
+        if (n > 0 && (hasMoneyUnit || hasLongExplicitAmount)) {
+          final perMeter = spokenFilePriceIsPerMeter(text);
+          final area = parseFileArea(c['area']?.text);
+          final total = perMeter ? (area > 0 ? (n * area).round() : 0) : n;
+          if (total > 0) _setVoicePriceFromSpeech(total);
         }
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
@@ -3121,7 +3360,7 @@ class _RecordFormState extends State<RecordForm> {
         String cleanAddressTail(String raw) {
           var value = raw.trim();
           final stop = RegExp(
-            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|طبقه\s*[0-9]+|[0-9]+\s*واحد|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری|تعداد خواب|قیمت کل|قیمت هر متر)'
+            r'(?:[0-9]+\s*متر|[0-9]+\s*خواب|طبقه\s*[0-9]+|(?:[0-9]+|یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده)\s*واحدی?|قیمت|بودجه|میلیارد|میلیون|فول امکانات|تمام امکانات|پارکینگ|آسانسور|انباری|بالکن|سن بنا|بازسازی|مالک|شماره تماس|متراژ|متری|تعداد خواب|قیمت کل|قیمت هر متر)'
           ).firstMatch(value);
           if (stop != null) value = value.substring(0, stop.start);
           return value.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '')
@@ -3165,9 +3404,9 @@ class _RecordFormState extends State<RecordForm> {
       final phone = RegExp(r'(09[0-9]{9})').firstMatch(text);
       if (phone != null) _setVoiceField('phone', phone.group(1)!);
       final budget = _amountFromSpeech(text);
-      if (budget.isNotEmpty) {
+      if (fromSpeech && budget.isNotEmpty) {
         final parsedBudget = int.tryParse(budget) ?? 0;
-        if (parsedBudget > 0) _setVoiceField('budget', _toman(parsedBudget));
+        if (parsedBudget > 0) _setVoiceBudgetFromSpeech(parsedBudget);
       }
       if (s.contains('خانم')) _setVoiceField('gender', 'خانم');
       if (s.contains('آقای') || s.contains('اقای') || s.contains('آقا')) _setVoiceField('gender', 'آقا');
@@ -3278,7 +3517,7 @@ class _RecordFormState extends State<RecordForm> {
         'bedrooms': n + r'\s*خواب(?:ه)?',
         'floor': r'طبقه\s*' + n,
         'buildingFloors': n + r'\s*طبقه(?:\s*ساختمان|\s*کل)?',
-        'unitCount': n + r'\s*واحد',
+        'unitCount': n + r'\s*واحدی?',
         'buildingAge': n + r'\s*سال(?:ه)?',
       };
       for (final entry in specs.entries) {
@@ -3455,7 +3694,38 @@ class _RecordFormState extends State<RecordForm> {
       final n = money(data['pricePerMeter']);
       if (n > 0) data['pricePerMeter'] = _toman(n);
     }
-    if (widget.kind == 'مشتری' && (data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
+    final warnings = <String>[];
+    if (widget.kind == 'فایل') {
+      if (parseFileArea(data['area']) <= 0) warnings.add('متراژ فایل خالی یا نامعتبر است.');
+      if (money(data['price']) <= 0) warnings.add('قیمت کل فایل خالی یا نامعتبر است.');
+      if ((data['unitCount'] ?? '').toString().isNotEmpty && (int.tryParse(data['unitCount'].toString()) ?? 0) <= 0) warnings.add('تعداد واحد در هر طبقه معتبر نیست.');
+    } else if (widget.kind == 'مشتری') {
+      if ((data['name'] ?? '').toString().trim().isEmpty) warnings.add('نام مشتری ثبت نشده است.');
+      final phone = (data['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+      if (phone.length < 10) warnings.add('شماره تماس مشتری ناقص یا خالی است.');
+      if (money(data['budget']) <= 0) warnings.add('بودجه مشتری ثبت نشده یا قابل تشخیص نیست.');
+    } else if (widget.kind == 'پیگیری') {
+      if ((data['personName'] ?? '').toString().trim().isEmpty) warnings.add('نام شخص مورد پیگیری ثبت نشده است.');
+      if ((data['date'] ?? '').toString().isEmpty || (data['time'] ?? '').toString().isEmpty) warnings.add('تاریخ یا ساعت پیگیری مشخص نیست.');
+    }
+    if (warnings.isNotEmpty) {
+      final proceed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('بررسی اطلاعات قبل از ثبت'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('این موارد ممکن است ناقص یا نامعتبر باشند:'),
+          const SizedBox(height: 8),
+          ...warnings.map((warning) => Padding(padding: const EdgeInsets.only(bottom: 5), child: Text('• $warning'))),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('بازبینی')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('ثبت با همین اطلاعات'))],
+      ));
+      if (proceed != true) return;
+    }
+    if (widget.kind == 'مشتری') {
+      final parsedBudget = money(data['budget']);
+      if (parsedBudget > 0) data['budget'] = formatBudgetDisplay(parsedBudget);
+      if ((data['grade'] ?? '').toString().isEmpty) data['grade'] = 'خاکستری';
+    }
     data.remove('heating');
     data.remove('cooling');
     data['media'] = media;
@@ -3509,12 +3779,8 @@ class _RecordFormState extends State<RecordForm> {
                 .replaceAll('آ', 'ا')
                 .replaceAll(RegExp(r'[\s‌ـ]+'), '');
             final fixedColor = fileCardColor(address);
-            final ribbonColor = fixedColor ?? Theme.of(context).colorScheme.surfaceContainerHighest;
-            final textColor = fixedColor == null
-                ? Theme.of(context).colorScheme.onSurface
-                : fixedColor.computeLuminance() < 0.40
-                    ? Colors.white
-                    : const Color(0xFF241D12);
+            final ribbonColor = Theme.of(context).colorScheme.surfaceContainerHighest;
+            final textColor = Theme.of(context).colorScheme.onSurface;
             return Container(
               height: 62,
               margin: const EdgeInsets.only(bottom: 12),
@@ -3548,16 +3814,15 @@ class _RecordFormState extends State<RecordForm> {
                             ),
                           ],
                         ),
-                        child: Text(
-                          address,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textDirection: TextDirection.rtl,
-                          style: TextStyle(
+                        child: Text.rich(
+                          neighborhoodHighlightSpan(address, TextStyle(
                             color: textColor,
                             fontWeight: FontWeight.w800,
                             fontSize: 15,
-                          ),
+                          )),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.rtl,
                         ),
                       ),
                     ),
@@ -3619,14 +3884,21 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
-          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && (k == 'pricePerMeter' || voiceLockedFields.contains(k))),
+          readOnly: widget.kind == 'پیگیری' && (k == 'date' || k == 'time'),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
           onChanged: (value) {
-            voiceLockedFields.remove(k);
+            // File fields remain manually editable. Voice locks are deliberately
+            // retained so later speech chunks cannot change values already filled
+            // by voice; keyboard edits always apply normally.
             voiceFieldValues.remove(k);
-            if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter();
+            if (widget.kind == 'فایل' && k == 'pricePerMeter') {
+              _manualPricePerMeter = true;
+            }
+            if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) {
+              _recalculatePricePerMeter();
+            }
             // Treat customer notes/request as structured input too. The parser
             // only fills empty fields, so manually entered values are preserved.
             if (widget.kind == 'مشتری' && (k == 'notes' || k == 'request')) {
@@ -3637,7 +3909,7 @@ class _RecordFormState extends State<RecordForm> {
           onSubmitted: (value) {
             if (['price','pricePerMeter','budget'].contains(k)) {
               final n = money(value);
-              if (n > 0) { c[k]!.text = _toman(n); scheduleDraftSave(); }
+              if (n > 0) { c[k]!.text = k == 'budget' ? formatBudgetDisplay(n) : _toman(n); scheduleDraftSave(); }
             }
           },
         ),
@@ -3708,7 +3980,7 @@ class RecordPreviewPage extends StatelessWidget {
       'تعداد خواب: ${record['bedrooms'] ?? '-'}',
       'طبقه واحد: ${record['floor'] ?? '-'}',
       'تعداد طبقات ساختمان: ${record['buildingFloors'] ?? '-'}',
-      'تعداد واحد در ساختمان: ${record['unitCount'] ?? '-'}',
+      'تعداد واحد در هر طبقه: ${record['unitCount'] ?? '-'}',
       'سن بنا: ${record['buildingAge'] ?? '-'}',
       'نمای ساختمان: ${record['facade'] ?? '-'}',
       'قیمت کل: ${record['price'] ?? '-'}',
@@ -3727,7 +3999,7 @@ class RecordPreviewPage extends StatelessWidget {
       'نام: ${record['name'] ?? '-'}',
       'جنسیت: ${record['gender'] ?? '-'}',
       'شماره تماس: ${record['phone'] ?? '-'}',
-      'بودجه: ${record['budget'] ?? '-'}',
+      'بودجه: ${formatBudgetDisplay(record['budget'])}',
       'محدوده درخواستی: ${record['preferredArea'] ?? '-'}',
       'درخواست: ${record['request'] ?? '-'}',
       'درجه مشتری: ${record['grade'] ?? 'خاکستری'}',
