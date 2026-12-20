@@ -560,8 +560,10 @@ bool spokenFilePriceIsPerMeter(String source) {
       .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
+  // «قیمت واحد» means the total price of the apartment.
+  // Only explicit per-meter wording should trigger area multiplication.
   return RegExp(
-    r'(?:قیمت\s*(?:هر\s*متر|متری|واحد)|(?:هر\s*متر|متری)\s*(?:قیمت)?)',
+    r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)',
   ).hasMatch(normalized);
 }
 
@@ -742,7 +744,10 @@ String _normalizeAreaName(String value) => value
 
 String fileNeighborhoodLabel(dynamic rawAddress) {
   final address = (rawAddress ?? '').toString().trim();
-  final normalized = _normalizeAreaName(address);
+  // The first comma-separated neighborhood is the file's category.
+  // Street names and later address details must never change its color/label.
+  final primaryArea = address.split(RegExp(r'[،,؛]')).first.trim();
+  final normalized = _normalizeAreaName(primaryArea);
   const known = <String>[
     'سازمان برنامه شمالی', 'جنت‌آباد شمالی', 'جنت‌آباد جنوبی',
     'جنت‌آباد مرکزی', 'چهار دیواری', 'سردار جنگل', 'شهرک نفت',
@@ -752,8 +757,7 @@ String fileNeighborhoodLabel(dynamic rawAddress) {
   for (final name in known) {
     if (normalized.contains(_normalizeAreaName(name))) return name;
   }
-  final firstPart = address.split(RegExp(r'[،,؛]')).first.trim();
-  return firstPart.isEmpty ? address : firstPart;
+  return primaryArea.isEmpty ? address : primaryArea;
 }
 
 TextSpan neighborhoodHighlightSpan(String value, TextStyle? baseStyle) {
@@ -792,7 +796,10 @@ class NeighborhoodHighlightController extends TextEditingController {
 }
 
 Color? fileCardColor(String rawAddress) {
-  final address = _normalizeAreaName(rawAddress);
+  // Only the first entered neighborhood determines the card color.
+  // Later street/area details are descriptive and cannot override it.
+  final primaryArea = rawAddress.split(RegExp(r'[،,؛]')).first.trim();
+  final address = _normalizeAreaName(primaryArea);
   // Fixed neighborhood palette: Poonak/Hamila/Homa = gold,
   // Shahrak Naft/Chahardivari = purple, Jannat Abad = green.
   if (address.contains('نفت') || address.contains('چهاردیواری')) {
