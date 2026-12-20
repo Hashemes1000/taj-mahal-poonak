@@ -201,6 +201,7 @@ void main() {
     test('keeps Persian spoken billions and ignores ambiguous remainder', () {
       expect(spokenFilePriceFromVoice('چهل و پنج میلیارد و پانصد'), 45000000000);
       expect(spokenFilePriceFromVoice('نه میلیارد تومان'), 9000000000);
+      expect(spokenFilePriceFromVoice('25000000000 تومان'), 25000000000);
     });
   });
 
