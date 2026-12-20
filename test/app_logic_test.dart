@@ -4,6 +4,19 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:taj_mahal_poonak/main.dart';
 
 void main() {
+  group('spoken per-meter price detection', () {
+    test('recognizes Persian per-meter price phrases', () {
+      expect(isPerMeterPriceSpeech('قیمت هر متر ۱۵۰ میلیون تومان'), isTrue);
+      expect(isPerMeterPriceSpeech('متری ۱۵۰ میلیون تومان'), isTrue);
+      expect(isPerMeterPriceSpeech('هر متر قیمت ۱۵۰ میلیون تومان'), isTrue);
+    });
+
+    test('does not classify total price as per-meter price', () {
+      expect(isPerMeterPriceSpeech('قیمت کل ۱۲ میلیارد تومان'), isFalse);
+      expect(isPerMeterPriceSpeech('قیمت فایل ۱۲ میلیارد تومان'), isFalse);
+    });
+  });
+
   group('file card presentation', () {
     test('shows only the main neighborhood in the card label', () {
       expect(fileNeighborhoodLabel('همیلا، خیابان نمونه، پلاک ۲۱'), 'همیلا');
