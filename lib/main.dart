@@ -2862,6 +2862,60 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     });
   }
 
+  int _filePriceFromSpeech(String source) {
+    var normalized = _digits(source)
+        .replaceAll('ي', 'ی')
+        .replaceAll('ك', 'ک')
+        .replaceAll('پونصد', 'پانصد')
+        .replaceAll('٬', '')
+        .replaceAll(',', '')
+        .replaceAll(RegExp(r'[\\u200c\\u200dـ]+'), ' ')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .trim();
+    final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
+    const scales = ['هزار', 'میلیون', 'میلیارد'];
+    const currency = ['تومان', 'تومن', 'ریال'];
+    final cue = RegExp(r'(?:قیمت(?:\\s*(?:کل|فایل|واحد|هر\\s*متر|متری))?|مبلغ(?:\\s*کل)?|کل\\s*فایل)')
+        .allMatches(normalized).toList();
+    var scaleIndex = -1;
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      if (scales.contains(tokens[i].group(0)) || currency.contains(tokens[i].group(0))) {
+        scaleIndex = i;
+        break;
+      }
+    }
+    if (scaleIndex >= 0 && scales.contains(tokens[scaleIndex].group(0))) {
+      var start = scaleIndex - 1;
+      if (start < 0) return 0;
+      final last = tokens[start].group(0)!;
+      if (int.tryParse(last) == null) {
+        while (start > 0) {
+          final previous = tokens[start - 1].group(0)!;
+          if (previous == 'و' || _persianNumberWords(previous) > 0) {
+            start--;
+          } else {
+            break;
+          }
+        }
+      }
+      final phrase = tokens.sublist(start, scaleIndex).map((m) => m.group(0)!).join(' ');
+      final scale = tokens[scaleIndex].group(0)!;
+      final multiplier = scale == 'میلیارد' ? 1000000000 : scale == 'میلیون' ? 1000000 : 1000;
+      final numeric = int.tryParse(phrase);
+      if (numeric != null) return numeric * multiplier;
+      final words = _persianNumberWords('$phrase $scale');
+      return words > 0 ? words : 0;
+    }
+    if (cue.isNotEmpty) {
+      final tail = normalized.substring(cue.last.end);
+      final explicit = RegExp(r'[0-9]{5,}').firstMatch(tail);
+      if (explicit != null) return int.tryParse(explicit.group(0)!) ?? 0;
+    }
+    final currencyMatch = RegExp(r'([0-9]{5,})\\s*(?:تومان|تومن|ریال)').allMatches(normalized).toList();
+    if (currencyMatch.isNotEmpty) return int.tryParse(currencyMatch.last.group(1)!) ?? 0;
+    return 0;
+  }
+
   String _toman(int value) {
     final raw = value.toString();
     final buffer = StringBuffer();
@@ -3332,6 +3386,28 @@ class _RecordFormState extends State<RecordForm> {
     scheduleDraftSave();
   }
 
+  // Update only a value previously filled by speech; preserve manual edits.
+  void _setVoicePriceFromSpeech(int amount) {
+    if (widget.kind != 'فایل' || amount <= 0) return;
+    final controller = c['price'];
+    if (controller == null) return;
+    final current = controller.text.trim();
+    final wasFilledByVoice = voiceTransferredFields.contains('price') &&
+        voiceFieldValues['price'] == current;
+    if (current.isNotEmpty && !wasFilledByVoice) return;
+    final formatted = _toman(amount);
+    if (formatted == current) return;
+    controller.value = TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+    voiceLockedFields.add('price');
+    voiceTransferredFields.add('price');
+    voiceFieldValues['price'] = formatted;
+    _recalculatePricePerMeter();
+    scheduleDraftSave();
+  }
+
   String _digits(String value) {
     const fa = '۰۱۲۳۴۵۶۷۸۹';
     const ar = '٠١٢٣٤٥٦٧٨٩';
@@ -3456,19 +3532,14 @@ class _RecordFormState extends State<RecordForm> {
         _setVoiceField('facade', value.contains('مرمر') ? 'مرمر' : value);
       }
       match('ownerPhone', r'(09[0-9]{9})');
-      final price = _amountFromSpeech(text);
-      final perMeter = RegExp(r'متری|هر متر').hasMatch(text);
-      if (price.isNotEmpty) {
-        final n = int.tryParse(price) ?? 0;
-        if (n > 0) {
-          if (perMeter) {
-            _setVoiceField('pricePerMeter', _toman(n));
-            final area = int.tryParse(c['area']?.text ?? '') ?? 0;
-            if (area > 0) _setVoiceField('price', _toman(n * area));
-          } else {
-            _setVoiceField('price', _toman(n));
-          }
-        }
+      final price = _filePriceFromSpeech(text);
+      if (price > 0) {
+        final perMeter = RegExp(r'(?:قیمت\\s*(?:هر\\s*متر|متری)|(?:هر\\s*متر|متری)\\s*(?:قیمت)?)').hasMatch(text);
+        final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
+        final total = perMeter
+            ? ((double.tryParse((c['area']?.text ?? '').replaceAll(',', '').replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0) * price).round()
+            : price;
+        if (hasMoneyUnit && total > 0) _setVoicePriceFromSpeech(total);
       }
       final owner = RegExp(r'(?:مالک|به نام آقای|آقای)\s*([آ-یءئ\u200c ]{2,30})').firstMatch(s);
       if (owner != null) {
