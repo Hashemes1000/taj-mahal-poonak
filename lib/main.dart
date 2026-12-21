@@ -778,7 +778,7 @@ int spokenFilePriceFromVoice(String source) {
           _persianNumberValue(token) > 0 ||
           const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) {
         parts.add(token);
-        if (const ['میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) break;
+        if (const ['تومان', 'تومن', 'ریال'].contains(token)) break;
       } else {
         break;
       }
