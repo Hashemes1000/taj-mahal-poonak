@@ -635,6 +635,207 @@ int money(dynamic v) {
   return int.tryParse(digits) ?? 0;
 }
 
+
+int _persianNumberValue(String raw) {
+  const values = <String, int>{
+    'صفر': 0, 'یک': 1, 'یه': 1, 'دو': 2, 'سه': 3, 'چهار': 4, 'پنج': 5,
+    'شش': 6, 'شیش': 6, 'هفت': 7, 'هشت': 8, 'نه': 9, 'ده': 10,
+    'یازده': 11, 'دوازده': 12, 'سیزده': 13, 'چهارده': 14, 'پانزده': 15,
+    'شانزده': 16, 'هفده': 17, 'هجده': 18, 'نوزده': 19, 'بیست': 20,
+    'سی': 30, 'چهل': 40, 'پنجاه': 50, 'شصت': 60, 'هفتاد': 70,
+    'هشتاد': 80, 'نود': 90, 'صد': 100, 'یکصد': 100, 'دویست': 200,
+    'سیصد': 300, 'چهارصد': 400, 'پانصد': 500, 'پونصد': 500, 'ششصد': 600,
+    'هفتصد': 700, 'هشتصد': 800, 'نهصد': 900,
+  };
+  return values[raw] ?? 0;
+}
+
+int _spokenPersianMoney(String source, {bool ignoreRemainderAfterBillion = false}) {
+  var normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('‌', ' ')
+      .replaceAll('٬', ' ')
+      .replaceAll(',', ' ')
+      .replaceAll('،', ' ');
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  final tokens = RegExp(r'[0-9]+|[آ-ی]+')
+      .allMatches(normalized)
+      .map((m) => m.group(0)!)
+      .toList();
+  const scales = <String, int>{
+    'هزار': 1000,
+    'میلیون': 1000000,
+    'میلیارد': 1000000000,
+    'تریلیون': 1000000000000,
+  };
+  var total = 0;
+  var group = 0;
+  var lastScale = 0;
+  var found = false;
+  for (final token in tokens) {
+    if (token == 'و' || token == 'تومان' || token == 'تومن' || token == 'ریال') continue;
+    final scale = scales[token];
+    if (scale != null) {
+      total += (group == 0 ? 1 : group) * scale;
+      group = 0;
+      lastScale = scale;
+      found = true;
+      continue;
+    }
+    final digit = int.tryParse(token);
+    final word = _persianNumberValue(token);
+    if (digit != null) {
+      group += digit;
+      found = true;
+    } else if (word > 0) {
+      group += word;
+      found = true;
+    }
+  }
+  if (!found) return 0;
+  if (group > 0) {
+    // In file-entry voice input, deliberately ignore an ambiguous remainder
+    // after «میلیارد» (e.g. «۴۵ میلیارد و پانصد» => ۴۵ میلیارد).
+    if (!(ignoreRemainderAfterBillion && lastScale >= 1000000000)) {
+      final remainderScale = lastScale >= 1000000000
+          ? 1000000
+          : lastScale >= 1000000
+              ? 1000
+              : 1;
+      total += group * remainderScale;
+    }
+  }
+  return total;
+}
+
+int spokenAmountFromVoice(String source) {
+  final normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('پونصد', 'پانصد')
+      .replaceAll('٬', '')
+      .replaceAll(',', '');
+  // Never interpret measurements such as «۷۲ متر» as a price.
+  // A monetary unit or an explicit price/budget cue is mandatory.
+  if (!RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال|قیمت|بودجه|تا\s*سقف)')
+      .hasMatch(normalized)) {
+    return 0;
+  }
+  return _spokenPersianMoney(
+    normalized,
+    ignoreRemainderAfterBillion: true,
+  );
+}
+ 
+// Extract only the amount phrase belonging to a file price. This prevents
+// measurements (area, bedrooms, floor, etc.) elsewhere in the transcript
+// from being added to the total price.
+bool spokenFilePriceIsPerMeter(String source) {
+  final normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  // «قیمت واحد» means the total price of the apartment.
+  // Only explicit per-meter wording should trigger area multiplication.
+  return RegExp(
+    r'(?:قیمت\s*(?:هر\s*متر|متری)|(?:هر\s*متر|متری)\s*(?:قیمت)?)',
+  ).hasMatch(normalized);
+}
+
+int spokenFilePriceFromVoice(String source) {
+  var normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('پونصد', 'پانصد')
+      .replaceAll('٬', '')
+      .replaceAll(',', '');
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    normalized = normalized.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+
+  final cuePattern = RegExp(
+    r'(?:قیمت(?:\s*کل)?(?:\s*فایل)?(?:\s*(?:هر\s*متر|متری|واحد))?|مبلغ(?:\s*کل)?|کل\s*فایل)',
+  );
+  final cues = cuePattern.allMatches(normalized).toList();
+  String expression = '';
+
+  if (cues.isNotEmpty) {
+    final tail = normalized.substring(cues.last.end);
+    final matches = RegExp(r'[0-9]+|[آ-ی]+').allMatches(tail);
+    final parts = <String>[];
+    for (final match in matches) {
+      final token = match.group(0)!;
+      if (token == 'و' || int.tryParse(token) != null ||
+          _persianNumberValue(token) > 0 ||
+          const ['هزار', 'میلیون', 'میلیارد', 'تومان', 'تومن', 'ریال'].contains(token)) {
+        parts.add(token);
+        if (const ['تومان', 'تومن', 'ریال'].contains(token)) break;
+      } else {
+        break;
+      }
+    }
+    expression = parts.join(' ');
+  } else {
+    // When no explicit price label is spoken, use the final contiguous
+    // number phrase immediately before a monetary scale or currency unit.
+    final tokens = RegExp(r'[0-9]+|[آ-ی]+').allMatches(normalized).toList();
+    var endIndex = -1;
+    // Prefer a monetary scale over a trailing currency word. For
+    // «نه میلیارد تومان», the amount ends at «میلیارد», not «تومان».
+    for (var i = tokens.length - 1; i >= 0; i--) {
+      if (const ['هزار', 'میلیون', 'میلیارد', 'تریلیون']
+          .contains(tokens[i].group(0))) {
+        endIndex = i;
+        break;
+      }
+    }
+    // Plain numeric amounts may have no scale, e.g. «25000000000 تومان».
+    if (endIndex < 0) {
+      for (var i = tokens.length - 1; i >= 0; i--) {
+        if (const ['تومان', 'تومن', 'ریال'].contains(tokens[i].group(0))) {
+          endIndex = i;
+          break;
+        }
+      }
+    }
+    if (endIndex < 0) return 0;
+    var startIndex = endIndex;
+    while (startIndex > 0) {
+      final previous = tokens[startIndex - 1].group(0)!;
+      // Do not absorb a preceding numeric field (e.g. floor 4) into
+      // the price when the amount itself starts with a spoken number.
+      if (int.tryParse(previous) != null) {
+        // Include a numeric amount only when it directly precedes the
+        // monetary scale (e.g. 850 million), not an earlier floor number.
+        if (startIndex == endIndex) startIndex--;
+        break;
+      }
+      if (previous == 'و' || _persianNumberValue(previous) > 0) {
+        startIndex--;
+      } else {
+        break;
+      }
+    }
+    expression = normalized.substring(tokens[startIndex].start, tokens[endIndex].end);
+  }
+
+  if (expression.trim().isEmpty) return 0;
+  return _spokenPersianMoney(
+    expression,
+    ignoreRemainderAfterBillion: true,
+  );
+}
+
+
 // Customer-first matching: accept files within 3 billion toman below
 // or above the customer's budget. Location, area and features are not filters.
 const int clientBudgetMatchRangeToman = 3000000000;
@@ -2832,11 +3033,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
       final String details = kind == 'فایل'
         ? [
-            'واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'} سال',
-            'امکانات: ${fileCardAmenities(r)}',
+            'واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'} سال | ${fileCardAmenities(r)}',
             'موقعیت: ${mergeFileAddress(r['address'], r['addressDetails'])}',
             'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])} | تماس: ${r['ownerPhone'] ?? '-'}',
-            'دفتر: املاک تاج محل | شعبه پونک، میرزابابایی',
+            'املاک تاج محل | شعبه پونک، میرزابابایی',
           ].join('\n')
         : kind == 'مشتری'
           ? [(r['isDraft'] == true ? 'مخاطب واردشده از گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), 'بودجه: ${(r['budget'] ?? '').toString().trim().isEmpty ? 'ثبت نشده' : r['budget']}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
@@ -2897,28 +3097,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 child: Text(neighborhoodLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Color(0xFF171717), fontSize: 10.5, fontWeight: FontWeight.w600)),
               )),
-            if (kind == 'فایل' && r['archived'] != true && fileClients(r).isNotEmpty)
-              Align(alignment: Alignment.centerRight, child: InkWell(
-                borderRadius: BorderRadius.circular(9),
-                onTap: () => showMatches('مشتری‌های منطبق با این فایل', fileClients(r), false),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 5, top: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: cardTextColor.withOpacity(.10),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: cardTextColor.withOpacity(.22)),
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.people_alt_outlined, size: 15, color: cardTextColor),
-                    const SizedBox(width: 5),
-                    Text('${fileClients(r).length} مشتری منطبق با بودجه',
-                      style: TextStyle(color: cardTextColor, fontSize: 11, fontWeight: FontWeight.w800)),
-                    const SizedBox(width: 3),
-                    Icon(Icons.chevron_left, size: 15, color: cardTextColor),
-                  ]),
-                ),
-              )),
             Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: kind == 'فایل' ? 13.5 : 15, color: cardTextColor)),
             SizedBox(height: kind == 'فایل' ? 2 : 5),
             Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
@@ -2929,6 +3107,29 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               if ((r['pricePerMeter'] ?? '').toString().trim().isNotEmpty)
                 Text('متری ${r['pricePerMeter']} تومان',
                   style: TextStyle(fontSize: 10.5, color: cardTextColor)),
+              if (r['archived'] != true)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: cardTextColor,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    ),
+                    onPressed: () => showMatches(
+                      'مشتری‌های منطبق با این فایل',
+                      fileClients(r),
+                      false,
+                    ),
+                    icon: const Icon(Icons.people_outline, size: 17),
+                    label: Text(
+                      fileClients(r).isEmpty
+                          ? 'تطبیق مشتری'
+                          : 'تطبیق مشتری (${fileClients(r).length})',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
             ],
 
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
@@ -3645,9 +3846,9 @@ int _filePriceFromSpeech(String source) {
         _setVoiceField('facade', value.contains('مرمر') ? 'مرمر' : value);
       }
       match('ownerPhone', r'(09[0-9]{9})');
-      final price = _filePriceFromSpeech(text);
+      final price = spokenFilePriceFromVoice(text);
       if (price > 0) {
-        final perMeter = isPerMeterPriceSpeech(text);
+        final perMeter = spokenFilePriceIsPerMeter(text);
         final hasMoneyUnit = RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال)').hasMatch(text);
         final total = calculateTotalFilePriceFromSpeech(
           price,
