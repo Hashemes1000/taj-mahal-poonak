@@ -3033,12 +3033,11 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
       final String details = kind == 'فایل'
         ? [
-            'واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'} سال',
-            'امکانات: ${fileCardAmenities(r)}',
+            'واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'} سال | ${fileCardAmenities(r)}',
             'موقعیت: ${mergeFileAddress(r['address'], r['addressDetails'])}',
             'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])} | تماس: ${r['ownerPhone'] ?? '-'}',
-            'دفتر: املاک تاج محل | شعبه پونک، میرزابابایی',
-          ].join('\n')
+            'املاک تاج محل | شعبه پونک، میرزابابایی',
+          ].join('\\n')
         : kind == 'مشتری'
           ? [(r['isDraft'] == true ? 'مخاطب واردشده از گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), 'بودجه: ${(r['budget'] ?? '').toString().trim().isEmpty ? 'ثبت نشده' : r['budget']}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
           : ['نوع: ${r['type'] ?? '-'} | ${r['person'] ?? ''} ${r['personName'] ?? ''}', '${r['date'] ?? ''} ${r['time'] ?? ''}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}', '${r['description'] ?? '-'}'].join('\n');
@@ -3098,28 +3097,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 child: Text(neighborhoodLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Color(0xFF171717), fontSize: 10.5, fontWeight: FontWeight.w600)),
               )),
-            if (kind == 'فایل' && r['archived'] != true && fileClients(r).isNotEmpty)
-              Align(alignment: Alignment.centerRight, child: InkWell(
-                borderRadius: BorderRadius.circular(9),
-                onTap: () => showMatches('مشتری‌های منطبق با این فایل', fileClients(r), false),
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 5, top: 2),
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: cardTextColor.withOpacity(.10),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: cardTextColor.withOpacity(.22)),
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.people_alt_outlined, size: 15, color: cardTextColor),
-                    const SizedBox(width: 5),
-                    Text('${fileClients(r).length} مشتری منطبق با بودجه',
-                      style: TextStyle(color: cardTextColor, fontSize: 11, fontWeight: FontWeight.w800)),
-                    const SizedBox(width: 3),
-                    Icon(Icons.chevron_left, size: 15, color: cardTextColor),
-                  ]),
-                ),
-              )),
             Text(title, style: TextStyle(fontWeight: FontWeight.bold, fontSize: kind == 'فایل' ? 13.5 : 15, color: cardTextColor)),
             SizedBox(height: kind == 'فایل' ? 2 : 5),
             Text(details, style: TextStyle(fontSize: kind == 'فایل' ? 11 : 12.5, height: kind == 'فایل' ? 1.28 : 1.5, color: cardTextColor)),
@@ -3130,6 +3107,29 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
               if ((r['pricePerMeter'] ?? '').toString().trim().isNotEmpty)
                 Text('متری ${r['pricePerMeter']} تومان',
                   style: TextStyle(fontSize: 10.5, color: cardTextColor)),
+              if (r['archived'] != true)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: cardTextColor,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    ),
+                    onPressed: () => showMatches(
+                      'مشتری‌های منطبق با این فایل',
+                      fileClients(r),
+                      false,
+                    ),
+                    icon: const Icon(Icons.people_outline, size: 17),
+                    label: Text(
+                      fileClients(r).isEmpty
+                          ? 'تطبیق مشتری'
+                          : 'تطبیق مشتری (${fileClients(r).length})',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
             ],
 
             if (kind != 'فایل' && (r['phone'] ?? '').toString().trim().isNotEmpty)
