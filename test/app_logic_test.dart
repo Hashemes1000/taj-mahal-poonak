@@ -189,6 +189,8 @@ void main() {
     test('recognizes explicit total and per-meter price phrases', () {
       expect(spokenFilePriceFromVoice('قیمت کل فایل ۲۵ میلیارد تومان'), 25000000000);
       expect(spokenFilePriceFromVoice('قیمت هر متر ۱۲۰ میلیون'), 120000000);
+      expect(spokenFilePriceFromVoice('قیمت کل فایل ۳ میلیارد و ۲۰۰ میلیون تومان'), 3200000000);
+      expect(spokenFilePriceFromVoice('قیمت کل سه میلیارد و دویست میلیون تومان'), 3200000000);
       expect(spokenFilePriceIsPerMeter('قیمت هر متر ۱۲۰ میلیون'), isTrue);
       expect(spokenFilePriceIsPerMeter('قیمت واحد ۲۵ میلیارد'), isFalse);
     });
