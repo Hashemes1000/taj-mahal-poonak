@@ -541,31 +541,12 @@ Future<void> main() async {
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-  await notifications.initialize(settings, onDidReceiveNotificationResponse: notificationResponseHandler);
-  final launchDetails = await notifications.getNotificationAppLaunchDetails();
-  final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-  const channel = AndroidNotificationChannel(
-    alarmChannelId,
-    'یادآورهای تاج محل',
-    description: 'هشدار زمان پیگیری مشتریان و مالکین',
-    importance: Importance.max,
-    playSound: true,
-    sound: const UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-    enableVibration: true,
-    audioAttributesUsage: AudioAttributesUsage.alarm,
-  );
-  await android?.createNotificationChannel(channel);
-  await android?.requestNotificationsPermission();
-  await android?.requestExactAlarmsPermission();
+  await notifications.initialize(settings);
+  // Remove legacy Android reminders; reminders are now displayed only in-app.
+  await notifications.cancelAll();
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
   runApp(const TajMahalApp());
-  if (launchDetails?.didNotificationLaunchApp ?? false) {
-    final response = launchDetails?.notificationResponse;
-    if (response != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => notificationResponseHandler(response));
-    }
-  }
 }
 
 class TajMahalApp extends StatelessWidget {
@@ -610,6 +591,36 @@ class TajMahalApp extends StatelessWidget {
       home: const MainPage(),
     ),
   );
+}
+
+double parseFileArea(dynamic raw) {
+  var value = (raw ?? '').toString().trim();
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    value = value.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  value = value.replaceAll('٫', '.').replaceAll('٬', ',');
+  value = value.replaceAll(RegExp(r'\s*(?:مترمربع|متر)\s*'), '');
+  value = value.replaceAll(RegExp(r'\s+'), '');
+  if (value.contains(',') && !value.contains('.')) {
+    final parts = value.split(',');
+    if (parts.length == 2 && parts.last.length <= 2) {
+      value = '${parts[0]}.${parts[1]}';
+    } else {
+      value = value.replaceAll(',', '');
+    }
+  } else {
+    value = value.replaceAll(',', '');
+  }
+  return double.tryParse(value.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+}
+
+int calculateFilePricePerMeter(dynamic areaValue, dynamic totalPriceValue) {
+  final area = areaValue is num ? areaValue.toDouble() : parseFileArea(areaValue);
+  final total = money(totalPriceValue);
+  if (!area.isFinite || area <= 0 || total <= 0) return 0;
+  return (total / area).round();
 }
 
 int money(dynamic v) {
@@ -1194,68 +1205,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> scheduleTestAlarm() async {
-    final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-    try {
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        await android?.requestNotificationsPermission();
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        await android?.requestExactAlarmsPermission();
-      }
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        throw StateError('مجوز اعلان‌ها فعال نیست.');
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        throw StateError('مجوز «آلارم و یادآور دقیق» فعال نیست.');
-      }
-      await notifications.cancel(testAlarmNotificationId);
-      final when = tz.TZDateTime.now(tz.local).add(const Duration(seconds: 30));
-      await notifications.zonedSchedule(
-        testAlarmNotificationId,
-        'آزمایش آلارم تاج محل',
-        'اگر صدا و صفحه هشدار فعال شد، آلارم پیگیری آماده است.',
-        when,
-        const NotificationDetails(android: AndroidNotificationDetails(
-          alarmChannelId, 'آلارم پیگیری تاج محل',
-          channelDescription: 'هشدارهای دقیق و صوتی پیگیری‌ها',
-          importance: Importance.max,
-          priority: Priority.max,
-          playSound: true,
-          sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-          enableVibration: true,
-          category: AndroidNotificationCategory.alarm,
-          audioAttributesUsage: AudioAttributesUsage.alarm,
-          visibility: NotificationVisibility.public,
-          fullScreenIntent: true,
-          ongoing: true,
-          autoCancel: false,
-          actions: <AndroidNotificationAction>[
-            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
-          ],
-        )),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-        payload: jsonEncode({
-          'subject': 'آزمایش آلارم تاج محل',
-          'description': 'اگر این صفحه باز شده و صدای هشدار را می‌شنوی، عملکرد آلارم فعال است.',
-          'type': 'آزمایش',
-        }),
-      );
-      final pending = await notifications.pendingNotificationRequests();
-      if (!pending.any((item) => item.id == testAlarmNotificationId)) {
-        throw StateError('آلارم آزمایشی در فهرست زمان‌بندی اندروید پیدا نشد.');
-      }
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('آلارم آزمایشی برای ۳۰ ثانیه دیگر تنظیم شد؛ گوشی را قفل کن و منتظر بمان.'),
-        duration: Duration(seconds: 6),
-      ));
-    } catch (error) {
-      debugPrint('Taj Mahal test alarm failed: $error');
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('آزمایش آلارم انجام نشد: $error'),
-        duration: const Duration(seconds: 7),
-      ));
-    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('یادآوری‌ها فقط در مرکز اعلان‌های داخل برنامه نمایش داده می‌شوند.'),
+    ));
   }
 
   Future<void> _callPhone(String phone) async {
@@ -2041,116 +1994,12 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<bool> scheduleTaskAlarm(Map<String, dynamic> task) async {
-    var alarmId = task['alarmId'] is int ? task['alarmId'] as int : 0;
+    // Store reminder date/time only. Delivery is through the in-app center.
+    task.remove('alarmId');
+    task['reminderDate'] = (task['reminderDate'] ?? task['date'] ?? '').toString();
+    task['reminderTime'] = (task['reminderTime'] ?? task['time'] ?? '').toString();
     lastAlarmError = null;
-    try {
-      // Keep a stable notification ID so editing replaces the old reminder.
-      if (alarmId <= 0) {
-        final identity = (task['createdAt'] ?? task['subject'] ?? DateTime.now().microsecondsSinceEpoch).toString();
-        var hash = 2166136261;
-        for (final unit in identity.codeUnits) {
-          hash = ((hash ^ unit) * 16777619) & 0x7fffffff;
-        }
-        alarmId = hash == 0 ? 1 : hash;
-        task['alarmId'] = alarmId;
-      }
-      if (task['completed'] == true && task['autoFollowup'] != true && task['repeatUntilDeleted'] != true) { await notifications.cancel(alarmId); return false; }
-      final rawDate = (task['reminderDate'] ?? task['date'] ?? '').toString().trim();
-      final rawTime = (task['reminderTime'] ?? task['time'] ?? '').toString().trim();
-      if (rawDate.isEmpty || rawTime.isEmpty) { await notifications.cancel(alarmId); return false; }
-      final dateParts = rawDate.split('-');
-      final timeParts = rawTime.split(':');
-      if (dateParts.length != 3 || timeParts.length != 2) {
-        throw FormatException('برای ثبت آلارم، تاریخ و ساعت کامل لازم است.');
-      }
-      final date = dateParts.map((part) => int.parse(part)).toList();
-      final time = timeParts.map((part) => int.parse(part)).toList();
-      if (date[1] < 1 || date[1] > 12 || date[2] < 1 || date[2] > 31 ||
-          time[0] < 0 || time[0] > 23 || time[1] < 0 || time[1] > 59) {
-        throw FormatException('تاریخ یا ساعت پیگیری معتبر نیست.');
-      }
-      // New reminders use Jalali dates; old Gregorian records remain supported.
-      int gregorianYear = date[0];
-      int gregorianMonth = date[1];
-      int gregorianDay = date[2];
-      if (date[0] >= 1300 && date[0] < 1700) {
-        final converted = Jalali(date[0], date[1], date[2]).toGregorian();
-        gregorianYear = converted.year;
-        gregorianMonth = converted.month;
-        gregorianDay = converted.day;
-      } else if (date[0] < 1900) {
-        throw FormatException('سال تاریخ پیگیری معتبر نیست.');
-      }
-      // Interpret the selected clock time in Tehran, independently of device timezone.
-      final when = tz.TZDateTime(tz.local, gregorianYear, gregorianMonth, gregorianDay, time[0], time[1]);
-      final now = tz.TZDateTime.now(tz.local);
-      if (!when.isAfter(now) || when.isAfter(now.add(const Duration(days: 366)))) {
-        throw StateError('زمان آلارم باید در آینده و حداکثر تا یک سال بعد باشد.');
-      }
-
-      final android = notifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        await android?.requestNotificationsPermission();
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        await android?.requestExactAlarmsPermission();
-      }
-      if (!(await android?.areNotificationsEnabled() ?? false)) {
-        throw StateError('مجوز اعلان‌ها فعال نیست؛ اعلان‌های تاج محل پونک را در تنظیمات گوشی روشن کن.');
-      }
-      if (!(await android?.canScheduleExactNotifications() ?? false)) {
-        throw StateError('مجوز آلارم دقیق فعال نیست؛ اجازه آلارم و یادآور را برای برنامه روشن کن.');
-      }
-
-      // Reusing the stable ID replaces the previous reminder after validation.
-      // Invalid edits must not silently cancel a working alarm.
-      await notifications.zonedSchedule(
-        alarmId,
-        (task['subject'] ?? 'یادآوری پیگیری').toString(),
-        (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-        when,
-        const NotificationDetails(android: AndroidNotificationDetails(
-          alarmChannelId, 'یادآورهای تاج محل',
-          channelDescription: 'هشدار زمان پیگیری مشتریان و مالکین',
-          importance: Importance.max,
-          priority: Priority.max,
-          playSound: true,
-          sound: UriAndroidNotificationSound('content://settings/system/alarm_alert'),
-          enableVibration: true,
-          category: AndroidNotificationCategory.alarm,
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        visibility: NotificationVisibility.public,
-          fullScreenIntent: true,
-          ongoing: true,
-          autoCancel: false,
-          actions: <AndroidNotificationAction>[
-            AndroidNotificationAction('stop_alarm', 'توقف آلارم', cancelNotification: true),
-          ],
-        )),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
-        payload: jsonEncode({
-          'recordId': (task['recordId'] ?? '').toString(),
-          'autoFollowup': task['autoFollowup'] == true,
-          'repeatUntilDeleted': task['repeatUntilDeleted'] == true,
-          'subject': (task['subject'] ?? 'یادآوری پیگیری').toString(),
-          'description': (task['description'] ?? 'زمان پیگیری فرا رسیده است').toString(),
-          'phone': (task['phone'] ?? '').toString(),
-          'person': (task['personName'] ?? task['person'] ?? '').toString(),
-          'personType': (task['person'] ?? '').toString(),
-          'type': (task['type'] ?? '').toString(),
-        }),
-      );
-      final pending = await notifications.pendingNotificationRequests();
-      if (!pending.any((item) => item.id == alarmId)) {
-        throw StateError('اندروید آلارم را در فهرست یادآورها ثبت نکرد.');
-      }
-      return true;
-    } catch (error) {
-      lastAlarmError = error.toString();
-      debugPrint('Taj Mahal alarm scheduling failed: $error');
-      return false;
-    }
+    return true;
   }
 
   Future<void> moveTaskToTomorrow(Map<String, dynamic> task) async {
@@ -2273,19 +2122,105 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     return const SizedBox.shrink();
   }
 
+  void openNotificationCenter() {
+    final today = _jalaliTodayKey();
+    final pending = tasks.where((task) => task['completed'] != true).toList();
+    final overdue = pending.where((task) {
+      final date = _normalizedTaskDateKey(task['date']);
+      return date.isNotEmpty && date.compareTo(today) < 0;
+    }).toList();
+    final dueToday = pending.where((task) => _normalizedTaskDateKey(task['date']) == today).toList();
+    final future = pending.where((task) => _normalizedTaskDateKey(task['date']).compareTo(today) > 0).toList();
+    showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (sheetContext) {
+        Widget section(String title, List<Map<String, dynamic>> rows, IconData icon) {
+          if (rows.isEmpty) return const SizedBox.shrink();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Text('$title (${rows.length})', style: const TextStyle(fontWeight: FontWeight.bold))),
+            ...rows.map((task) => ListTile(
+              leading: Icon(icon, color: brand),
+              title: Text((task['personName'] ?? task['subject'] ?? 'پیگیری').toString()),
+              subtitle: Text('${task['subject'] ?? task['type'] ?? 'پیگیری'} | ${task['date'] ?? ''} ${task['time'] ?? ''}'),
+              trailing: TextButton(onPressed: () async {
+                await moveTaskToTomorrow(task);
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
+              }, child: const Text('بعداً')),
+              onTap: () {
+                final index = tasks.indexOf(task);
+                Navigator.pop(sheetContext);
+                if (index >= 0) openRecordPreview('پیگیری', task, index);
+              },
+            )),
+          ]);
+        }
+        return SafeArea(child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .82,
+          child: Column(children: [
+            const Padding(padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Row(children: [Icon(Icons.notifications_active_outlined, color: brand),
+                SizedBox(width: 8), Text('مرکز اعلان‌های تاج محل',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))])),
+            Expanded(child: ListView(children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text('امروز ${dueToday.length} پیگیری | ${overdue.length} عقب‌افتاده',
+                  style: Theme.of(sheetContext).textTheme.bodySmall)),
+              section('پیگیری‌های عقب‌افتاده', overdue, Icons.warning_amber_rounded),
+              section('پیگیری‌های امروز', dueToday, Icons.today_rounded),
+              section('پیگیری‌های آینده', future, Icons.event_available_outlined),
+              if (overdue.isEmpty && dueToday.isEmpty && future.isEmpty)
+                const Padding(padding: EdgeInsets.all(28),
+                  child: Center(child: Text('پیگیری عقب‌افتاده یا سررسیدشده‌ای وجود ندارد.'))),
+            ])),
+          ]),
+        ));
+      },
+    );
+  }
+
+  Widget _dueFollowUpBanner() {
+    final today = _jalaliTodayKey();
+    final pending = tasks.where((task) => task['completed'] != true).toList();
+    final todayCount = pending.where((task) => _normalizedTaskDateKey(task['date']) == today).length;
+    final overdueCount = pending.where((task) {
+      final date = _normalizedTaskDateKey(task['date']);
+      return date.isNotEmpty && date.compareTo(today) < 0;
+    }).length;
+    if (todayCount + overdueCount == 0) return const SizedBox.shrink();
+    return Material(
+      color: const Color(0xFFE8F4F1),
+      child: InkWell(onTap: openNotificationCenter,
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(children: [
+            const Icon(Icons.notifications_active_outlined, color: brand),
+            const SizedBox(width: 8),
+            Expanded(child: Text('امروز $todayCount پیگیری | $overdueCount مورد عقب‌افتاده؛ مشاهده مرکز اعلان‌ها',
+              style: const TextStyle(color: Color(0xFF245D52), fontWeight: FontWeight.w700))),
+            const Icon(Icons.chevron_left, color: brand),
+          ])),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'دفترچه', 'تنظیمات'];
     return Scaffold(
-      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
-      body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
-        dashboard(),
-        records('فایل', files),
-        records('مشتری', clients),
-        ownersPage(),
-        records('پیگیری', tasks),
-        notebookPage(),
-        settingsPage(),
+      appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [
+        IconButton(tooltip: 'مرکز اعلان‌ها', onPressed: openNotificationCenter, icon: const Icon(Icons.notifications_none_rounded)),
+        ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
+      body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        _dueFollowUpBanner(),
+        Expanded(child: IndexedStack(index: tab, children: [
+          dashboard(),
+          records('فایل', files),
+          records('مشتری', clients),
+          ownersPage(),
+          records('پیگیری', tasks),
+          notebookPage(),
+          settingsPage(),
+        ])),
       ]),
       floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
@@ -3033,10 +2968,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
       final String details = kind == 'فایل'
         ? [
-            'واحد در هر طبقه: ${r['unitCount'] ?? '-'} | سن بنا: ${r['buildingAge'] ?? '-'} سال | ${fileCardAmenities(r)}',
             'موقعیت: ${mergeFileAddress(r['address'], r['addressDetails'])}',
-            'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])} | تماس: ${r['ownerPhone'] ?? '-'}',
-            'املاک تاج محل | شعبه پونک، میرزابابایی',
+            'امکانات: ${fileCardAmenities(r)}',
           ].join('\n')
         : kind == 'مشتری'
           ? [(r['isDraft'] == true ? 'مخاطب واردشده از گوشی' : 'درجه: ${r['grade'] ?? 'خاکستری'}'), 'بودجه: ${(r['budget'] ?? '').toString().trim().isEmpty ? 'ثبت نشده' : r['budget']}', 'تماس: ${r['phone'] ?? '-'}', 'ثبت: ${_createdAtDateTimeLabel(r['createdAt'])}'].join('\n')
@@ -3368,12 +3301,11 @@ class _RecordFormState extends State<RecordForm> {
 
   void _recalculatePricePerMeter() {
     if (widget.kind != 'فایل') return;
-    final areaText = (c['area']?.text ?? '').replaceAll('٫', '.');
-    final area = double.tryParse(areaText.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
-    final totalPrice = money(c['price']?.text);
+    final area = parseFileArea(c['area']?.text);
+    final perMeter = calculateFilePricePerMeter(area, c['price']?.text);
     final target = c['pricePerMeter'];
     if (target == null) return;
-    final calculated = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+    final calculated = perMeter > 0 ? _toman(perMeter) : '';
     if (target.text != calculated) target.text = calculated;
   }
 
