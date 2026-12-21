@@ -2,7 +2,7 @@ name: Build Taj Mahal Poonak APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/price-card-inapp-reminders-2026-12-21]
   pull_request:
     branches: [main]
   workflow_dispatch:

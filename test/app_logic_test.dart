@@ -207,4 +207,21 @@ void main() {
     });
   });
 
+  group('Persian file area and per-meter price', () {
+    test('parses Persian and Arabic digits and decimal separators', () {
+      expect(parseFileArea('۸۵'), 85);
+      expect(parseFileArea('۸۵٫۵'), 85.5);
+      expect(parseFileArea('85.5 متر'), 85.5);
+      expect(parseFileArea('۸۵,۵'), 85.5);
+      expect(parseFileArea('1,250'), 1250);
+      expect(parseFileArea('٨٥'), 85);
+    });
+    test('calculates per-meter price without leaving the field empty', () {
+      expect(calculateFilePricePerMeter('۸۵', '۴۵ میلیارد تومان'), 529411765);
+      expect(calculateFilePricePerMeter('100', '۱۲,۵۰۰,۰۰۰,۰۰۰'), 125000000);
+      expect(calculateFilePricePerMeter('۰', '۴۵ میلیارد'), 0);
+      expect(calculateFilePricePerMeter('۸۵', ''), 0);
+    });
+  });
+
 }
