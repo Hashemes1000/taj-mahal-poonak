@@ -1,9 +1,9 @@
 name: Build Taj Mahal Poonak APK
-# Follow-up dates are handled in-app using Asia/Tehran; Android system alarms are disabled.
+# Follow-up reminders use Android notifications with View and Dismiss actions; scheduled delivery is inexact.
 
 on:
   push:
-    branches: [new-independent-app]
+    branches: [new-independent-app, fix/followup-contacts-voice-filters]
   workflow_dispatch:
 
 permissions:
@@ -114,6 +114,8 @@ jobs:
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.VIBRATE" />
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
                   <uses-permission android:name="android.permission.READ_CONTACTS" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -143,6 +145,16 @@ jobs:
                   </activity>
                   <service android:name=".ContactWatcherService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Monitor newly saved phone contacts for customer drafts" /></service>
               <receiver android:name=".ContactWatcherBootReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter></receiver>
+                  <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" android:exported="false" />
+                  <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver" android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                      </intent-filter>
+                  </receiver>
+                  <receiver android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" android:exported="false" />
                   <meta-data android:name="flutterEmbedding" android:value="2" />
               </application>
           </manifest>
@@ -186,6 +198,11 @@ jobs:
               val known = prefs.getStringSet("known", emptySet())?.toMutableSet() ?: mutableSetOf()
               val current = mutableSetOf<String>()
               val pending = JSONArray(prefs.getString("pending", "[]") ?: "[]")
+              val pendingNumbers = mutableSetOf<String>()
+              for (i in 0 until pending.length()) {
+                val item = pending.optJSONObject(i) ?: continue
+                pendingNumbers.add(item.optString("phone").replace(Regex("[^0-9+]"), ""))
+              }
               val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
               contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
                 val idCol=c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
@@ -198,11 +215,21 @@ jobs:
                   val norm=number.replace(Regex("[^0-9+]"), "")
                   if(norm.length < 7) continue
                   current.add(norm)
-                  if(!initial && !known.contains(norm)) pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
+                  val taggedForTaj = name.contains("خرید") || name.contains("مالک")
+                  if(prefs.getBoolean("baseline_initialized", false) && !known.contains(norm) && taggedForTaj && pendingNumbers.add(norm)) {
+                    pending.put(JSONObject().put("contactId",id).put("name",name).put("phone",number))
+                  }
                 }
               }
-              if(initial && known.isEmpty()) prefs.edit().putStringSet("known", current).apply()
-              else { prefs.edit().putStringSet("known", known.apply { addAll(current) }).putString("pending", pending.toString()).apply() }
+              // The very first scan is a snapshot only: it seeds the known set
+              // and never queues/imports contacts already stored on the phone.
+              // Later scans (including service restarts) can queue only new numbers.
+              val initialized = prefs.getBoolean("baseline_initialized", false)
+              prefs.edit()
+                .putStringSet("known", known.apply { addAll(current) })
+                .putString("pending", if (initialized) pending.toString() else "[]")
+                .putBoolean("baseline_initialized", true)
+                .apply()
             }
             override fun onDestroy() { observer?.let { contentResolver.unregisterContentObserver(it) }; super.onDestroy() }
           }
@@ -223,6 +250,7 @@ jobs:
           import android.content.pm.PackageManager
           import android.net.Uri
           import android.os.Build
+          import android.provider.ContactsContract
           import androidx.core.app.ActivityCompat
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -251,6 +279,28 @@ jobs:
                     for(i in 0 until a.length()) { val o=a.getJSONObject(i); out.add(mapOf("contactId" to o.optString("contactId"),"name" to o.optString("name"),"phone" to o.optString("phone"))) }
                     // Keep the queue until Dart confirms a successful save.
                     result.success(out)
+                  }
+                  "syncContactsNow" -> {
+                    if(checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                      result.error("CONTACT_PERMISSION", "READ_CONTACTS permission is required.", null)
+                    } else {
+                      val out = ArrayList<Map<String,String>>()
+                      val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+                      contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { c ->
+                        val idCol = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                        val nameCol = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numCol = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        while(c.moveToNext()) {
+                          val id = c.getString(idCol) ?: continue
+                          val name = c.getString(nameCol) ?: ""
+                          val phone = c.getString(numCol) ?: ""
+                          if(phone.replace(Regex("[^0-9+]"), "").length >= 7) {
+                            out.add(mapOf("contactId" to id, "name" to name, "phone" to phone))
+                          }
+                        }
+                      }
+                      result.success(out)
+                    }
                   }
                   "ackPendingContacts" -> {
                     val ids = call.argument<List<String>>("contactIds")?.toSet() ?: emptySet()
@@ -457,6 +507,17 @@ jobs:
         run: |
           cd android
           ./gradlew app:assembleRelease -x lintVitalAnalyzeRelease
+      - name: Verify release APK identity and signature
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.tajmahal.poonak.next'"
+          sha256sum "$APK"
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:

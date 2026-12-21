@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -19,6 +20,30 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const MethodChannel _backupStorageChannel = MethodChannel('taj_mahal/backup');
+final FlutterLocalNotificationsPlugin _followUpNotifications = FlutterLocalNotificationsPlugin();
+final GlobalKey<_MainPageState> _mainPageKey = GlobalKey<_MainPageState>();
+String? _pendingNotificationTaskId;
+bool _followUpNotificationsReady = false;
+
+int _stableNotificationId(String value) {
+  var hash = 0x811c9dc5;
+  for (final unit in value.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0x7fffffff;
+  }
+  return hash == 0 ? 1 : hash;
+}
+
+Future<void> _initializeFollowUpNotifications() async {
+  const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+  await _followUpNotifications.initialize(settings, onDidReceiveNotificationResponse: (response) {
+    if (response.actionId == 'dismiss') return;
+    _pendingNotificationTaskId = response.payload;
+    _mainPageKey.currentState?.openTaskFromNotification(response.payload);
+  });
+  _followUpNotificationsReady = true;
+}
+
 
 Future<Map<String, dynamic>> _restoreBackupSnapshot(Map<String, dynamic> args) async {
   final backupFile = File(args['backupPath'] as String);
@@ -292,11 +317,85 @@ DateTime nextAutomaticFollowUpDue(DateTime completedAt, DateTime originalDue) {
       original.hour, original.minute);
 }
 
+String _normalizeContactTitle(String input) => input
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+    .replaceAllMapped(RegExp(r'(خرید)(?=[0-9۰-۹])'), (m) => '${m.group(1)} ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
 String? contactCategoryFromTitle(String input) {
-  final normalized = input.replaceAll('ي', 'ی').replaceAll('ك', 'ک').replaceAll(RegExp(r'[\u200c\s]+'), ' ').trim();
-  if (RegExp(r'(^|\s)مالک(\s|$)').hasMatch(normalized)) return 'مالک';
-  if (RegExp(r'(^|\s)خرید(\s|$)').hasMatch(normalized)) return 'مشتری';
+  final normalized = _normalizeContactTitle(input);
+  final tokens = normalized.split(RegExp(r'[\s،,;؛:_\-]+'));
+  if (tokens.contains('مالک')) return 'مالک';
+  if (tokens.contains('خرید')) return 'مشتری';
   return null;
+}
+
+/// Reads a budget only from an explicitly marked purchase contact title.
+int contactBudgetFromTitle(String input) {
+  final normalized = _normalizeContactTitle(input);
+  if (!normalized.split(RegExp(r'[\s،,;؛:_\-]+')).contains('خرید')) return 0;
+  return money(normalized);
+}
+
+/// Extracts the core property measurements from ordinary Persian speech.
+/// Kept pure so the exact phrases used by the form can be regression-tested.
+Map<String, String> parseFileVoiceNumericFields(String input) {
+  var text = input
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[\u200c\u200dـ]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  const words = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اولین|اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
+  final token = '(?:[0-9]+|$words(?:\\s+و?\\s+$words){0,3})';
+  const values = <String, int>{
+    'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
+    'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
+    'هفده':17,'هجده':18,'هیجده':18,'نوزده':19,'بیست':20,'سی':30,'چهل':40,'پنجاه':50,
+    'شصت':60,'هفتاد':70,'هشتاد':80,'نود':90,'صد':100,'دویست':200,'سیصد':300,
+    'چهارصد':400,'پانصد':500,'ششصد':600,'هفتصد':700,'هشتصد':800,'نهصد':900,
+    'اول':1,'اولین':1,'دوم':2,'سوم':3,'چهارم':4,'پنجم':5,'ششم':6,'هفتم':7,'هشتم':8,'نهم':9,'دهم':10,
+  };
+  int number(String raw) {
+    final numeric = int.tryParse(raw);
+    if (numeric != null) return numeric;
+    return raw.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, part) => sum + (values[part] ?? 0));
+  }
+  final result = <String, String>{};
+  void capture(String key, RegExp pattern) {
+    final match = pattern.firstMatch(text);
+    if (match == null) return;
+    final raw = match.group(1);
+    if (raw == null) return;
+    final parsed = number(raw);
+    if (parsed > 0) result[key] = parsed.toString();
+  }
+
+  capture('area', RegExp('(?:متراژ\\s*|مساحت\\s*)?($token)\\s*(?:مترمربع|متر)'));
+  capture('bedrooms', RegExp('($token)\\s*(?:(?:تا\\s*)?خواب(?:ه)?|اتاق\\s*خواب(?:ه)?)'));
+  capture('floor', RegExp('(?:طبقه|واحد\\s*طبقه)\\s*(?:شماره\\s*)?($token)'));
+  capture('buildingFloors', RegExp('(?:ساختمان\\s*(?:با\\s*)?|تعداد\\s*طبقات?(?:\\s*ساختمان)?\\s*|کل\\s*طبقات?(?:\\s*ساختمان)?\\s*)($token)(?:\\s*طبقه)?(?:\\s*ساختمان)?'));
+  capture('buildingFloors', RegExp('($token)\\s*طبقه\\s*ساختمان'));
+  final plainFloor = RegExp('($token)\\s*طبقه').firstMatch(text);
+  if (!result.containsKey('buildingFloors') && plainFloor != null) {
+    final prefix = text.substring(0, plainFloor.start).trimRight();
+    if (!prefix.endsWith('طبقه') && !prefix.endsWith('واحد')) {
+      final raw = plainFloor.group(1);
+      if (raw != null && number(raw) > 0) result['buildingFloors'] = number(raw).toString();
+    }
+  }
+  capture('unitCount', RegExp('هر\\s*طبقه\\s*($token)\\s*واحد'));
+  capture('unitCount', RegExp('($token)\\s*واحد\\s*(?:در\\s*هر\\s*طبقه)'));
+  capture('buildingAge', RegExp('($token)\\s*سال(?:ه)?(?:\\s*ساخت)?'));
+  return result;
 }
 
 String? customerGradeFromVoice(String input) {
@@ -320,7 +419,14 @@ Future<void> main() async {
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   final prefs = await SharedPreferences.getInstance();
   darkMode.value = prefs.getBool('taj_dark_mode') ?? false;
+  await _initializeFollowUpNotifications();
+  final launch = await _followUpNotifications.getNotificationAppLaunchDetails();
+  if (launch?.didNotificationLaunchApp == true) _pendingNotificationTaskId = launch?.notificationResponse?.payload;
   runApp(const TajMahalApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final android = _followUpNotifications.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    if (android != null) unawaited(android.requestNotificationsPermission().then((_) {}));
+  });
 }
 
 class TajMahalApp extends StatelessWidget {
@@ -361,7 +467,7 @@ class TajMahalApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF293832), hintStyle: const TextStyle(color: Color(0xFFB6C7BE)), labelStyle: const TextStyle(color: Color(0xFFD4E3DC)), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
         dividerColor: const Color(0xFF60776C),
       ),
-      home: const MainPage(),
+      home: MainPage(key: _mainPageKey),
     ),
   );
 }
@@ -374,13 +480,13 @@ int _persianNumberValue(String raw) {
     'شانزده': 16, 'هفده': 17, 'هجده': 18, 'نوزده': 19, 'بیست': 20,
     'سی': 30, 'چهل': 40, 'پنجاه': 50, 'شصت': 60, 'هفتاد': 70,
     'هشتاد': 80, 'نود': 90, 'صد': 100, 'یکصد': 100, 'دویست': 200,
-    'سیصد': 300, 'چهارصد': 400, 'پانصد': 500, 'ششصد': 600,
+    'سیصد': 300, 'چهارصد': 400, 'پانصد': 500, 'پونصد': 500, 'ششصد': 600,
     'هفتصد': 700, 'هشتصد': 800, 'نهصد': 900,
   };
   return values[raw] ?? 0;
 }
 
-int _spokenPersianMoney(String source) {
+int _spokenPersianMoney(String source, {bool ignoreRemainderAfterBillion = false}) {
   var normalized = source
       .replaceAll('ي', 'ی')
       .replaceAll('ك', 'ک')
@@ -429,16 +535,73 @@ int _spokenPersianMoney(String source) {
   }
   if (!found) return 0;
   if (group > 0) {
-    // In spoken real-estate prices, a remainder after «میلیارد» is
-    // conventionally stated in millions (e.g. «۳۴ میلیارد و پانصد»).
-    final remainderScale = lastScale >= 1000000000
-        ? 1000000
-        : lastScale >= 1000000
-            ? 1000
-            : 1;
-    total += group * remainderScale;
+    // In file-entry voice input, deliberately ignore an ambiguous remainder
+    // after «میلیارد» (e.g. «۴۵ میلیارد و پانصد» => ۴۵ میلیارد).
+    if (!(ignoreRemainderAfterBillion && lastScale >= 1000000000)) {
+      final remainderScale = lastScale >= 1000000000
+          ? 1000000
+          : lastScale >= 1000000
+              ? 1000
+              : 1;
+      total += group * remainderScale;
+    }
   }
   return total;
+}
+
+int spokenAmountFromVoice(String source) {
+  final normalized = source
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('پونصد', 'پانصد')
+      .replaceAll('٬', '')
+      .replaceAll(',', '');
+  // Never interpret measurements such as «۷۲ متر» as a price.
+  // A monetary unit or an explicit price/budget cue is mandatory.
+  if (!RegExp(r'(?:میلیارد|میلیون|هزار|تومان|تومن|ریال|قیمت|بودجه|تا\s*سقف)')
+      .hasMatch(normalized)) {
+    return 0;
+  }
+  return _spokenPersianMoney(
+    normalized,
+    ignoreRemainderAfterBillion: true,
+  );
+}
+
+double parseFileArea(dynamic value) {
+  var text = (value ?? '').toString().trim();
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  text = text.replaceAll('٫', '.').replaceAll('٬', '').replaceAll('،', '');
+  // For area values, one comma followed by three digits is a thousands
+  // separator (1,250); otherwise it is a decimal comma (85,5).
+  final commaCount = ','.allMatches(text).length;
+  if (commaCount == 1) {
+    final commaAt = text.indexOf(',');
+    final tail = text.substring(commaAt + 1).replaceFirst(RegExp(r'\s*(متر|m)\s*$', caseSensitive: false), '');
+    text = tail.length == 3 && RegExp(r'^\d{3}$').hasMatch(tail)
+        ? text.replaceAll(',', '')
+        : text.replaceFirst(',', '.');
+  } else {
+    text = text.replaceAll(',', '');
+  }
+  final normalized = text.replaceAll(RegExp(r'[^0-9.]'), '');
+  final firstDot = normalized.indexOf('.');
+  final clean = firstDot < 0
+      ? normalized
+      : normalized.substring(0, firstDot + 1) +
+          normalized.substring(firstDot + 1).replaceAll('.', '');
+  return double.tryParse(clean) ?? 0;
+}
+
+int calculateFilePricePerMeter(dynamic area, dynamic totalPrice) {
+  final areaValue = parseFileArea(area);
+  final total = money(totalPrice);
+  if (areaValue <= 0 || total <= 0) return 0;
+  return (total / areaValue).round();
 }
 
 int money(dynamic v) {
@@ -556,6 +719,25 @@ bool matchesClientBudgetRecords(Map<String, dynamic> client, Map<String, dynamic
   return (totalPrice - budget).abs() <= clientBudgetMatchRangeToman;
 }
 
+/// Returns only active-file candidates for one customer. The caller supplies
+/// the active collection; archived files and owners are never considered.
+List<Map<String, dynamic>> matchingFilesForClientBudget(
+  Map<String, dynamic> client,
+  Iterable<Map<String, dynamic>> activeFiles,
+) => activeFiles.where((file) => matchesClientBudgetRecords(client, file)).toList();
+
+/// Returns only customer candidates for one active file.
+List<Map<String, dynamic>> matchingClientsForFilePrice(
+  Map<String, dynamic> file,
+  Iterable<Map<String, dynamic>> customers,
+) => customers.where((client) => matchesClientBudgetRecords(client, file)).toList();
+
+class _PriceIndexedRecord {
+  final String id;
+  final int amount;
+  const _PriceIndexedRecord(this.id, this.amount);
+}
+
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
   @override
@@ -565,6 +747,9 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   static const MethodChannel _contactChannel = MethodChannel('taj_mahal/contacts');
   Timer? _followUpTicker;
+  Timer? _dailyBackupTimer;
+  int _dataRevision = 0;
+  int _backupRevision = 0;
   Set<String> _visibleDueTaskIds = <String>{};
 
   String _jalaliDateKey(DateTime value) {
@@ -584,6 +769,38 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     try { return _tehranDateTimeFromJalali(y!,m!,d!,hour:h!,minute:minute!); }
     catch (_) { return null; }
   }
+
+Future<void> _scheduleFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady || task['completed'] == true) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  final due = _taskDueDateTime(task);
+  if (recordId.isEmpty || due == null) return;
+  final now = tz.TZDateTime.now(tz.local);
+  final scheduled = tz.TZDateTime.from(due.isBefore(now) ? now.add(const Duration(seconds: 3)) : due, tz.local);
+  final title = (task['subject'] ?? task['type'] ?? 'یادآوری پیگیری').toString();
+  final person = (task['personName'] ?? task['customerName'] ?? '').toString().trim();
+  final body = person.isEmpty ? 'زمان پیگیری تعیین‌شده رسیده است.' : 'زمان پیگیری $person رسیده است.';
+  const details = NotificationDetails(android: AndroidNotificationDetails(
+    'taj_mahal_followups', 'یادآوری پیگیری‌ها',
+    channelDescription: 'یادآوری زمان پیگیری مشتری‌ها و مالکین',
+    importance: Importance.max, priority: Priority.high, category: AndroidNotificationCategory.reminder,
+    actions: <AndroidNotificationAction>[
+      AndroidNotificationAction('view', 'مشاهده', showsUserInterface: true),
+      AndroidNotificationAction('dismiss', 'رد کردن', cancelNotification: true),
+    ],
+  ));
+  final id = _stableNotificationId(recordId);
+  await _followUpNotifications.cancel(id);
+  await _followUpNotifications.zonedSchedule(id, title, body, scheduled, details,
+    payload: recordId, androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
+}
+
+Future<void> _cancelFollowUpNotification(Map<String, dynamic> task) async {
+  if (!_followUpNotificationsReady) return;
+  final recordId = (task['recordId'] ?? '').toString();
+  if (recordId.isNotEmpty) await _followUpNotifications.cancel(_stableNotificationId(recordId));
+}
 
   Map<String, dynamic> _newCustomerFollowUp(Map<String, dynamic> customer, DateTime due) {
     final tehranDue = tz.TZDateTime.from(due, tz.local);
@@ -609,6 +826,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     if (hasAutomaticFollowUpForCustomer(tasks, id)) return;
     final task = _newCustomerFollowUp(customer, due)..['customerRecordId'] = id;
     tasks.insert(0, task);
+    unawaited(_scheduleFollowUpNotification(task));
+  }
+
+  void openTaskFromNotification(String? taskId) {
+    if (!mounted) return;
+    setState(() { tab = 4; showTaskHistory = false; });
+    _pendingNotificationTaskId = null;
   }
 
   bool _isTaskDue(Map<String, dynamic> task, DateTime now) {
@@ -643,6 +867,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     );
   }
   bool _contactWatcherStarted = false;
+  bool _contactWatcherStarting = false;
+  bool _contactImportInProgress = false;
   bool _dailyBackupInProgress = false;
   // Resettable cache state referenced by restore; empty until matching is indexed.
   bool _matchingCacheReady = false;
@@ -654,9 +880,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _importPendingContactDrafts();
+      // Start/confirm the watcher before draining its queue so the first-run
+      // baseline cannot race with a second import call.
+      unawaited(_startContactWatcher());
       _refreshDueFollowUps();
       unawaited(_archiveExpiredFiles());
+    } else if (state == AppLifecycleState.paused) {
+      _dailyBackupTimer?.cancel();
+      unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
+        debugPrint('Automatic local backup on pause failed: $error');
+      }));
     }
   }
 
@@ -671,23 +904,49 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       return true;
     });
     if (moved.isEmpty) return;
+    for (final file in moved) {
+      _removeMatchingFileRecord(file);
+    }
     archivedFiles.insertAll(0, moved);
     if (mounted) setState(() {});
     await persist();
   }
 
   Future<void> _startContactWatcher() async {
-    if (_contactWatcherStarted) return;
+    if (_contactWatcherStarting) return;
+    if (_contactWatcherStarted) {
+      await _importPendingContactDrafts();
+      return;
+    }
+    _contactWatcherStarting = true;
     try {
       final started = await _contactChannel.invokeMethod<bool>('startWatcher') ?? false;
       _contactWatcherStarted = started;
       if (started) await _importPendingContactDrafts();
-    } catch (e) { debugPrint('Contact watcher start failed: $e'); }
+    } catch (e) {
+      debugPrint('Contact watcher start failed: $e');
+    } finally {
+      _contactWatcherStarting = false;
+    }
   }
 
   Future<void> _importPendingContactDrafts() async {
+    if (_contactImportInProgress) return;
+    _contactImportInProgress = true;
     try {
-      final rows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
+      // The native watcher owns the first-run address-book baseline. Its queue
+      // contains only contacts created after activation; do not discard its first
+      // batch here, or the first newly-created customer/owner is silently lost.
+      final pendingRows = await _contactChannel.invokeListMethod<dynamic>('takePendingContacts') ?? [];
+      final rowsByPhone = <String, Map<String, dynamic>>{};
+      for (final raw in pendingRows) {
+        if (raw is! Map) continue;
+        final phone = (raw['phone'] ?? '').toString().trim();
+        final normalized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+        if (normalized.length < 7) continue;
+        rowsByPhone[normalized] = Map<String, dynamic>.from(raw);
+      }
+      final rows = rowsByPhone.values.toList();
       if (rows.isEmpty || !mounted) return;
       var changed = false;
       for (final rawContact in rows) {
@@ -702,7 +961,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         final alreadyExists = targetList.any((c) => (c['phone'] ?? '').toString().replaceAll(RegExp(r'[^0-9+]'), '') == normalized);
         if (alreadyExists) continue;
         final importedClient = <String, dynamic>{
-          'name': (rawContact['name'] ?? '').toString(),
+          'name': name,
           'phone': phone,
           'grade': 'خاکستری', 'isDraft': true, 'draftSource': 'phone_contact',
           'sourceContactId': (rawContact['contactId'] ?? '').toString(),
@@ -710,8 +969,15 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           'createdAt': DateTime.now().toIso8601String(),
           'updatedAt': DateTime.now().toIso8601String(), 'media': <String>[],
         };
+        if (category == 'مشتری') {
+          final parsedBudget = contactBudgetFromTitle(name);
+          if (parsedBudget > 0) importedClient['budget'] = parsedBudget.toString();
+        }
         targetList.insert(0, importedClient);
-        if (category == 'مشتری') _scheduleCustomerFollowUp(importedClient);
+        if (category == 'مشتری') {
+          _upsertMatchingClientRecord(importedClient);
+          _scheduleCustomerFollowUp(importedClient);
+        }
         changed = true;
       }
       if (changed) {
@@ -719,14 +985,18 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         if (mounted) setState(() {});
       }
       // Acknowledge only after classified records are safely persisted.
-      final acknowledgedIds = rows
+      final acknowledgedIds = pendingRows
           .whereType<Map>()
           .map((row) => (row['contactId'] ?? '').toString())
           .where((id) => id.isNotEmpty)
           .toSet()
           .toList();
       await _contactChannel.invokeMethod<void>('ackPendingContacts', <String, dynamic>{'contactIds': acknowledgedIds});
-    } catch (e) { debugPrint('Pending contact import failed; queue retained for retry: $e'); }
+    } catch (e) {
+      debugPrint('Pending contact import failed; queue retained for retry: $e');
+    } finally {
+      _contactImportInProgress = false;
+    }
   }
 
   int tab = 0;
@@ -776,12 +1046,22 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   @override
-  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); load(); _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps()); }
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+    _followUpTicker = Timer.periodic(const Duration(seconds: 20), (_) => _refreshDueFollowUps());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final pending = _pendingNotificationTaskId;
+      if (pending != null) openTaskFromNotification(pending);
+    });
+  }
 
   @override
   void dispose() {
     fileSearchController.dispose();
     _followUpTicker?.cancel();
+    _dailyBackupTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -789,30 +1069,25 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
     final raw = p.getString(dataKey);
-    final rawFilters = p.getString('taj_file_filters_v1');
-    if (rawFilters != null) {
-      try {
-        final saved = jsonDecode(rawFilters) as Map<String, dynamic>;
-        fileSearch = (saved['search'] ?? '').toString();
-        fileSearchController.text = fileSearch;
-        fileNeighborhood = (saved['neighborhood'] ?? 'همه محله‌ها').toString();
-        fileBedrooms = (saved['bedrooms'] ?? 'همه خواب‌ها').toString();
-        fileDateFilter = (saved['dateFilter'] ?? 'همه تاریخ‌ها').toString();
-        fileSort = (saved['sort'] ?? 'جدیدترین').toString();
-        fileMinArea = (saved['minArea'] ?? '').toString();
-        fileMaxArea = (saved['maxArea'] ?? '').toString();
-        fileMinPrice = (saved['minPrice'] ?? '').toString();
-        fileMaxPrice = (saved['maxPrice'] ?? '').toString();
-        fileFloor = (saved['floor'] ?? '').toString();
-        fileYear = (saved['year'] ?? '').toString();
-        fileParking = (saved['parking'] ?? 'همه').toString();
-        fileElevator = (saved['elevator'] ?? 'همه').toString();
-        fileStorage = (saved['storage'] ?? 'همه').toString();
-        fileBalcony = (saved['balcony'] ?? 'همه').toString();
-      } catch (error) {
-        debugPrint('Taj Mahal file filters restore failed: $error');
-      }
-    }
+    // Filters are session-only. Clear any legacy persisted filter state on cold launch.
+    await p.remove('taj_file_filters_v1');
+    fileSearch = '';
+    fileSearchController.clear();
+    fileNeighborhood = 'همه محله‌ها';
+    fileBedrooms = 'همه خواب‌ها';
+    fileDateFilter = 'همه تاریخ‌ها';
+    fileSort = 'جدیدترین';
+    fileMinArea = '';
+    fileMaxArea = '';
+    fileMinPrice = '';
+    fileMaxPrice = '';
+    fileFloor = '';
+    fileYear = '';
+    fileParking = 'همه';
+    fileElevator = 'همه';
+    fileStorage = 'همه';
+    fileBalcony = 'همه';
+
     if (raw != null) {
       try {
         final d = jsonDecode(raw) as Map<String, dynamic>;
@@ -841,6 +1116,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       await persist();
     }
     if (mounted) setState(() => busy = false);
+    for (final task in tasks) { if (task['completed'] != true) unawaited(_scheduleFollowUpNotification(task)); }
     await _startContactWatcher();
   }
 
@@ -855,25 +1131,88 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> persist() async {
+  void _invalidateMatchingCache() {
     _matchingCacheReady = false;
     _matchingFileIdsByClient.clear();
     _matchingClientIdsByFile.clear();
     _matchingFilesById.clear();
     _matchingClientsById.clear();
+  }
+
+  // Incremental updates: once the index exists, changing one record only
+  // compares that record with the opposite collection. No full cache rebuild.
+  void _removeMatchingClientRecord(Map<String, dynamic> client) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(client);
+    final relatedFiles = _matchingFileIdsByClient.remove(id) ?? const <String>[];
+    for (final fileId in relatedFiles) {
+      _matchingClientIdsByFile[fileId]?.remove(id);
+    }
+    _matchingClientsById.remove(id);
+  }
+
+  void _removeMatchingFileRecord(Map<String, dynamic> file) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(file);
+    final relatedClients = _matchingClientIdsByFile.remove(id) ?? const <String>[];
+    for (final clientId in relatedClients) {
+      _matchingFileIdsByClient[clientId]?.remove(id);
+    }
+    _matchingFilesById.remove(id);
+  }
+
+  void _upsertMatchingClientRecord(
+    Map<String, dynamic> client, {
+    Map<String, dynamic>? previous,
+  }) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(client);
+    _removeMatchingClientRecord(previous ?? _matchingClientsById[id] ?? client);
+    _matchingClientsById[id] = client;
+    final matchedFileIds = <String>[];
+    for (final file in matchingFilesForClientBudget(client, files)) {
+      final fileId = _matchingRecordKey(file);
+      matchedFileIds.add(fileId);
+      (_matchingClientIdsByFile[fileId] ??= <String>[]).add(id);
+    }
+    _matchingFileIdsByClient[id] = matchedFileIds;
+  }
+
+  void _upsertMatchingFileRecord(
+    Map<String, dynamic> file, {
+    Map<String, dynamic>? previous,
+  }) {
+    if (!_matchingCacheReady) return;
+    final id = _matchingRecordKey(file);
+    _removeMatchingFileRecord(previous ?? _matchingFilesById[id] ?? file);
+    _matchingFilesById[id] = file;
+    final matchedClientIds = <String>[];
+    for (final client in matchingClientsForFilePrice(file, clients)) {
+      final clientId = _matchingRecordKey(client);
+      matchedClientIds.add(clientId);
+      (_matchingFileIdsByClient[clientId] ??= <String>[]).add(id);
+    }
+    _matchingClientIdsByFile[id] = matchedClientIds;
+  }
+
+  void _scheduleDailyLocalBackup() {
+    _dailyBackupTimer?.cancel();
+    _dailyBackupTimer = Timer(const Duration(seconds: 45), () {
+      unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
+        debugPrint('Automatic local backup failed: $error');
+      }));
+    });
+  }
+
+  Future<void> persist() async {
     final p = await SharedPreferences.getInstance();
     final encoded = jsonEncode({'files': files, 'archivedFiles': archivedFiles, 'clients': clients, 'owners': owners, 'tasks': tasks, 'dailyNotes': dailyNotes});
     final written = await p.setString(dataKey, encoded);
     if (!written) throw StateError('حافظه گوشی ذخیره اطلاعات را تأیید نکرد.');
-    final readBack = p.getString(dataKey);
-    if (readBack != encoded) {
-      throw StateError('بررسی دوباره اطلاعات ذخیره‌شده با اطلاعات اصلی یکسان نیست.');
-    }
-    // Keep the interactive save path short. The full daily snapshot is written
-    // asynchronously so large media collections cannot block the filing screen.
-    unawaited(_writeDailyLocalBackup().catchError((Object error, StackTrace stack) {
-      debugPrint('Automatic local backup failed: $error');
-    }));
+    _dataRevision++;
+    // Full media backup is debounced instead of copying every photo/video after
+    // every record save. It is also flushed when Android backgrounds the app.
+    _scheduleDailyLocalBackup();
   }
 
   // Write the existing v1 JSON backup format incrementally. Media bytes are
@@ -990,8 +1329,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> _writeDailyLocalBackup() async {
-    if (_dailyBackupInProgress) return;
+    if (_dailyBackupInProgress || _backupRevision >= _dataRevision) return;
     _dailyBackupInProgress = true;
+    final snapshotRevision = _dataRevision;
     try {
       final root = await getApplicationDocumentsDirectory();
       final dir = Directory('${root.path}/taj_mahal_backups');
@@ -999,9 +1339,18 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       final now = tz.TZDateTime.now(tz.local);
       final day = Jalali.fromDateTime(now);
       final name = 'backup_${day.year}_${day.month.toString().padLeft(2, '0')}_${day.day.toString().padLeft(2, '0')}.tmbak';
-      await _writeBackupFile(File('${dir.path}/$name'));
+      final target = File('${dir.path}/$name');
+      // Keep exactly one automatic snapshot per day. Rewriting all property
+      // photos/videos after every save was a major source of background I/O.
+      if (await target.exists() && await target.length() > 0) {
+        _backupRevision = _dataRevision;
+        return;
+      }
+      await _writeBackupFile(target);
+      _backupRevision = snapshotRevision;
     } finally {
       _dailyBackupInProgress = false;
+      if (_backupRevision < _dataRevision) _scheduleDailyLocalBackup();
     }
   }
 
@@ -1182,16 +1531,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _saveFileFilters() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString('taj_file_filters_v1', jsonEncode({
-      'search': fileSearch, 'neighborhood': fileNeighborhood, 'bedrooms': fileBedrooms,
-      'dateFilter': fileDateFilter, 'sort': fileSort, 'minArea': fileMinArea,
-      'maxArea': fileMaxArea, 'minPrice': fileMinPrice, 'maxPrice': fileMaxPrice,
-      'floor': fileFloor, 'year': fileYear, 'parking': fileParking,
-      'elevator': fileElevator, 'storage': fileStorage, 'balcony': fileBalcony,
-    }));
-  }
+  // Filter state is intentionally in-memory only for the current app session.
+  Future<void> _saveFileFilters() async {}
+
 
   List<Map<String, dynamic>> listFor(String kind) {
     switch (kind) {
@@ -1219,29 +1561,24 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       // SharedPreferences write before showing the new card in the UI.
       final previousFiles = files;
       final nextFiles = List<Map<String, dynamic>>.from(files);
+      var savedIndex = 0;
       if (index == null) {
         nextFiles.insert(0, Map<String, dynamic>.from(result));
       } else {
         final safeIndex = nextFiles.indexWhere((item) => identical(item, old));
-        final targetIndex = safeIndex >= 0 ? safeIndex : index;
-        if (targetIndex < 0 || targetIndex >= nextFiles.length) {
+        savedIndex = safeIndex >= 0 ? safeIndex : index;
+        if (savedIndex < 0 || savedIndex >= nextFiles.length) {
           throw RangeError('فایل برای ویرایش در دفتر فایل‌ها پیدا نشد.');
         }
-        nextFiles[targetIndex] = Map<String, dynamic>.from(result);
+        nextFiles[savedIndex] = Map<String, dynamic>.from(result);
       }
       files = nextFiles;
+      _upsertMatchingFileRecord(files[savedIndex], previous: old);
       try {
+        if (index == null) {
+          _addDailyNote('ثبت فایل جدید: ${result['area'] ?? '-'} متر در ${result['address'] ?? 'محدوده نامشخص'}');
+        }
         await persist();
-        final prefs = await SharedPreferences.getInstance();
-        final saved = prefs.getString(dataKey);
-        final decoded = saved == null ? <String, dynamic>{} : jsonDecode(saved) as Map<String, dynamic>;
-        final savedFiles = (decoded['files'] as List? ?? []);
-        final expectedRecordId = (result['recordId'] ?? '').toString();
-        final confirmed = expectedRecordId.isNotEmpty && savedFiles.any((item) {
-          if (item is! Map) return false;
-          return (item['recordId'] ?? '').toString() == expectedRecordId;
-        });
-        if (!confirmed) throw StateError('تأیید ذخیره فایل در حافظه گوشی انجام نشد.');
         if (mounted) {
           setState(() {});
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1251,6 +1588,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         }
       } catch (error) {
         files = previousFiles;
+        _invalidateMatchingCache();
         debugPrint('Taj Mahal file save failed: $error');
         if (mounted) {
           setState(() {});
@@ -1263,6 +1601,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     } else {
       setState(() { if (index == null) { list.insert(0, result); } else { list[index] = result; } });
+      if (kind == 'مشتری') {
+        _upsertMatchingClientRecord(result, previous: old);
+      }
     }
     if (kind == 'مشتری' && index == null) {
       _scheduleCustomerFollowUp(result);
@@ -1294,11 +1635,13 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
     }
     if (index == null) {
-      if (kind == 'فایل') _addDailyNote('ثبت فایل جدید: ${result['area'] ?? '-'} متر در ${result['address'] ?? 'محدوده نامشخص'}');
       if (kind == 'مشتری') _addDailyNote('ثبت مشتری جدید: ${result['name'] ?? 'بدون نام'}');
       if (kind == 'پیگیری') _addDailyNote('ثبت پیگیری: ${result['subject'] ?? result['type'] ?? 'پیگیری جدید'}');
     }
-    await persist();
+    if (kind != 'فایل') {
+      await persist();
+    }
+    if (kind == 'پیگیری') unawaited(_scheduleFollowUpNotification(result));
     if (kind == 'پیگیری' && mounted && taskSaveMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(taskSaveMessage),
@@ -1319,6 +1662,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     }
     task['completed'] = false;
     await persist();
+    unawaited(_scheduleFollowUpNotification(task));
     if (mounted) {
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1331,6 +1675,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final list = listFor(kind);
     if (index < 0 || index >= list.length) return;
     final removed = list[index];
+    if (kind == 'پیگیری') unawaited(_cancelFollowUpNotification(removed));
+    if (kind == 'فایل') _removeMatchingFileRecord(removed);
+    if (kind == 'مشتری') _removeMatchingClientRecord(removed);
     setState(() => list.removeAt(index));
     await persist();
   }
@@ -1350,22 +1697,72 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     _matchingClientIdsByFile.clear();
     _matchingFilesById.clear();
     _matchingClientsById.clear();
+
+    final pricedFiles = <_PriceIndexedRecord>[];
+    final pricedClients = <_PriceIndexedRecord>[];
     for (final file in files) {
-      _matchingFilesById[_matchingRecordKey(file)] = file;
+      final id = _matchingRecordKey(file);
+      _matchingFilesById[id] = file;
+      final price = money(file['price']);
+      if (price > 0) pricedFiles.add(_PriceIndexedRecord(id, price));
     }
     for (final client in clients) {
-      _matchingClientsById[_matchingRecordKey(client)] = client;
+      final id = _matchingRecordKey(client);
+      _matchingClientsById[id] = client;
+      final budget = money(client['budget']);
+      if (budget > 0) pricedClients.add(_PriceIndexedRecord(id, budget));
     }
-    for (final client in clients) {
-      final clientKey = _matchingRecordKey(client);
-      final fileIds = <String>[];
-      for (final file in files) {
-        if (!matchesClientBudgetRecords(client, file)) continue;
-        final fileKey = _matchingRecordKey(file);
-        fileIds.add(fileKey);
-        (_matchingClientIdsByFile[fileKey] ??= <String>[]).add(clientKey);
+    pricedFiles.sort((a, b) => a.amount.compareTo(b.amount));
+    pricedClients.sort((a, b) => a.amount.compareTo(b.amount));
+
+    int lowerBound(List<_PriceIndexedRecord> values, int target) {
+      var low = 0;
+      var high = values.length;
+      while (low < high) {
+        final mid = low + ((high - low) >> 1);
+        if (values[mid].amount < target) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
       }
-      _matchingFileIdsByClient[clientKey] = fileIds;
+      return low;
+    }
+
+    int upperBound(List<_PriceIndexedRecord> values, int target) {
+      var low = 0;
+      var high = values.length;
+      while (low < high) {
+        final mid = low + ((high - low) >> 1);
+        if (values[mid].amount <= target) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      return low;
+    }
+
+    // Central matching is strictly customer-budget versus active-file total
+    // price. Sorted indexes avoid comparing every customer with every file.
+    for (final client in pricedClients) {
+      final first = lowerBound(pricedFiles, client.amount - clientBudgetMatchRangeToman);
+      final last = upperBound(pricedFiles, client.amount + clientBudgetMatchRangeToman);
+      final fileIds = <String>[];
+      for (var i = first; i < last; i++) {
+        final fileId = pricedFiles[i].id;
+        fileIds.add(fileId);
+        (_matchingClientIdsByFile[fileId] ??= <String>[]).add(client.id);
+      }
+      _matchingFileIdsByClient[client.id] = fileIds;
+    }
+    for (final file in pricedFiles) {
+      final first = lowerBound(pricedClients, file.amount - clientBudgetMatchRangeToman);
+      final last = upperBound(pricedClients, file.amount + clientBudgetMatchRangeToman);
+      _matchingClientIdsByFile[file.id] ??= <String>[];
+      // The reverse map was populated above. This range check also ensures
+      // every file has a stable, explicitly initialized result entry.
+      if (first == last) continue;
     }
     _matchingCacheReady = true;
   }
@@ -1431,6 +1828,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       record['reactivatedAt'] = DateTime.now().toIso8601String();
       files.insert(0, record);
     });
+    _upsertMatchingFileRecord(record);
     await persist();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -1636,7 +2034,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   double _areaValue(dynamic value) =>
-      double.tryParse((value ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      parseFileArea(value);
 
   Future<void> _showFileFilters() async {
     final minArea = TextEditingController(text: fileMinArea);
@@ -2037,6 +2435,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       );
       final r = ordered[recordIndex];
       final originalIndex = list.indexOf(r);
+      final matchedClients = kind == 'فایل' ? fileClients(r) : const <Map<String, dynamic>>[];
+      final matchedFiles = kind == 'مشتری' ? clientFiles(r) : const <Map<String, dynamic>>[];
       final title = kind == 'فایل'
         ? '${r['area'] ?? '-'} متر | ${r['bedrooms'] ?? '-'} خواب | طبقه ${r['floor'] ?? '-'}'
         : kind == 'مشتری' ? ((r['name'] ?? '').toString().trim().isEmpty ? 'مشتری جدید' : r['name'].toString()) : (r['subject'] ?? 'پیگیری').toString();
@@ -2104,7 +2504,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                   removePendingChildFollowUps(tasks, parentId);
                 }
               });
-              if (v == true) _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
+              if (v == true) {
+                unawaited(_cancelFollowUpNotification(r));
+                _addDailyNote('انجام پیگیری: ${r['subject'] ?? r['type'] ?? 'پیگیری'}');
+                final parentId = (r['recordId'] ?? '').toString();
+                for (final nextTask in tasks.where((task) => (task['parentFollowUpRecordId'] ?? '').toString() == parentId && task['completed'] != true)) {
+                  unawaited(_scheduleFollowUpNotification(nextTask));
+                }
+              } else {
+                unawaited(_scheduleFollowUpNotification(r));
+              }
               await persist();
             },
           ),
@@ -2126,11 +2535,10 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
             if (kind == 'فایل') ...[
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 onPressed: () {
-                  final matches = fileClients(r);
-                  showMatches('مشتری‌های منطبق با این فایل', matches, false);
+                  showMatches('مشتری‌های منطبق با این فایل', matchedClients, false);
                 },
                 icon: const Icon(Icons.people_alt_outlined, size: 17),
-                label: Text('مشتری‌های منطبق (${fileClients(r).length})'),
+                label: Text('مشتری‌های منطبق (${matchedClients.length})'),
               )),
               const SizedBox(height: 3),
               Text('قیمت کل: ${r['price'] ?? '-'} تومان',
@@ -2146,9 +2554,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
                 onPressed: () => _callPhone(r['phone'].toString()), icon: const Icon(Icons.call, size: 17), label: const Text('تماس مستقیم'))),
             if (kind == 'مشتری') ...[
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
-                onPressed: () => showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', clientFiles(r), true),
+                onPressed: () => showMatches('فایل‌های منطبق با ${r['name'] ?? 'مشتری'}', matchedFiles, true),
                 icon: const Icon(Icons.apartment, size: 17),
-                label: Text('فایل‌های منطبق (${clientFiles(r).length})'),
+                label: Text('فایل‌های منطبق (${matchedFiles.length})'),
               )),
               Align(alignment: Alignment.centerRight, child: TextButton.icon(
                 style: TextButton.styleFrom(foregroundColor: cardTextColor),
@@ -2313,12 +2721,12 @@ class _RecordFormState extends State<RecordForm> {
 
   void _recalculatePricePerMeter() {
     if (widget.kind != 'فایل') return;
-    final areaText = (c['area']?.text ?? '').replaceAll('٫', '.');
-    final area = double.tryParse(areaText.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+    final area = parseFileArea(c['area']?.text);
     final totalPrice = money(c['price']?.text);
     final target = c['pricePerMeter'];
     if (target == null) return;
-    final calculated = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+    final perMeter = calculateFilePricePerMeter(area, totalPrice);
+    final calculated = perMeter > 0 ? _toman(perMeter) : '';
     if (target.text != calculated) target.text = calculated;
   }
 
@@ -2410,15 +2818,13 @@ class _RecordFormState extends State<RecordForm> {
     final combined = value.trim();
     if (combined.isEmpty) return;
     if (widget.kind == 'مشتری') {
-      for (final key in ['notes', 'request']) {
-        final field = c[key];
-        if (field != null) {
-          field.value = TextEditingValue(
-            text: combined,
-            selection: TextSelection.collapsed(offset: combined.length),
-          );
-        }
-      }
+      // Keep the raw transcript separate from structured customer fields.
+      // Writing it into request before parsing made request look manually
+      // populated and prevented the parser from filling it.
+      voiceTranscriptController.value = TextEditingValue(
+        text: combined,
+        selection: TextSelection.collapsed(offset: combined.length),
+      );
     } else {
       voiceTranscriptController.value = TextEditingValue(
         text: combined,
@@ -2455,7 +2861,7 @@ class _RecordFormState extends State<RecordForm> {
     }
     voiceTarget = widget.kind == 'فایل' ? 'features' : widget.kind == 'مشتری' ? 'request' : 'description';
     voiceBase = widget.kind == 'مشتری'
-        ? ((c['notes']?.text.trim().isNotEmpty == true) ? c['notes']!.text.trim() : (c['request']?.text.trim() ?? ''))
+        ? ''
         : widget.kind == 'پیگیری'
             ? (c['description']?.text.trim() ?? '')
             : (voiceTranscriptController.text.trim().isNotEmpty
@@ -2545,18 +2951,16 @@ class _RecordFormState extends State<RecordForm> {
     final clean = value.trim();
     if (controller == null || clean.isEmpty) return;
     final current = controller.text.trim();
-    // Only location fields may accumulate multiple spoken areas. All other
-    // populated fields remain protected from later voice commands.
+    // Once a value exists (whether entered manually or filled by speech),
+    // later recognition hypotheses must never replace it. Address phrases may
+    // accumulate distinct location fragments while the same recording runs.
     String next;
     if (append && (key == 'address' || key == 'preferredArea')) {
       final currentNormalized = _normalizeAreaName(current);
       final incomingNormalized = _normalizeAreaName(clean);
       if (currentNormalized.contains(incomingNormalized)) return;
-      if (current.isNotEmpty && incomingNormalized.contains(currentNormalized)) {
-        next = clean;
-      } else {
-        next = current.isEmpty ? clean : '$current، $clean';
-      }
+      if (current.isNotEmpty && incomingNormalized.contains(currentNormalized)) return;
+      next = current.isEmpty ? clean : '$current، $clean';
     } else {
       if (current.isNotEmpty) return;
       next = clean;
@@ -2605,19 +3009,8 @@ class _RecordFormState extends State<RecordForm> {
   }
 
   String _amountFromSpeech(String text) {
-    final t = _digits(text).replaceAll(',', '').replaceAll('٬', '');
-    final unit = RegExp(r'(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)').allMatches(t).toList();
-    if (unit.isNotEmpty) {
-      final m = unit.first;
-      final n = double.tryParse(m.group(1) ?? '') ?? 0;
-      final u = m.group(2);
-      final mult = u == 'میلیارد' ? 1000000000 : u == 'میلیون' ? 1000000 : 1000;
-      return (n * mult).round().toString();
-    }
-    final words = _persianNumberWords(text);
-    if (words > 0) return words.toString();
-    final m = RegExp(r'(?:قیمت|متری|هر متر)?\s*([0-9]{5,})').firstMatch(t);
-    return m?.group(1) ?? '';
+    final parsed = spokenAmountFromVoice(text);
+    return parsed > 0 ? parsed.toString() : '';
   }
 
   String _toman(int value) {
@@ -2659,34 +3052,9 @@ class _RecordFormState extends State<RecordForm> {
           break;
         }
       }
-      const numberWords = r'(?:یک|یه|دو|سه|چهار|پنج|شش|شیش|هفت|هشت|نه|ده|یازده|دوازده|سیزده|چهارده|پانزده|شانزده|هفده|هجده|هیجده|نوزده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|دویست|سیصد|چهارصد|پانصد|ششصد|هفتصد|هشتصد|نهصد|اول|اولین|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)';
-      final numberToken = '([0-9]+|$numberWords(?:\\s+و\\s+$numberWords)?)';
-      const numberValues = <String, int>{
-        'یک':1,'یه':1,'دو':2,'سه':3,'چهار':4,'پنج':5,'شش':6,'شیش':6,'هفت':7,'هشت':8,'نه':9,
-        'ده':10,'یازده':11,'دوازده':12,'سیزده':13,'چهارده':14,'پانزده':15,'شانزده':16,
-        'هفده':17,'هجده':18,'هیجده':18,'نوزده':19,'بیست':20,'سی':30,'چهل':40,'پنجاه':50,
-        'شصت':60,'هفتاد':70,'هشتاد':80,'نود':90,'صد':100,'دویست':200,'سیصد':300,
-        'چهارصد':400,'پانصد':500,'ششصد':600,'هفتصد':700,'هشتصد':800,'نهصد':900,
-        'اول':1,'اولین':1,'دوم':2,'سوم':3,'چهارم':4,'پنجم':5,'ششم':6,'هفتم':7,'هشتم':8,'نهم':9,'دهم':10,
-      };
-      int spokenNumber(String value) {
-        final numeric = int.tryParse(value);
-        if (numeric != null) return numeric;
-        return value.split(RegExp(r'\s+و\s+|\s+')).fold<int>(0, (sum, token) => sum + (numberValues[token] ?? 0));
+      for (final entry in parseFileVoiceNumericFields(text).entries) {
+        _setVoiceField(entry.key, entry.value);
       }
-      void matchNumber(String key, String suffix, {String? prefix}) {
-        final pattern = prefix == null ? '$numberToken\\s*$suffix' : '$prefix\\s*$numberToken';
-        final found = RegExp(pattern).firstMatch(text);
-        if (found != null && c[key] != null) {
-          _setVoiceField(key, spokenNumber(found.group(1)! ).toString());
-        }
-      }
-      matchNumber('area', 'متر');
-      matchNumber('bedrooms', r'خواب(?:ه)?');
-      matchNumber('floor', '', prefix: 'طبقه');
-      matchNumber('buildingFloors', r'طبقه(?:\s*ساختمان|\s*کل)?');
-      matchNumber('unitCount', 'واحد');
-      matchNumber('buildingAge', r'سال(?:ه)?');
       final facade = RegExp(r'(سنگ\s*مرمر|مرمر|مرمریت|تراورتن|گرانیت|آجر)').firstMatch(s);
       if (facade != null) {
         final value = facade.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -2841,6 +3209,30 @@ class _RecordFormState extends State<RecordForm> {
       }
       final spokenGrade = customerGradeFromVoice(s);
       if (spokenGrade != null) _setVoiceField('grade', spokenGrade);
+
+      // Explicitly spoken customer request and notes are mapped to their own
+      // fields instead of leaving the whole transcript inside one field.
+      final explicitRequest = RegExp(
+        r'(?:درخواست(?: مشتری)?|نیاز(?: مشتری)?|دنبالِ?|به دنبال)\s*[:：]?\s*([^.!؟\n]+)'
+      ).firstMatch(s);
+      final implicitRequest = RegExp(
+        r'((?:خریدار|متقاضی(?: خرید)?|قصد خرید|برای خرید|خرید آپارتمان|فروشنده|قصد فروش)\s*[^.!؟\n]*)'
+      ).firstMatch(s);
+      final requestMatch = explicitRequest ?? implicitRequest;
+      if (requestMatch != null) {
+        var request = requestMatch.group(1)!.trim();
+        final stop = RegExp(r'(?:بودجه|قیمت|تا سقف|شماره تماس|تلفن|محدوده|لوکیشن|آدرس|درجه مشتری|مشتری زرد|مشتری قرمز|مشتری طلایی)').firstMatch(request);
+        if (stop != null) request = request.substring(0, stop.start).trim();
+        request = request.replaceFirst(RegExp(r'^[،؛,:：\s]+'), '').replaceFirst(RegExp(r'[،؛,:：\s]+$'), '').trim();
+        if (request.isNotEmpty) _setVoiceField('request', request);
+      }
+      final explicitNotes = RegExp(
+        r'(?:توضیحات(?: مشتری)?|یادداشت(?: مشتری)?)\s*[:：]?\s*([^.!؟\n]+)'
+      ).firstMatch(s);
+      if (explicitNotes != null) {
+        final notes = explicitNotes.group(1)!.trim();
+        if (notes.isNotEmpty) _setVoiceField('notes', notes);
+      }
       final titledName = RegExp(r'(?:خانم|آقای|اقای|آقا)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final explicitName = RegExp(r'(?:اسمش|نامش|نام\s*مشتری|اسم\s*مشتری)\s*([آ-یءئ\u200c]{2,20}(?:\s+(?!بودجه|تلفن|شماره|محله|محدوده|خرید|فروش|آپارتمان|خانه)[آ-یءئ\u200c]{2,20})?)').firstMatch(s);
       final name = titledName ?? explicitName;
@@ -3054,10 +3446,11 @@ class _RecordFormState extends State<RecordForm> {
       data.remove('addressDetails');
     }
     if (widget.kind == 'فایل') {
-      final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      final area = parseFileArea(data['area']);
       final totalPrice = money(data['price']);
       if (totalPrice > 0) data['price'] = _toman(totalPrice);
-      data['pricePerMeter'] = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+      final perMeter = calculateFilePricePerMeter(area, totalPrice);
+      data['pricePerMeter'] = perMeter > 0 ? _toman(perMeter) : '';
     } else {
       final n = money(data['pricePerMeter']);
       if (n > 0) data['pricePerMeter'] = _toman(n);
@@ -3226,11 +3619,21 @@ class _RecordFormState extends State<RecordForm> {
             )
           : TextField(
           controller: c[k],
-          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && k == 'pricePerMeter'),
+          readOnly: (widget.kind == 'پیگیری' && (k == 'date' || k == 'time')) || (widget.kind == 'فایل' && (k == 'pricePerMeter' || voiceLockedFields.contains(k))),
           onTap: widget.kind == 'پیگیری' && k == 'date' ? chooseTaskDate : widget.kind == 'پیگیری' && k == 'time' ? chooseTaskTime : null,
           maxLines: ['address','features','notes','request','description','preferredArea'].contains(k) ? 3 : 1,
           decoration: InputDecoration(labelText: labels[k], alignLabelWithHint: true, suffixIcon: widget.kind == 'پیگیری' && k == 'date' ? const Icon(Icons.calendar_month) : widget.kind == 'پیگیری' && k == 'time' ? const Icon(Icons.access_time) : null),
-          onChanged: (_) { voiceLockedFields.remove(k); voiceFieldValues.remove(k); if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter(); scheduleDraftSave(); },
+          onChanged: (value) {
+            voiceLockedFields.remove(k);
+            voiceFieldValues.remove(k);
+            if (widget.kind == 'فایل' && (k == 'area' || k == 'price')) _recalculatePricePerMeter();
+            // Treat customer notes/request as structured input too. The parser
+            // only fills empty fields, so manually entered values are preserved.
+            if (widget.kind == 'مشتری' && (k == 'notes' || k == 'request')) {
+              parseVoice(value, finalChunk: true);
+            }
+            scheduleDraftSave();
+          },
           onSubmitted: (value) {
             if (['price','pricePerMeter','budget'].contains(k)) {
               final n = money(value);

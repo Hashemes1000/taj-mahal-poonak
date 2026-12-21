@@ -39,6 +39,66 @@ void main() {
     });
   });
 
+  group('file area and per-meter price calculation', () {
+    test('parses Persian and Arabic area digits and decimal separators', () {
+      expect(parseFileArea('۸۵'), 85);
+      expect(parseFileArea('۸۵٫۵'), 85.5);
+      expect(parseFileArea('85.5 متر'), 85.5);
+      expect(parseFileArea('۸۵,۵'), 85.5);
+      expect(parseFileArea('85,5 متر'), 85.5);
+      expect(parseFileArea('٨٥٫٥'), 85.5);
+      expect(parseFileArea('1,250'), 1250);
+      expect(parseFileArea(' ۱۲۰ متر '), 120);
+    });
+
+    test('calculates and persists a per-meter price from area and total price', () {
+      expect(calculateFilePricePerMeter('۸۵', '۴۵ میلیارد تومان'),
+          529411765);
+      expect(calculateFilePricePerMeter('100', '۱۲,۵۰۰,۰۰۰,۰۰۰'),
+          125000000);
+      expect(calculateFilePricePerMeter('۰', '۴۵ میلیارد'), 0);
+      expect(calculateFilePricePerMeter('۸۵', ''), 0);
+    });
+  });
+
+  group('spoken file numeric fields', () {
+    test('maps natural Persian property measurements to their own fields', () {
+      expect(parseFileVoiceNumericFields('۷۵ متر، دو خواب، طبقه چهارم، ساختمان پنج طبقه'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+      expect(parseFileVoiceNumericFields('هفتاد و پنج متر، دو خوابه، طبقه ۴، ۵ طبقه ساختمان'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+    });
+
+    test('recognizes units per floor and construction age without confusing floor number', () {
+      expect(parseFileVoiceNumericFields('طبقه سوم، هر طبقه دو واحد، ۱۰ سال ساخت'),
+          {'floor':'3', 'unitCount':'2', 'buildingAge':'10'});
+    });
+
+    test('recognizes everyday spoken forms and Persian/Arabic digits for every core field', () {
+      expect(parseFileVoiceNumericFields('متراژ ۷۵ مترمربع، دو اتاق خواب، طبقه چهارم، تعداد طبقات ساختمان پنج'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+      expect(parseFileVoiceNumericFields('75 متر، 2 خواب، طبقه 4، 5 طبقه ساختمان'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+      expect(parseFileVoiceNumericFields('هفتاد و پنج متر، دو خواب، طبقه چهارم، ساختمان پنج طبقه'),
+          {'area':'75', 'bedrooms':'2', 'floor':'4', 'buildingFloors':'5'});
+    });
+  });
+
+  group('voice amount parsing', () {
+    test('does not mistake spoken area measurements for file prices', () {
+      expect(spokenAmountFromVoice('هفتاد و دو متر'), 0);
+      expect(spokenAmountFromVoice('۷۲ متر'), 0);
+      expect(spokenAmountFromVoice('هشتاد و پنج متر و نیم'), 0);
+    });
+
+    test('keeps only the billion amount and ignores an ambiguous remainder', () {
+      expect(spokenAmountFromVoice('چهل و پنج میلیارد و پانصد'), 45000000000);
+      expect(spokenAmountFromVoice('۴۵ میلیارد و ۵۰۰'), 45000000000);
+      expect(spokenAmountFromVoice('۴۵ میلیارد تومان'), 45000000000);
+      expect(spokenAmountFromVoice('۸۵۰ میلیون'), 850000000);
+    });
+  });
+
   group('money parsing', () {
     test('parses Persian digits and separators', () {
       expect(money('۱,۲۵۰,۰۰۰ تومان'), 1250000);
@@ -50,6 +110,9 @@ void main() {
       expect(money('سی و چهار میلیارد و پانصد'), 34500000000);
       expect(money('۳۴ میلیارد و پانصد'), 34500000000);
       expect(money('سی و چهار میلیارد و پانصد میلیون'), 34500000000);
+      expect(money('چهل و پنج میلیارد و پونصد'), 45500000000);
+      expect(money('۴۵ میلیارد و ۵۰۰'), 45500000000);
+      expect(money('۴۵ میلیارد و ۵۰۰ میلیون'), 45500000000);
     });
   });
 
@@ -73,6 +136,54 @@ void main() {
       expect(clientBudgetDifference(client, exact), 0);
       expect(clientBudgetDifference(client, nearer), 1000000000);
       expect(clientBudgetDifference(client, farther), 4000000000);
+    });
+
+    test('one new customer is matched against active files only', () {
+      final customer = <String, dynamic>{'budget': '۱۰ میلیارد'};
+      final activeFiles = <Map<String, dynamic>>[
+        {'recordId': 'low', 'price': '۷ میلیارد'},
+        {'recordId': 'exact', 'price': '۱۰ میلیارد'},
+        {'recordId': 'high', 'price': '۱۳ میلیارد'},
+        {'recordId': 'too-high', 'price': '۱۶ میلیارد'},
+      ];
+      final matches = matchingFilesForClientBudget(customer, activeFiles);
+      expect(matches.map((file) => file['recordId']),
+          unorderedEquals(['low', 'exact', 'high']));
+    });
+
+    test('one new file is matched against customers by budget only', () {
+      final file = <String, dynamic>{'price': '۱۳ میلیارد'};
+      final customers = <Map<String, dynamic>>[
+        {'name': 'A', 'budget': '۱۰ میلیارد'},
+        {'name': 'B', 'budget': '۱۳ میلیارد'},
+        {'name': 'C', 'budget': '۱۶ میلیارد'},
+        {'name': 'D', 'budget': '۲۰ میلیارد'},
+        {'name': 'E', 'budget': '۰'},
+      ];
+      final matches = matchingClientsForFilePrice(file, customers);
+      expect(matches.map((client) => client['name']),
+          unorderedEquals(['A', 'B', 'C']));
+    });
+
+    test('changing one side recalculates only that side against the other list', () {
+      final activeFiles = <Map<String, dynamic>>[
+        {'recordId': 'f1', 'price': '۱۷ میلیارد'},
+        {'recordId': 'f2', 'price': '۲۰ میلیارد'},
+        {'recordId': 'f3', 'price': '۲۳ میلیارد'},
+      ];
+      final editedCustomer = <String, dynamic>{'budget': '۲۰ میلیارد'};
+      expect(matchingFilesForClientBudget(editedCustomer, activeFiles)
+          .map((file) => file['recordId']), unorderedEquals(['f1', 'f2', 'f3']));
+
+      final customers = <Map<String, dynamic>>[
+        {'name': 'A', 'budget': '۱۳ میلیارد'},
+        {'name': 'B', 'budget': '۱۶ میلیارد'},
+        {'name': 'C', 'budget': '۱۹ میلیارد'},
+        {'name': 'D', 'budget': '۲۳ میلیارد'},
+      ];
+      final editedFile = <String, dynamic>{'price': '۱۶ میلیارد'};
+      expect(matchingClientsForFilePrice(editedFile, customers)
+          .map((client) => client['name']), unorderedEquals(['A', 'B', 'C']));
     });
   });
   group('customer preferred voice locations', () {
@@ -148,11 +259,21 @@ void main() {
     test('only explicit purchase or owner titles are imported', () {
       expect(contactCategoryFromTitle('علی خرید'), 'مشتری');
       expect(contactCategoryFromTitle('خرید - آقای رضایی'), 'مشتری');
+      expect(contactCategoryFromTitle('خرید۴۵ میلیارد - علی رضایی'), 'مشتری');
       expect(contactCategoryFromTitle('مالک آقای احمدی'), 'مالک');
       expect(contactCategoryFromTitle('خانم رضایی مشتری'), isNull);
       expect(contactCategoryFromTitle('مشتری خرید'), 'مشتری');
       expect(contactCategoryFromTitle('اجاره آقای احمدی'), isNull);
       expect(contactCategoryFromTitle('رضایی'), isNull);
+    });
+
+    test('extracts the complete purchase budget from contact titles', () {
+      expect(contactBudgetFromTitle('علی خرید ۴۵ میلیارد'), 45000000000);
+      expect(contactBudgetFromTitle('خرید ۴۵ میلیارد و ۵۰۰'), 45500000000);
+      expect(contactBudgetFromTitle('چهل و پنج میلیارد خرید'), 45000000000);
+      expect(contactBudgetFromTitle('چهل و پنج میلیارد و پونصد خرید'), 45500000000);
+      expect(contactBudgetFromTitle('علی ۴۵ میلیارد'), 0);
+      expect(contactBudgetFromTitle('مالک ۴۵ میلیارد'), 0);
     });
   });
 
