@@ -4182,10 +4182,11 @@ int _filePriceFromSpeech(String source) {
       data.remove('addressDetails');
     }
     if (widget.kind == 'فایل') {
-      final area = double.tryParse((data['area'] ?? '').toString().replaceAll('٫', '.').replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0;
+      final area = parseFileArea(data['area']);
       final totalPrice = money(data['price']);
       if (totalPrice > 0) data['price'] = _toman(totalPrice);
-      data['pricePerMeter'] = area > 0 && totalPrice > 0 ? _toman((totalPrice / area).round()) : '';
+      final perMeter = calculateFilePricePerMeter(area, totalPrice);
+      data['pricePerMeter'] = perMeter > 0 ? _toman(perMeter) : '';
     } else {
       final n = money(data['pricePerMeter']);
       if (n > 0) data['pricePerMeter'] = _toman(n);
