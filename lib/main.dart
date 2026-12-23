@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'business_tools.dart';
+import 'poster_maker.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -2275,7 +2276,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'دفترچه', 'تنظیمات'];
+    final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'دفترچه', 'تنظیمات', 'پوستر ساز'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
       body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
@@ -2286,8 +2287,9 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         records('پیگیری', tasks),
         notebookPage(),
         settingsPage(),
+        PosterMakerPage(files: files),
       ]),
-      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
+      floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 || tab == 7 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
         onPressed: () => edit(tab == 1 ? 'فایل' : tab == 2 ? 'مشتری' : 'پیگیری'),
         icon: const Icon(Icons.add), label: Text(tab == 1 ? 'ثبت فایل جدید' : tab == 2 ? 'ثبت مشتری' : 'ثبت پیگیری'),
@@ -2300,6 +2302,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         NavigationDestination(icon: Icon(Icons.event_note), label: 'پیگیری‌ها'),
         NavigationDestination(icon: Icon(Icons.menu_book_outlined), label: 'دفترچه'),
         NavigationDestination(icon: Icon(Icons.settings), label: 'تنظیمات'),
+        NavigationDestination(icon: Icon(Icons.campaign_outlined), label: 'پوستر ساز'),
       ]),
     );
   }
