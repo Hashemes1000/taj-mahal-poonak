@@ -3349,7 +3349,15 @@ class RecordPreviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = List<String>.from(record['media'] ?? const []);
-    final posterPhotos = media.where((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)
+    final posterPhotos = media.where((p) => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(p)).toList();
+    var selectedPoster = 0;
+    var selectedPalette = 0;
+    var selectedAccent = 0;
+    var selectedFinish = 0;
+    const palettes = <Color>[Color(0xFF07584F), Color(0xFF167C68), Color(0xFF263B3A), Color(0xFF0D6B70), Color(0xFF173B63), Color(0xFF392B50), Color(0xFF4A3030), Color(0xFF24272D), Color(0xFFF0E8D8), Color(0xFFFFFFFF)];
+    const accents = <Color>[Color(0xFFE2BD69), Color(0xFFFFFFFF), Color(0xFFB7E4DE), Color(0xFFB8C6D9), Color(0xFFD8B8E8), Color(0xFFE6A88D), Color(0xFFB8C7A2)];
+    const paletteNames = <String>['سبز تیره', 'تیفانی', 'ذغالی', 'فیروزه‌ای', 'سرمه‌ای', 'بنفش', 'زرشکی', 'مشکی', 'کرم', 'سفید'];
+    const accentNames = <String>['طلایی', 'سفید', 'نعنایی', 'آبی یخی', 'یاسی', 'مسی', 'زیتونی'];
       appBar: AppBar(
         title: Text(kind == 'فایل' ? 'پیش‌نمایش فایل ملک' : kind == 'مشتری' ? 'پیش‌نمایش مشتری' : 'پیش‌نمایش پیگیری'),
         actions: [
@@ -3372,7 +3380,7 @@ class RecordPreviewPage extends StatelessWidget {
               ),
             ]),
             const SizedBox(height: 10),
-            _PropertyPoster(record: record, photos: posterPhotos, template: selectedPoster),
+            _PropertyPoster(record: record, photos: posterPhotos, template: selectedPoster, background: palettes[selectedPalette], accent: accents[selectedAccent], finish: selectedFinish),
             const SizedBox(height: 12),
             const Text('قالب دلخواه را انتخاب کن', style: TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
@@ -3399,6 +3407,35 @@ class RecordPreviewPage extends StatelessWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 14),
+            const Text('رنگ زمینه', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 7),
+            Wrap(spacing: 10, runSpacing: 8, children: List.generate(palettes.length, (i) => InkWell(
+              onTap: () => setPosterState(() => selectedPalette = i),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 32, height: 32, decoration: BoxDecoration(color: palettes[i], shape: BoxShape.circle, border: Border.all(color: selectedPalette == i ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor, width: selectedPalette == i ? 3 : 1))),
+                Text(paletteNames[i], style: const TextStyle(fontSize: 10)),
+              ]),
+            ))),
+            const SizedBox(height: 12),
+            const Text('رنگ قاب و جزئیات', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 7),
+            Wrap(spacing: 10, children: List.generate(accents.length, (i) => InkWell(
+              onTap: () => setPosterState(() => selectedAccent = i),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 29, height: 29, decoration: BoxDecoration(color: accents[i], shape: BoxShape.circle, border: Border.all(color: selectedAccent == i ? Theme.of(context).colorScheme.primary : Theme.of(context).dividerColor, width: selectedAccent == i ? 3 : 1))),
+                Text(accentNames[i], style: const TextStyle(fontSize: 10)),
+              ]),
+            ))),
+            const SizedBox(height: 12),
+            const Text('سبک پوستر', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 7),
+            Wrap(spacing: 7, children: [
+              ChoiceChip(label: const Text('سه‌بعدی'), selected: selectedFinish == 0, onSelected: (_) => setPosterState(() => selectedFinish = 0)),
+              ChoiceChip(label: const Text('مینیمال'), selected: selectedFinish == 1, onSelected: (_) => setPosterState(() => selectedFinish = 1)),
+              ChoiceChip(label: const Text('لوکس'), selected: selectedFinish == 2, onSelected: (_) => setPosterState(() => selectedFinish = 2)),
+              ChoiceChip(label: const Text('مدرن'), selected: selectedFinish == 3, onSelected: (_) => setPosterState(() => selectedFinish = 3)),
+            ]),
             const SizedBox(height: 14),
           ]);
         }),
@@ -3439,17 +3476,15 @@ class _PropertyPoster extends StatelessWidget {
   final Map<String, dynamic> record;
   final List<String> photos;
   final int template;
-  const _PropertyPoster({required this.record, required this.photos, required this.template});
-
-  static const List<Color> _palettes = [
-    Color(0xFF07584F), Color(0xFF167C68), Color(0xFF263B3A),
-    Color(0xFF0D6B70), Color(0xFF174C55),
-  ];
+  final Color background;
+  final Color accent;
+  final int finish;
+  const _PropertyPoster({required this.record, required this.photos, required this.template, required this.background, required this.accent, required this.finish});
 
   @override
   Widget build(BuildContext context) {
-    final base = _palettes[template % _palettes.length];
-    final gold = const Color(0xFFE2BD69);
+    final base = background;
+    final light = finish == 1 || base.computeLuminance() > .55 ? const Color(0xFF24272D) : Colors.white;
     final hero = photos.isNotEmpty ? photos.first : '';
     final extras = photos.length > 1 ? photos.skip(1).take(4).toList() : <String>[];
     final area = (record['area'] ?? '—').toString();
@@ -3458,92 +3493,75 @@ class _PropertyPoster extends StatelessWidget {
     final price = (record['price'] ?? 'تماس بگیرید').toString();
     final address = mergeFileAddress(record['address'], record['addressDetails']);
     final layout = template ~/ 5;
-    final radius = [24.0, 14.0, 30.0, 8.0][layout];
-    final heroHeight = [235.0, 215.0, 245.0, 225.0][layout];
+    final radius = finish == 1 ? 8.0 : finish == 2 ? 28.0 : <double>[24, 14, 30, 8][layout];
+    final shadow = finish == 1 ? <BoxShadow>[] : <BoxShadow>[BoxShadow(color: Colors.black.withOpacity(.28), blurRadius: finish == 2 ? 22 : 13, offset: const Offset(0, 7))];
     Widget photo(String path, {double? height, double? width}) => ClipRRect(
-      borderRadius: BorderRadius.circular(layout == 3 ? 8 : 13),
+      borderRadius: BorderRadius.circular(finish == 1 ? 7 : 13),
       child: path.isEmpty
-        ? Container(height: height, width: width, color: Colors.white.withOpacity(.10), child: const Center(child: Icon(Icons.apartment, color: Colors.white70, size: 44)))
+        ? Container(height: height, width: width, color: light.withOpacity(.10), child: Center(child: Icon(Icons.apartment, color: light.withOpacity(.65), size: 44)))
         : Image.file(File(path), height: height, width: width, fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(height: height, width: width, color: Colors.white12, child: const Icon(Icons.broken_image, color: Colors.white70))),
+            errorBuilder: (_, __, ___) => Container(height: height, width: width, color: light.withOpacity(.10), child: Icon(Icons.broken_image, color: light.withOpacity(.7)))),
     );
     return Container(
       decoration: BoxDecoration(
-        color: base,
+        gradient: finish == 2 ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [base, Color.lerp(base, accent, .22)!]) : null,
+        color: finish == 2 ? null : base,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: gold.withOpacity(.85), width: template % 3 == 0 ? 1.5 : .7),
-        boxShadow: [BoxShadow(color: base.withOpacity(.35), blurRadius: 18, offset: const Offset(0, 9)), const BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
+        border: Border.all(color: accent.withOpacity(.9), width: finish == 1 ? .7 : 1.5),
+        boxShadow: shadow,
       ),
-      padding: const EdgeInsets.all(9),
+      padding: EdgeInsets.all(finish == 1 ? 6 : 9),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Icon(Icons.apartment_rounded, color: gold, size: 22),
+          Icon(Icons.apartment_rounded, color: accent, size: 22),
           const SizedBox(width: 6),
-          const Expanded(child: Text('TAJ MAHAL  V.I.P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 1.1, fontSize: 13))),
-          Text('املاک تاج محل', textDirection: TextDirection.rtl, style: TextStyle(color: gold, fontWeight: FontWeight.w900, fontSize: 13)),
+          Expanded(child: Text('TAJ MAHAL  V.I.P', style: TextStyle(color: light, fontWeight: FontWeight.w900, letterSpacing: 1.1, fontSize: 13))),
+          Text('املاک تاج محل', textDirection: TextDirection.rtl, style: TextStyle(color: accent, fontWeight: FontWeight.w900, fontSize: 13)),
         ]),
         const SizedBox(height: 8),
         Stack(children: [
-          Container(
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(layout == 3 ? 8 : 16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(.30), blurRadius: 13, offset: const Offset(0, 7))]),
-            child: photo(hero, height: heroHeight, width: double.infinity),
-          ),
-          Positioned(
-            right: 9, top: 9,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(color: base.withOpacity(.88), borderRadius: BorderRadius.circular(20), border: Border.all(color: gold.withOpacity(.9))),
-              child: const Text('فایل ویژه', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
-            ),
-          ),
-          if (layout == 1)
-            Positioned(left: 9, bottom: 9, child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(12), boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3))]),
-              child: Text('$area متر', style: TextStyle(color: base, fontWeight: FontWeight.w900, fontSize: 17)),
-            )),
+          Container(decoration: BoxDecoration(borderRadius: BorderRadius.circular(15), boxShadow: shadow), child: photo(hero, height: <double>[235, 215, 245, 225][layout], width: double.infinity)),
+          Positioned(right: 9, top: 9, child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(color: base.withOpacity(.88), borderRadius: BorderRadius.circular(20), border: Border.all(color: accent)),
+            child: Text('فایل ویژه', style: TextStyle(color: light, fontWeight: FontWeight.bold, fontSize: 11)),
+          )),
         ]),
         const SizedBox(height: 8),
         if (extras.isNotEmpty)
           Row(children: extras.take(layout == 2 ? 2 : 3).map((p) => Expanded(child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Container(
-              decoration: BoxDecoration(boxShadow: [BoxShadow(color: Colors.black.withOpacity(.24), blurRadius: 7, offset: const Offset(0, 3))]),
-              child: photo(p, height: layout == 2 ? 62 : 70),
-            ),
+            child: Container(decoration: BoxDecoration(boxShadow: shadow), child: photo(p, height: layout == 2 ? 62 : 70)),
           ))).toList())
         else
-          Container(height: 54, decoration: BoxDecoration(color: Colors.white.withOpacity(.08), borderRadius: BorderRadius.circular(10)), child: const Center(child: Text('تصاویر بیشتر ملک را اضافه کنید', style: TextStyle(color: Colors.white70, fontSize: 11)))),
+          Container(height: 54, decoration: BoxDecoration(color: light.withOpacity(.08), borderRadius: BorderRadius.circular(10)), child: Center(child: Text('تصاویر بیشتر ملک را اضافه کنید', style: TextStyle(color: light.withOpacity(.7), fontSize: 11)))),
         const SizedBox(height: 9),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(color: Colors.white.withOpacity(.10), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white.withOpacity(.13))),
+          decoration: BoxDecoration(color: light.withOpacity(.10), borderRadius: BorderRadius.circular(13), border: Border.all(color: light.withOpacity(.13))),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            _posterSpec('$area متر', Icons.square_foot, gold),
-            _posterSpec('$beds خواب', Icons.bed_outlined, gold),
-            _posterSpec('طبقه $floor', Icons.layers_outlined, gold),
+            _posterSpec('$area متر', Icons.square_foot, accent, light),
+            _posterSpec('$beds خواب', Icons.bed_outlined, accent, light),
+            _posterSpec('طبقه $floor', Icons.layers_outlined, accent, light),
           ]),
         ),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(color: template % 2 == 0 ? gold : Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black.withOpacity(.20), blurRadius: 7, offset: const Offset(0, 3))]),
-          child: Text('قیمت: $price', textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(color: base, fontWeight: FontWeight.w900, fontSize: 14)),
+          decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(finish == 1 ? 5 : 12), boxShadow: shadow),
+          child: Text('قیمت: $price', textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(color: base.computeLuminance() > .55 ? Colors.black : base, fontWeight: FontWeight.w900, fontSize: 14)),
         ),
-        if (address.trim().isNotEmpty) Padding(
-          padding: const EdgeInsets.only(top: 7),
-          child: Text(address, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 11)),
-        ),
+        if (address.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 7), child: Text(address, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(color: light, fontWeight: FontWeight.w600, fontSize: 11))),
         const SizedBox(height: 7),
-        Text('اسماعیلی  |  مشاور تخصصی خرید و فروش منطقه ۲ و ۵', textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(color: gold, fontWeight: FontWeight.w800, fontSize: 10)),
+        Text('اسماعیلی  |  مشاور تخصصی خرید و فروش منطقه ۲ و ۵', textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(color: accent, fontWeight: FontWeight.w800, fontSize: 10)),
       ]),
     );
   }
 
-  Widget _posterSpec(String label, IconData icon, Color color) => Expanded(child: Column(children: [
-    Icon(icon, color: color, size: 18),
+  Widget _posterSpec(String label, IconData icon, Color accent, Color textColor) => Expanded(child: Column(children: [
+    Icon(icon, color: accent, size: 18),
     const SizedBox(height: 3),
-    Text(label, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+    Text(label, textAlign: TextAlign.center, style: TextStyle(color: textColor, fontSize: 11, fontWeight: FontWeight.bold)),
   ]));
 }
 
