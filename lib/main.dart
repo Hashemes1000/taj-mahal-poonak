@@ -3781,8 +3781,79 @@ class _PreviewMediaState extends State<_PreviewMedia> {
     );
   }
 }
-, caseSensitive: false).hasMatch(p)).toList();
-    var selectedPoster = 0;
+class RecordPreviewPage extends StatelessWidget {
+  final String kind;
+  final Map<String, dynamic> record;
+  final Future<void> Function(String) onCall;
+  const RecordPreviewPage({super.key, required this.kind, required this.record, required this.onCall});
+
+  String _createdDate() {
+    final parsed = DateTime.tryParse((record['createdAt'] ?? '').toString());
+    if (parsed == null) return '-';
+    final tehran = tz.TZDateTime.from(parsed, tz.local);
+    final f = Jalali.fromDateTime(tehran).formatter;
+    final date = '${f.yyyy}/${f.mm}/${f.dd}';
+    return '$date - ساعت ${tehran.hour.toString().padLeft(2, '0')}:${tehran.minute.toString().padLeft(2, '0')}';
+  }
+
+  String _createdDateTimeFromRaw(dynamic raw) {
+    final parsed = DateTime.tryParse((raw ?? '').toString());
+    if (parsed == null) return '-';
+    final tehran = tz.TZDateTime.from(parsed, tz.local);
+    final f = Jalali.fromDateTime(tehran).formatter;
+    return '${f.yyyy}/${f.mm}/${f.dd} - ساعت ${tehran.hour.toString().padLeft(2, '0')}:${tehran.minute.toString().padLeft(2, '0')}';
+  }
+
+  List<String> _details() {
+    if (kind == 'فایل') return [
+      'متراژ: ${record['area'] ?? '-'} متر',
+      'تعداد خواب: ${record['bedrooms'] ?? '-'}',
+      'طبقه واحد: ${record['floor'] ?? '-'}',
+      'تعداد طبقات ساختمان: ${record['buildingFloors'] ?? '-'}',
+      'تعداد واحد در ساختمان: ${record['unitCount'] ?? '-'}',
+      'سن بنا: ${record['buildingAge'] ?? '-'}',
+      'نمای ساختمان: ${record['facade'] ?? '-'}',
+      'قیمت کل: ${record['price'] ?? '-'}',
+      'قیمت هر متر: ${record['pricePerMeter'] ?? '-'}',
+      'محل فایل‌یابی / منبع استخراج: ${record['source'] ?? '-'}',
+      'آدرس کامل: ${mergeFileAddress(record['address'], record['addressDetails'])}',
+      'پارکینگ: ${record['parking'] ?? '-'} | آسانسور: ${record['elevator'] ?? '-'}',
+      'انباری: ${record['storage'] ?? '-'} | بالکن: ${record['balcony'] ?? '-'}',
+      'امکانات: ${record['features'] ?? '-'}',
+      'مالک: ${record['owner'] ?? '-'}',
+      'شماره مالک: ${record['ownerPhone'] ?? '-'}',
+      'تاریخ ثبت اولیه: ${_createdDateTimeFromRaw(record['createdAt'])}',
+      'آخرین بروزرسانی: ${_createdDateTimeFromRaw(record['updatedAt'] ?? record['createdAt'])}',
+    ];
+    if (kind == 'مشتری') return [
+      'نام: ${record['name'] ?? '-'}',
+      'جنسیت: ${record['gender'] ?? '-'}',
+      'شماره تماس: ${record['phone'] ?? '-'}',
+      'بودجه: ${record['budget'] ?? '-'}',
+      'محدوده درخواستی: ${record['preferredArea'] ?? '-'}',
+      'درخواست: ${record['request'] ?? '-'}',
+      'درجه مشتری: ${record['grade'] ?? 'خاکستری'}',
+      'توضیحات: ${record['notes'] ?? '-'}',
+      'تاریخ و ساعت ثبت: ${_createdDate()}',
+      if ((record['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdDateTimeFromRaw(record['updatedAt'])}',
+    ];
+    return [
+      'عنوان: ${record['subject'] ?? '-'}',
+      'تاریخ و ساعت ثبت: ${_createdDate()}',
+      if ((record['updatedAt'] ?? '').toString().isNotEmpty) 'آخرین ویرایش: ${_createdDateTimeFromRaw(record['updatedAt'])}',
+      'نوع پیگیری: ${record['type'] ?? '-'}',
+      'مربوط به: ${record['person'] ?? '-'} ${record['personName'] ?? ''}',
+      'شماره تماس: ${record['phone'] ?? '-'}',
+      'تاریخ: ${record['date'] ?? '-'}',
+      'ساعت: ${record['time'] ?? '-'}',
+      'وضعیت: ${record['completed'] == true ? 'انجام‌شده' : 'در انتظار'}',
+      'شرح: ${record['description'] ?? '-'}',
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = List<String>.from(record['media'] ?? const []);
     return Scaffold(
       appBar: AppBar(
         title: Text(kind == 'فایل' ? 'پیش‌نمایش فایل ملک' : kind == 'مشتری' ? 'پیش‌نمایش مشتری' : 'پیش‌نمایش پیگیری'),
