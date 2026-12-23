@@ -3349,6 +3349,421 @@ class RecordPreviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = List<String>.from(record['media'] ?? const []);
+    final posterPhotos = media.where((p) => RegExp(r'\\.(jpg|jpeg|png|webp|heic)
+      appBar: AppBar(
+        title: Text(kind == 'فایل' ? 'پیش‌نمایش فایل ملک' : kind == 'مشتری' ? 'پیش‌نمایش مشتری' : 'پیش‌نمایش پیگیری'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.edit),
+            label: const Text('ویرایش'),
+          ),
+        ],
+      ),
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        if (kind == 'فایل') StatefulBuilder(builder: (context, setPosterState) {
+          final names = List<String>.generate(20, (i) => 'قالب ${(i + 1).toString().padLeft(2, '0')}');
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Expanded(child: Text('پوستر و کلاژ سه‌بعدی ملک', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900))),
+              DecoratedBox(
+                decoration: BoxDecoration(color: const Color(0xFF167C68).withOpacity(.12), borderRadius: BorderRadius.circular(20)),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), child: Text('۲۰ قالب', style: TextStyle(color: const Color(0xFF167C68), fontWeight: FontWeight.bold))),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            _PropertyPoster(record: record, photos: posterPhotos, template: selectedPoster),
+            const SizedBox(height: 12),
+            const Text('قالب دلخواه را انتخاب کن', style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 74,
+              child: GridView.builder(
+                scrollDirection: Axis.horizontal,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 7, crossAxisSpacing: 7, childAspectRatio: 1.8),
+                itemCount: 20,
+                itemBuilder: (_, i) => InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setPosterState(() => selectedPoster = i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selectedPoster == i ? const Color(0xFF167C68) : Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: selectedPoster == i ? const Color(0xFF167C68) : Theme.of(context).dividerColor),
+                      boxShadow: selectedPoster == i ? [BoxShadow(color: const Color(0xFF167C68).withOpacity(.24), blurRadius: 9, offset: const Offset(0, 3))] : null,
+                    ),
+                    child: Text(names[i], style: TextStyle(color: selectedPoster == i ? Colors.white : Theme.of(context).colorScheme.onSurface, fontSize: 12, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+          ]);
+        }),
+        if (media.isNotEmpty) ...[
+          SizedBox(
+            height: 270,
+            child: PageView.builder(
+              itemCount: media.length,
+              itemBuilder: (_, index) => _PreviewMedia(path: media[index]),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(child: Text('رسانه ${media.length} مورد | برای دیدن مورد بعدی ورق بزن')),
+          const SizedBox(height: 14),
+        ] else if (kind == 'فایل') ...[
+          Container(height: 170, decoration: BoxDecoration(color: tiffany.withOpacity(.25), borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.apartment, size: 64, color: brand)),
+          const SizedBox(height: 14),
+        ],
+        Card(child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(kind == 'فایل' ? '${record['area'] ?? '-'} متر | ${record['bedrooms'] ?? '-'} خواب' : kind == 'مشتری' ? (record['name'] ?? 'مشتری').toString() : (record['subject'] ?? 'پیگیری').toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const Divider(height: 22),
+            ..._details().map((line) => Padding(padding: const EdgeInsets.only(bottom: 9), child: Text(line, style: const TextStyle(fontSize: 14, height: 1.4)))),
+            if (kind == 'فایل' && (record['ownerPhone'] ?? '').toString().trim().isNotEmpty)
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => onCall(record['ownerPhone'].toString()), icon: const Icon(Icons.call), label: const Text('تماس مستقیم با مالک'))),
+            if (kind != 'فایل' && (record['phone'] ?? '').toString().trim().isNotEmpty)
+              SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: () => onCall(record['phone'].toString()), icon: const Icon(Icons.call), label: const Text('تماس مستقیم'))),
+          ]),
+        )),
+      ]),
+    );
+  }
+}
+
+
+class _PropertyPoster extends StatelessWidget {
+  final Map<String, dynamic> record;
+  final List<String> photos;
+  final int template;
+  const _PropertyPoster({required this.record, required this.photos, required this.template});
+
+  static const List<Color> _palettes = [
+    Color(0xFF07584F), Color(0xFF167C68), Color(0xFF263B3A),
+    Color(0xFF0D6B70), Color(0xFF174C55),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final base = _palettes[template % _palettes.length];
+    final gold = const Color(0xFFE2BD69);
+    final hero = photos.isNotEmpty ? photos.first : '';
+    final extras = photos.length > 1 ? photos.skip(1).take(4).toList() : <String>[];
+    final area = (record['area'] ?? '—').toString();
+    final beds = (record['bedrooms'] ?? '—').toString();
+    final floor = (record['floor'] ?? '—').toString();
+    final price = (record['price'] ?? 'تماس بگیرید').toString();
+    final address = mergeFileAddress(record['address'], record['addressDetails']);
+    final layout = template ~/ 5;
+    final radius = [24.0, 14.0, 30.0, 8.0][layout];
+    final heroHeight = [235.0, 215.0, 245.0, 225.0][layout];
+    Widget photo(String path, {double? height, double? width}) => ClipRRect(
+      borderRadius: BorderRadius.circular(layout == 3 ? 8 : 13),
+      child: path.isEmpty
+        ? Container(height: height, width: width, color: Colors.white.withOpacity(.10), child: const Center(child: Icon(Icons.apartment, color: Colors.white70, size: 44)))
+        : Image.file(File(path), height: height, width: width, fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => Container(height: height, width: width, color: Colors.white12, child: const Icon(Icons.broken_image, color: Colors.white70))),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: base,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: gold.withOpacity(.85), width: template % 3 == 0 ? 1.5 : .7),
+        boxShadow: [BoxShadow(color: base.withOpacity(.35), blurRadius: 18, offset: const Offset(0, 9)), const BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 4))],
+      ),
+      padding: const EdgeInsets.all(9),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(Icons.apartment_rounded, color: gold, size: 22),
+          const SizedBox(width: 6),
+          const Expanded(child: Text('TAJ MAHAL  V.I.P', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 1.1, fontSize: 13))),
+          Text('املاک تاج محل', textDirection: TextDirection.rtl, style: TextStyle(color: gold, fontWeight: FontWeight.w900, fontSize: 13)),
+        ]),
+        const SizedBox(height: 8),
+        Stack(children: [
+          Container(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(layout == 3 ? 8 : 16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(.30), blurRadius: 13, offset: const Offset(0, 7))]),
+            child: photo(hero, height: heroHeight, width: double.infinity),
+          ),
+          Positioned(
+            right: 9, top: 9,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: base.withOpacity(.88), borderRadius: BorderRadius.circular(20), border: Border.all(color: gold.withOpacity(.9))),
+              child: const Text('فایل ویژه', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
+            ),
+          ),
+          if (layout == 1)
+            Positioned(left: 9, bottom: 9, child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: gold, borderRadius: BorderRadius.circular(12), boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3))]),
+              child: Text('$area متر', style: TextStyle(color: base, fontWeight: FontWeight.w900, fontSize: 17)),
+            )),
+        ]),
+        const SizedBox(height: 8),
+        if (extras.isNotEmpty)
+          Row(children: extras.take(layout == 2 ? 2 : 3).map((p) => Expanded(child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Container(
+              decoration: BoxDecoration(boxShadow: [BoxShadow(color: Colors.black.withOpacity(.24), blurRadius: 7, offset: const Offset(0, 3))]),
+              child: photo(p, height: layout == 2 ? 62 : 70),
+            ),
+          ))).toList())
+        else
+          Container(height: 54, decoration: BoxDecoration(color: Colors.white.withOpacity(.08), borderRadius: BorderRadius.circular(10)), child: const Center(child: Text('تصاویر بیشتر ملک را اضافه کنید', style: TextStyle(color: Colors.white70, fontSize: 11)))),
+        const SizedBox(height: 9),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          decoration: BoxDecoration(color: Colors.white.withOpacity(.10), borderRadius: BorderRadius.circular(13), border: Border.all(color: Colors.white.withOpacity(.13))),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            _posterSpec('$area متر', Icons.square_foot, gold),
+            _posterSpec('$beds خواب', Icons.bed_outlined, gold),
+            _posterSpec('طبقه $floor', Icons.layers_outlined, gold),
+          ]),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: template % 2 == 0 ? gold : Colors.white, borderRadius: BorderRadius.circular(12), boxShadow: [BoxShadow(color: Colors.black.withOpacity(.20), blurRadius: 7, offset: const Offset(0, 3))]),
+          child: Text('قیمت: $price', textDirection: TextDirection.rtl, textAlign: TextAlign.center, style: TextStyle(color: base, fontWeight: FontWeight.w900, fontSize: 14)),
+        ),
+        if (address.trim().isNotEmpty) Padding(
+          padding: const EdgeInsets.only(top: 7),
+          child: Text(address, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 11)),
+        ),
+        const SizedBox(height: 7),
+        Text('اسماعیلی  |  مشاور تخصصی خرید و فروش منطقه ۲ و ۵', textAlign: TextAlign.center, textDirection: TextDirection.rtl, style: TextStyle(color: gold, fontWeight: FontWeight.w800, fontSize: 10)),
+      ]),
+    );
+  }
+
+  Widget _posterSpec(String label, IconData icon, Color color) => Expanded(child: Column(children: [
+    Icon(icon, color: color, size: 18),
+    const SizedBox(height: 3),
+    Text(label, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+  ]));
+}
+
+class _FullscreenVideoPage extends StatefulWidget {
+  final String path;
+  const _FullscreenVideoPage({required this.path});
+
+  @override
+  State<_FullscreenVideoPage> createState() => _FullscreenVideoPageState();
+}
+
+class _FullscreenVideoPageState extends State<_FullscreenVideoPage> {
+  late final VideoPlayerController controller;
+  bool failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    controller = VideoPlayerController.file(File(widget.path));
+    controller.initialize().then((_) {
+      if (!mounted) return;
+      setState(() {});
+      controller.play();
+    }).catchError((_) {
+      if (mounted) setState(() => failed = true);
+    });
+    controller.addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_refresh);
+    controller.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    super.dispose();
+  }
+
+  String _time(Duration value) {
+    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = controller.value.isInitialized;
+    final duration = ready ? controller.value.duration : Duration.zero;
+    final position = ready ? controller.value.position : Duration.zero;
+    final maxMs = duration.inMilliseconds > 0 ? duration.inMilliseconds.toDouble() : 1.0;
+    final currentMs = position.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: failed
+            ? const Center(child: Text('پخش این ویدئو ممکن نشد.', style: TextStyle(color: Colors.white)))
+            : !ready
+                ? const Center(child: CircularProgressIndicator())
+                : Stack(
+                    children: [
+                      Center(
+                        child: AspectRatio(
+                          aspectRatio: controller.value.aspectRatio > 0 ? controller.value.aspectRatio : 16 / 9,
+                          child: VideoPlayer(controller),
+                        ),
+                      ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: IconButton.filledTonal(
+                          tooltip: 'بستن تمام صفحه',
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        bottom: 8,
+                        child: Row(
+                          children: [
+                            IconButton.filled(
+                              onPressed: () => controller.value.isPlaying ? controller.pause() : controller.play(),
+                              icon: Icon(controller.value.isPlaying ? Icons.pause : Icons.play_arrow),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(_time(position), style: const TextStyle(color: Colors.white)),
+                            Expanded(
+                              child: Slider(
+                                value: currentMs,
+                                max: maxMs,
+                                onChanged: (value) => controller.seekTo(Duration(milliseconds: value.round())),
+                              ),
+                            ),
+                            Text(_time(duration), style: const TextStyle(color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+      ),
+    );
+  }
+}
+
+class _PreviewMedia extends StatefulWidget {
+  final String path;
+  const _PreviewMedia({required this.path});
+  @override
+  State<_PreviewMedia> createState() => _PreviewMediaState();
+}
+
+class _PreviewMediaState extends State<_PreviewMedia> {
+  VideoPlayerController? controller;
+  bool failed = false;
+
+  bool get _isImage => RegExp(r'\.(jpg|jpeg|png|webp|heic)$', caseSensitive: false).hasMatch(widget.path);
+  bool get _isVideo => RegExp(r'\.(mp4|mov|m4v|3gp|mkv)$', caseSensitive: false).hasMatch(widget.path);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isVideo) {
+      controller = VideoPlayerController.file(File(widget.path));
+      controller!.initialize().then((_) {
+        if (mounted) setState(() {});
+      }).catchError((_) {
+        if (mounted) setState(() => failed = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isImage) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: InteractiveViewer(
+          child: Image.file(
+            File(widget.path),
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image, size: 56)),
+          ),
+        ),
+      );
+    }
+    if (_isVideo) {
+      if (failed) return const Center(child: Text('پخش این ویدئو ممکن نشد.'));
+      if (controller == null || !controller!.value.isInitialized) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            AspectRatio(
+              aspectRatio: controller!.value.aspectRatio,
+              child: VideoPlayer(controller!),
+            ),
+            IconButton.filled(
+              onPressed: () {
+                if (controller!.value.isPlaying) {
+                  controller!.pause();
+                } else {
+                  controller!.play();
+                }
+                setState(() {});
+              },
+              iconSize: 42,
+              icon: Icon(controller!.value.isPlaying ? Icons.pause : Icons.play_arrow),
+            ),
+            Positioned(
+              right: 8,
+              bottom: 8,
+              child: IconButton.filledTonal(
+                tooltip: 'نمایش تمام صفحه',
+                onPressed: () async {
+                  await controller!.pause();
+                  if (!mounted) return;
+                  await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => _FullscreenVideoPage(path: widget.path),
+                  ));
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.fullscreen, size: 28),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.insert_drive_file, size: 54),
+          Text('پیوست صوتی یا فایل دیگر'),
+        ],
+      ),
+    );
+  }
+}
+, caseSensitive: false).hasMatch(p)).toList();
+    var selectedPoster = 0;
     return Scaffold(
       appBar: AppBar(
         title: Text(kind == 'فایل' ? 'پیش‌نمایش فایل ملک' : kind == 'مشتری' ? 'پیش‌نمایش مشتری' : 'پیش‌نمایش پیگیری'),
