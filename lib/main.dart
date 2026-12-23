@@ -3358,6 +3358,7 @@ class RecordPreviewPage extends StatelessWidget {
     const accents = <Color>[Color(0xFFE2BD69), Color(0xFFFFFFFF), Color(0xFFB7E4DE), Color(0xFFB8C6D9), Color(0xFFD8B8E8), Color(0xFFE6A88D), Color(0xFFB8C7A2)];
     const paletteNames = <String>['سبز تیره', 'تیفانی', 'ذغالی', 'فیروزه‌ای', 'سرمه‌ای', 'بنفش', 'زرشکی', 'مشکی', 'کرم', 'سفید'];
     const accentNames = <String>['طلایی', 'سفید', 'نعنایی', 'آبی یخی', 'یاسی', 'مسی', 'زیتونی'];
+    return Scaffold(
       appBar: AppBar(
         title: Text(kind == 'فایل' ? 'پیش‌نمایش فایل ملک' : kind == 'مشتری' ? 'پیش‌نمایش مشتری' : 'پیش‌نمایش پیگیری'),
         actions: [
