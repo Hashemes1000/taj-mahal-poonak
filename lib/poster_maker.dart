@@ -132,8 +132,10 @@ class _PosterMakerPageState extends State<PosterMakerPage> {
       image.dispose();
       if (data == null) throw StateError('ساخت تصویر پوستر ناموفق بود.');
       final Uint8List bytes = data.buffer.asUint8List();
-      final directory = await getTemporaryDirectory();
-      final file = File('${directory.path}/taj_mahal_poster_${DateTime.now().millisecondsSinceEpoch}.png');
+      final appDirectory = await getApplicationDocumentsDirectory();
+      final posterDirectory = Directory('${appDirectory.path}/taj_mahal_posters');
+      await posterDirectory.create(recursive: true);
+      final file = File('${posterDirectory.path}/taj_mahal_poster_${DateTime.now().millisecondsSinceEpoch}.png');
       await file.writeAsBytes(bytes, flush: true);
       await Share.shareXFiles(
         [XFile(file.path, mimeType: 'image/png', name: 'taj-mahal-poster.png')],
@@ -343,7 +345,7 @@ class _PosterMakerPageState extends State<PosterMakerPage> {
             style: FilledButton.styleFrom(backgroundColor: _posterBrand, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 14)),
           ),
           const SizedBox(height: 8),
-          const Text('عکس اصلی بدون ویرایش هوش مصنوعی استفاده می‌شود. پس از زدن دکمه، از فهرست اشتراک‌گذاری واتساپ را انتخاب کن.',
+          const Text('عکس اصلی بدون ویرایش هوش مصنوعی استفاده می‌شود. پس از زدن دکمه، از فهرست اشتراک‌گذاری واتساپ را انتخاب کن. نسخه پوستر در حافظه داخلی برنامه نیز نگهداری می‌شود.',
             textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.grey)),
         ],
       ),
