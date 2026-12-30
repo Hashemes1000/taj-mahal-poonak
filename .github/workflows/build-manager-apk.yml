@@ -39,6 +39,7 @@ jobs:
           cp -R /tmp/manager_shell/android manager-app/android
           sed -i "s/applicationId = \".*\"/applicationId = \"com.tajmahal.poonak.manager\"/" manager-app/android/app/build.gradle.kts
           sed -i "s/namespace = \".*\"/namespace = \"com.tajmahal.poonak.manager\"/" manager-app/android/app/build.gradle.kts
+          find manager-app/android/app/src/main/kotlin -name MainActivity.kt -exec sed -i "s/^package .*/package com.tajmahal.poonak.manager/" {} +
           grep -q 'android.permission.INTERNET' manager-app/android/app/src/main/AndroidManifest.xml || sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' manager-app/android/app/src/main/AndroidManifest.xml
 
       - name: Resolve packages
@@ -52,6 +53,15 @@ jobs:
       - name: Build APK
         working-directory: manager-app
         run: flutter build apk --release --no-pub
+
+      - name: Verify manager APK package identity
+        working-directory: manager-app
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='com.tajmahal.poonak.manager'"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
