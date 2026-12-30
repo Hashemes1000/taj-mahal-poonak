@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'business_tools.dart';
+import 'services/taj_mahal_supabase.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -538,6 +539,7 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await TajMahalSupabase.initialize();
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
