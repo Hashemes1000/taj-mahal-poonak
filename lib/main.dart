@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'business_tools.dart';
 import 'services/taj_mahal_supabase.dart';
+import 'access_gate.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -615,7 +616,7 @@ class TajMahalApp extends StatelessWidget {
         dividerColor: const Color(0xFF60776C),
       ),
       navigatorKey: appNavigatorKey,
-      home: const MainPage(),
+      home: TajMahalAccessGate(offlineAppBuilder: (_) => const MainPage()),
     ),
   );
 }
