@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const projectUrl = 'https://ltgkeuqernswusnxlujl.supabase.co';
@@ -280,31 +281,56 @@ class _ManagerPageState extends State<ManagerPage> {
   ]);
 
   Future<void> createAdviser() async {
-    final name=TextEditingController(), phone=TextEditingController(), pass=TextEditingController();
+    final name=TextEditingController(), phone=TextEditingController();
     final key=GlobalKey<FormState>();
     final values=await showDialog<List<String>>(context:context,builder:(ctx)=>Directionality(
-      textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('ساخت حساب مشاور'),
+      textDirection:TextDirection.rtl,child:AlertDialog(title:const Text('صدور کد فعال‌سازی مشاور'),
         content:Form(key:key,child:Column(mainAxisSize:MainAxisSize.min,children:[
           TextFormField(controller:name,decoration:const InputDecoration(labelText:'نام و نام خانوادگی'),
-            validator:(v)=>(v==null||v.trim().isEmpty)?'نام را وارد کنید':null),
-          TextFormField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'شماره موبایل'),
+            validator:(v)=>(v==null||v.trim().length<2)?'نام را وارد کنید':null),
+          TextFormField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'شماره موبایل مشاور'),
             validator:(v)=>(v==null||v.trim().length<10)?'شماره معتبر وارد کنید':null),
-          TextFormField(controller:pass,obscureText:true,decoration:const InputDecoration(labelText:'رمز عبور (حداقل ۱۰ کاراکتر)'),
-            validator:(v)=>(v==null||v.length<10)?'رمز باید حداقل ۱۰ کاراکتر باشد':null),
+          const SizedBox(height:8),
+          const Text('کد به همین شماره متصل است و تا ۷۲ ساعت اعتبار دارد.',style:TextStyle(fontSize:12)),
         ])),
         actions:[
           TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),
-          FilledButton(onPressed:(){if(key.currentState!.validate()) Navigator.pop(ctx,[name.text.trim(),phone.text.trim(),pass.text]);},
-            child:const Text('ایجاد حساب')),
+          FilledButton(onPressed:(){if(key.currentState!.validate()) Navigator.pop(ctx,[name.text.trim(),phone.text.trim()]);},
+            child:const Text('صدور کد')),
         ])));
-    if(values==null){name.dispose();phone.dispose();pass.dispose();return;}
+    if(values==null){name.dispose();phone.dispose();return;}
     try{
-      await db.functions.invoke('create-adviser',body:{'full_name':values[0],'phone':values[1],'password':values[2]});
-      if(mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('حساب مشاور ایجاد شد.')));await load();}
+      final response=await db.functions.invoke('issue-adviser-code',body:{
+        'full_name':values[0],'phone':values[1],'expires_in_hours':72,
+      });
+      final data=Map<String,dynamic>.from(response.data as Map);
+      final code=(data['activation_code']??'').toString();
+      if(code.isEmpty) throw Exception('کد از سرور دریافت نشد.');
+      if(!mounted)return;
+      await showDialog<void>(context:context,builder:(ctx)=>Directionality(
+        textDirection:TextDirection.rtl,child:AlertDialog(
+          title:const Text('کد فعال‌سازی صادر شد'),
+          content:Column(mainAxisSize:MainAxisSize.min,children:[
+            const Text('این کد فقط یک‌بار قابل استفاده است. آن را همین حالا به مشاور تحویل دهید.'),
+            const SizedBox(height:14),
+            SelectableText(code,textAlign:TextAlign.center,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold,letterSpacing:1.2)),
+            const SizedBox(height:8),
+            Text('شماره: ${values[1]}',style:const TextStyle(fontSize:12)),
+            const Text('اعتبار: ۷۲ ساعت',style:TextStyle(fontSize:12)),
+          ]),
+          actions:[
+            TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('بستن')),
+            FilledButton.icon(onPressed:()async{
+              await Clipboard.setData(ClipboardData(text:code));
+              if(ctx.mounted)ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content:Text('کد کپی شد.')));
+            },icon:const Icon(Icons.copy),label:const Text('کپی کد')),
+          ],
+        )));
+      await load();
     } on FunctionException catch(e){
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('خطا: '+(e.details?.toString()??e.reasonPhrase??e.toString()))));
     } catch(e){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('خطا: '+e.toString())));}
-    finally{name.dispose();phone.dispose();pass.dispose();}
+    finally{name.dispose();phone.dispose();}
   }
 
   Widget listPage(List<Map<String,dynamic>> rows,String label,IconData icon,int total) => ListView(
