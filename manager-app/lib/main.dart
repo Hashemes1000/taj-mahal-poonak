@@ -141,7 +141,7 @@ class _ManagerPageState extends State<ManagerPage> {
           .order('created_at',ascending:false).range(0,pageSize-1),
         db.from('followups').select('id,title,due_at,priority,status,client_id,owner_id')
           .order('due_at',ascending:true).range(0,pageSize-1),
-        db.from('profiles').count(CountOption.exact),
+        db.from('profiles').select('id').eq('role','adviser').count(CountOption.exact),
         db.from('clients').count(CountOption.exact),
         db.from('property_files').count(CountOption.exact),
         db.from('followups').count(CountOption.exact),
