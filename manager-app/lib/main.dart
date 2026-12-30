@@ -133,13 +133,13 @@ class _ManagerPageState extends State<ManagerPage> {
         db.from('clients').select('id,full_name,phone,client_type,status,owner_id,created_at').order('created_at',ascending:false).limit(100),
         db.from('property_files').select('id,property_type,area_name,area_m2,total_price,visibility,status,owner_id,created_at').order('created_at',ascending:false).limit(100),
         db.from('followups').select('id,title,due_at,priority,status,client_id,owner_id').order('due_at',ascending:true).limit(100),
-        db.from('activities').select('id'),
+        db.from('activities').count(CountOption.exact),
       ]);
       advisers = List<Map<String,dynamic>>.from(r[0] as List);
       clients = List<Map<String,dynamic>>.from(r[1] as List);
       properties = List<Map<String,dynamic>>.from(r[2] as List);
       followups = List<Map<String,dynamic>>.from(r[3] as List);
-      activityCount = (r[4] as List).length;
+      activityCount = r[4] as int;
     } catch(e) { error = 'دریافت اطلاعات ناموفق بود: ' + e.toString(); }
     finally { if (mounted) setState(() => loading = false); }
   }
