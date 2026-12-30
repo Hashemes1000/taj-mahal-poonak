@@ -17,7 +17,7 @@ class TajMahalSupabase {
   static Future<void> initialize() async {
     await Supabase.initialize(
       url: projectUrl,
-      anonKey: publishableKey,
+      publishableKey: publishableKey,
       authOptions: const FlutterAuthClientOptions(
         authFlowType: AuthFlowType.pkce,
       ),
