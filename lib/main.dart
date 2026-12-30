@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'business_tools.dart';
 import 'services/taj_mahal_supabase.dart';
+import 'services/taj_mahal_crm_sync.dart';
 import 'access_gate.dart';
 
 import 'package:flutter/services.dart';
@@ -1418,6 +1419,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     unawaited(_ensureDailyLocalBackup().catchError((Object error, StackTrace stack) {
       _reportDailyBackupFailure(error, stack);
     }));
+    // First authenticated launch migrates existing local records to the central CRM.
+    unawaited(TajMahalCrmSync.schedule(files: files, clients: clients, tasks: tasks, activities: activityLog));
   }
 
   void _reportDailyBackupFailure(Object error, StackTrace stack) {
@@ -1463,6 +1466,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         _reportDailyBackupFailure(error, stack);
       }));
     }
+    // Keep cloud sync best-effort: local persistence remains authoritative offline.
+    unawaited(TajMahalCrmSync.schedule(files: files, clients: clients, tasks: tasks, activities: activityLog));
   }
 
   // Write the existing v1 JSON backup format incrementally. Media bytes are
