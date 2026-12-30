@@ -121,7 +121,7 @@ class _ManagerPageState extends State<ManagerPage> {
   bool loading = true;
   String? error;
   List<Map<String,dynamic>> advisers = [], clients = [], properties = [], followups = [];
-  int adviserTotal = 0, clientTotal = 0, propertyTotal = 0, followupTotal = 0;
+  int adviserTotal = 0, activeAdviserTotal = 0, clientTotal = 0, propertyTotal = 0, followupTotal = 0;
   int activityCount = 0;
   bool loadingMore = false;
   static const int pageSize = 50;
@@ -146,6 +146,7 @@ class _ManagerPageState extends State<ManagerPage> {
         db.from('property_files').count(CountOption.exact),
         db.from('followups').count(CountOption.exact),
         db.from('activities').count(CountOption.exact),
+        db.from('profiles').select('id').eq('role','adviser').eq('is_active',true).count(CountOption.exact),
       ]);
       advisers = List<Map<String,dynamic>>.from(r[0] as List);
       clients = List<Map<String,dynamic>>.from(r[1] as List);
@@ -156,6 +157,7 @@ class _ManagerPageState extends State<ManagerPage> {
       propertyTotal = r[6] as int;
       followupTotal = r[7] as int;
       activityCount = r[8] as int;
+      activeAdviserTotal = r[9] as int;
     } catch(e) { error = 'دریافت اطلاعات ناموفق بود: ' + e.toString(); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -253,7 +255,7 @@ class _ManagerPageState extends State<ManagerPage> {
       ]),
     const SizedBox(height:16),
     const Text('وضعیت سامانه',style:TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
-    info('مشاوران فعال در صفحه نخست',advisers.where((x)=>x['is_active']==true).length),
+    info('مشاوران فعال',activeAdviserTotal),
     info('پیگیری‌های ثبت‌شده',followupTotal),
     info('فایل‌های ثبت‌شده',propertyTotal),
   ]);
@@ -278,6 +280,16 @@ class _ManagerPageState extends State<ManagerPage> {
       subtitle:Text((a['phone']??'شماره ثبت نشده').toString()),
       trailing:Chip(label:Text(a['is_active']==true?'فعال':'غیرفعال')),
     ))),
+    if (advisers.length < adviserTotal) Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Center(child: OutlinedButton.icon(
+        onPressed: loadingMore ? null : loadMore,
+        icon: loadingMore
+          ? const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2))
+          : const Icon(Icons.expand_more),
+        label: Text(loadingMore ? 'در حال بارگذاری…' : 'نمایش مشاوران بیشتر'),
+      )),
+    ),
   ]);
 
   Future<void> createAdviser() async {
