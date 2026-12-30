@@ -269,9 +269,9 @@ class _ManagerPageState extends State<ManagerPage> {
 
   Widget adviserList() => ListView(padding:const EdgeInsets.all(16),children:[
     SizedBox(height:46,child:FilledButton.icon(onPressed:createAdviser,
-      icon:const Icon(Icons.person_add),label:const Text('ایجاد حساب مشاور جدید'))),
+      icon:const Icon(Icons.person_add),label:const Text('صدور کد فعال‌سازی مشاور'))),
     const SizedBox(height:10),
-    if(advisers.isEmpty) const Padding(padding:EdgeInsets.all(24),child:Text('هنوز مشاوری ثبت نشده است.',textAlign:TextAlign.center)),
+    if(advisers.isEmpty) const Padding(padding:EdgeInsets.all(24),child:Text('هنوز مشاوری ثبت نشده است. برای شروع، کد فعال‌سازی صادر کنید.',textAlign:TextAlign.center)),
     ...advisers.map((a)=>Card(child:ListTile(
       leading:const CircleAvatar(child:Icon(Icons.person)),
       title:Text((a['full_name']??'بدون نام').toString()),
