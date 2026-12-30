@@ -1089,7 +1089,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       if (changed) { await persist(); if (mounted) setState(() {}); }
       for (final customer in newlyImportedCustomers) {
-        await _scheduleInitialCustomerFollowUp(customer);
         _recordActivity('ورود مخاطب خرید', 'مشتری', 'ثبت خودکار مخاطب خرید از دفترچه تلفن: ' + (customer['name'] ?? '').toString(), person: (customer['name'] ?? '').toString(), phone: (customer['phone'] ?? '').toString(), persistNow: false);
       }
       if (newlyImportedCustomers.isNotEmpty) await persist();
@@ -1976,7 +1975,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       return;
     }
     if (kind == 'مشتری' && old == null) {
-      await _scheduleInitialCustomerFollowUp(result);
     }
     final draftPrefs = await SharedPreferences.getInstance();
     await draftPrefs.remove('taj_draft_${kind}_${old?['createdAt'] ?? 'new'}');
@@ -1997,46 +1995,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         content: Text(taskSaveMessage),
         duration: const Duration(seconds: 5),
       ));
-    }
-  }
-
-  Future<void> _scheduleInitialCustomerFollowUp(Map<String, dynamic> customer) async {
-    if (customer['autoFollowupScheduled'] == true) return;
-    final now = tz.TZDateTime.now(tz.local);
-    final due = now.add(const Duration(hours: 2));
-    final jalali = Jalali.fromDateTime(due);
-    final name = (customer['name'] ?? 'مشتری').toString().trim();
-    final task = <String, dynamic>{
-      'recordId': DateTime.now().microsecondsSinceEpoch.toString(),
-      'createdAt': DateTime.now().toIso8601String(),
-      'subject': 'پیگیری اولیه مشتری: ' + name,
-      'type': 'تماس',
-      'person': 'مشتری',
-      'personName': name,
-      'phone': (customer['phone'] ?? '').toString(),
-      'date': jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0'),
-      'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
-      'description': 'یادآوری خودکار دو ساعت پس از ثبت مشتری.',
-      'completed': false,
-      'autoFollowup': true,
-      'repeatUntilDeleted': true,
-      'followupSequence': 0,
-      'customerRecordId': (customer['recordId'] ?? '').toString(),
-    };
-    tasks.insert(0, task);
-    customer['autoFollowupScheduled'] = true;
-    customer['autoFollowupTaskId'] = task['recordId'];
-    final scheduled = await scheduleTaskAlarm(task);
-    _recordActivity('ایجاد پیگیری خودکار', 'پیگیری', 'ایجاد یادآور دو ساعت بعد برای ' + name, person: name, phone: (customer['phone'] ?? '').toString(), persistNow: false);
-    await persist();
-    if (mounted) {
-      setState(() {});
-      if (!scheduled) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('مشتری ذخیره شد؛ یادآور دو ساعته در فهرست پیگیری‌ها ثبت شد، اما آلارم گوشی فعال نشد: ' + (lastAlarmError ?? 'علت نامشخص')),
-          duration: const Duration(seconds: 6),
-        ));
-      }
     }
   }
 
