@@ -2,7 +2,19 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS"};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
-function phone(v:string){const d=v.replace(/[^0-9]/g,"");if(d.startsWith("0098"))return `+${d.slice(2)}`;if(d.startsWith("98"))return `+${d}`;if(d.startsWith("0")&&d.length===11)return `+98${d.slice(1)}`;if(d.length===10&&d.startsWith("9"))return `+98${d}`;throw new Error("شماره موبایل معتبر ایران وارد کنید.");}
+function phone(v:string){
+  const ascii=v.replace(/[۰-۹٠-٩]/g,ch=>{
+    const persian="۰۱۲۳۴۵۶۷۸۹",arabic="٠١٢٣٤٥٦٧٨٩";
+    const p=persian.indexOf(ch);if(p>=0)return String(p);
+    const a=arabic.indexOf(ch);return a>=0?String(a):ch;
+  });
+  const d=ascii.replace(/[^0-9]/g,"");
+  if(d.startsWith("0098"))return "+"+d.slice(2);
+  if(d.startsWith("98"))return "+"+d;
+  if(d.startsWith("0")&&d.length===11)return "+98"+d.slice(1);
+  if(d.length===10&&d.startsWith("9"))return "+98"+d;
+  throw new Error("شماره موبایل معتبر ایران وارد کنید.");
+}
 function code(){const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",b=new Uint8Array(16);crypto.getRandomValues(b);const s=Array.from(b,x=>a[x%a.length]).join("");return `TM-${s.slice(0,4)}-${s.slice(4,8)}-${s.slice(8,12)}-${s.slice(12)}`;}
 async function hash(v:string){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return Array.from(new Uint8Array(d),x=>x.toString(16).padStart(2,"0")).join("");}
 Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:cors});if(req.method!=="POST")return json({error:"Method not allowed"},405);
