@@ -27,20 +27,25 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 class _LoginPageState extends State<LoginPage> {
-  final phone = TextEditingController();
+  final identifier = TextEditingController();
   final password = TextEditingController();
   bool busy = false, hide = true;
   String? error;
 
   Future<void> login() async {
-    if (phone.text.trim().isEmpty || password.text.isEmpty) {
-      setState(() => error = 'شماره موبایل و رمز عبور را وارد کنید.');
+    if (identifier.text.trim().isEmpty || password.text.isEmpty) {
+      setState(() => error = 'ایمیل یا شماره موبایل و رمز عبور را وارد کنید.');
       return;
     }
     setState(() { busy = true; error = null; });
     try {
       final auth = Supabase.instance.client.auth;
-      await auth.signInWithPassword(phone: phone.text.trim(), password: password.text);
+      final loginId = identifier.text.trim();
+      if (loginId.contains('@')) {
+        await auth.signInWithPassword(email: loginId, password: password.text);
+      } else {
+        await auth.signInWithPassword(phone: loginId, password: password.text);
+      }
       final user = auth.currentUser;
       if (user == null) throw Exception('ورود انجام نشد.');
       final p = await Supabase.instance.client.from('profiles')
@@ -62,7 +67,7 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
-  void dispose() { phone.dispose(); password.dispose(); super.dispose(); }
+  void dispose() { identifier.dispose(); password.dispose(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => Directionality(
@@ -80,9 +85,9 @@ class _LoginPageState extends State<LoginPage> {
               const Text('تاج محل پونک', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
               const Text('پنل مدیریت مرکزی'),
               const SizedBox(height: 26),
-              TextField(controller: phone, keyboardType: TextInputType.phone,
+              TextField(controller: identifier, keyboardType: TextInputType.emailAddress,
                 textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(labelText: 'شماره موبایل', prefixIcon: Icon(Icons.phone), border: OutlineInputBorder())),
+                decoration: const InputDecoration(labelText: 'ایمیل یا شماره موبایل', prefixIcon: Icon(Icons.person_outline), border: OutlineInputBorder())),
               const SizedBox(height: 14),
               TextField(controller: password, obscureText: hide, textDirection: TextDirection.ltr,
                 onSubmitted: (_) { if (!busy) login(); },
