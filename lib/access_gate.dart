@@ -85,7 +85,7 @@ class _SignInPageState extends State<_SignInPage> {
           'redeem-adviser-code',
           body: {
             'code': _code.text.trim(),
-            'phone': _phone.text.trim(),
+            'phone': TajMahalSupabase.normalizeIranianPhone(_phone.text),
             'password': _password.text,
           },
         );
