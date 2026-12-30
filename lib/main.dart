@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'business_tools.dart';
 import 'services/taj_mahal_supabase.dart';
 import 'services/taj_mahal_crm_sync.dart';
 import 'access_gate.dart';
@@ -1296,8 +1295,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           }
         }
       }
-      _recordActivity('بازکردن شماره‌گیر', category,
-          person.isEmpty ? 'بازکردن شماره‌گیر برای $cleaned' : 'بازکردن شماره‌گیر برای $person',
+      _recordActivity('تماس خروجی آغاز شد', category,
+          person.isEmpty ? 'تماس خروجی با شماره $cleaned آغاز شد؛ نتیجه تماس هنوز تأیید نشده است.' : 'تماس خروجی با $person آغاز شد؛ نتیجه تماس هنوز تأیید نشده است.',
           person: person, phone: cleaned, persistNow: false);
       await persist();
     } catch (error) {
@@ -2609,29 +2608,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
       ])),
       const SizedBox(height: 12),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('ابزارهای هوشمند خرید و فروش', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: OutlinedButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 0))),
-                icon: const Icon(Icons.campaign_outlined), label: const Text('آگهی‌ساز'))),
-              const SizedBox(width: 8),
-              Expanded(child: OutlinedButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 1))),
-                icon: const Icon(Icons.analytics_outlined), label: const Text('قیمت‌یار'))),
-            ]),
-            const Text('ساخت متن آماده دیوار و مقایسه قیمت فایل‌های مشابه ثبت‌شده',
-              style: TextStyle(fontSize: 11)),
-          ]),
-        ),
-      ),
-      const SizedBox(height: 12),
       phoneSearchPanel(),
       const SizedBox(height: 14),
       Row(children: [
@@ -3305,7 +3281,7 @@ class _RecordFormState extends State<RecordForm> {
       : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'منبع فایل (از چه کسی یا کجا گرفتی؟)','deposit':'توضیحات قیمت',
     'address':'محدوده / آدرس کامل','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'توضیحات تکمیلی',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
@@ -3891,8 +3867,9 @@ int _filePriceFromSpeech(String source) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
         }
 
-        // Also recognize known neighborhoods even when the speaker does not
-        // introduce them with the word "address" or "location".
+        // Use the known-neighbourhood fallback only when no explicit address
+        // phrase was found; otherwise the same spoken address was appended twice.
+        if (explicitAddresses.isEmpty) {
         final placeHits = <MapEntry<int, String>>[];
         for (final place in places) {
           var from = 0;
@@ -3913,6 +3890,7 @@ int _filePriceFromSpeech(String source) {
             addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
           );
           addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
+        }
         }
       }
     } else if (widget.kind == 'مشتری') {
@@ -4352,15 +4330,7 @@ int _filePriceFromSpeech(String source) {
       const SizedBox(height: 8),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: widget.kind == 'فایل' && k == 'source'
-          ? DropdownButtonFormField<String>(
-              value: ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
-              decoration: InputDecoration(labelText: labels[k]),
-              hint: const Text('منبع پیدا کردن این فایل را انتخاب کن'),
-              items: const ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-              onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); },
-            )
-          : widget.kind == 'پیگیری' && k == 'type'
+        child: widget.kind == 'پیگیری' && k == 'type'
           ? DropdownButtonFormField<String>(
               value: ['کارشناسی','بازدید','تماس','مذاکره','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
               decoration: InputDecoration(labelText: labels[k]),
@@ -4470,7 +4440,7 @@ class RecordPreviewPage extends StatelessWidget {
       'نمای ساختمان: ${record['facade'] ?? '-'}',
       'قیمت کل: ${record['price'] ?? '-'}',
       'قیمت هر متر: ${record['pricePerMeter'] ?? '-'}',
-      'محل فایل‌یابی / منبع استخراج: ${record['source'] ?? '-'}',
+      'منبع فایل: ${record['source'] ?? '-'}',
       'آدرس کامل: ${mergeFileAddress(record['address'], record['addressDetails'])}',
       'پارکینگ: ${record['parking'] ?? '-'} | آسانسور: ${record['elevator'] ?? '-'}',
       'انباری: ${record['storage'] ?? '-'} | بالکن: ${record['balcony'] ?? '-'}',
