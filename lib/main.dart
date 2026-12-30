@@ -3547,7 +3547,12 @@ class _RecordFormState extends State<RecordForm> {
             recognized = result.recognizedWords;
             // Partial hypotheses can change while Android is decoding. Do not
             // let unstable fragments fill structured customer fields.
-            if (chunk.isNotEmpty && widget.kind != 'مشتری') parseVoice(chunk);
+            if (chunk.isNotEmpty && widget.kind != 'مشتری') {
+              final partialTranscript = [voiceBase, chunk]
+                  .where((part) => part.trim().isNotEmpty)
+                  .join(' ');
+              parseVoice(partialTranscript);
+            }
           }
           final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
           _persistCompleteVoiceText(combined);
@@ -3870,27 +3875,27 @@ int _filePriceFromSpeech(String source) {
         // Use the known-neighbourhood fallback only when no explicit address
         // phrase was found; otherwise the same spoken address was appended twice.
         if (explicitAddresses.isEmpty) {
-        final placeHits = <MapEntry<int, String>>[];
-        for (final place in places) {
-          var from = 0;
-          while (from < addressSpeech.length) {
-            final at = addressSpeech.indexOf(place, from);
-            if (at < 0) break;
-            if (!placeHits.any((hit) => hit.key == at)) {
-              placeHits.add(MapEntry(at, place));
+          final placeHits = <MapEntry<int, String>>[];
+          for (final place in places) {
+            var from = 0;
+            while (from < addressSpeech.length) {
+              final at = addressSpeech.indexOf(place, from);
+              if (at < 0) break;
+              if (!placeHits.any((hit) => hit.key == at)) {
+                placeHits.add(MapEntry(at, place));
+              }
+              from = at + place.length;
             }
-            from = at + place.length;
           }
-        }
-        placeHits.sort((a, b) => a.key.compareTo(b.key));
-        for (var i = 0; i < placeHits.length; i++) {
-          final hit = placeHits[i];
-          final end = i + 1 < placeHits.length ? placeHits[i + 1].key : addressSpeech.length;
-          final tail = cleanAddressTail(
-            addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
-          );
-          addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
-        }
+          placeHits.sort((a, b) => a.key.compareTo(b.key));
+          for (var i = 0; i < placeHits.length; i++) {
+            final hit = placeHits[i];
+            final end = i + 1 < placeHits.length ? placeHits[i + 1].key : addressSpeech.length;
+            final tail = cleanAddressTail(
+              addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
+            );
+            addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
+          }
         }
       }
     } else if (widget.kind == 'مشتری') {
