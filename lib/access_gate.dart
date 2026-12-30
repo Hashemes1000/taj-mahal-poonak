@@ -21,35 +21,42 @@ class _TajMahalAccessGateState extends State<TajMahalAccessGate> {
   Widget build(BuildContext context) {
     if (_offlineMode) return widget.offlineAppBuilder(context);
 
-    final user = TajMahalSupabase.currentUser;
-    if (user == null) return _SignInPage(onOffline: () => setState(() => _offlineMode = true));
-
-    return FutureBuilder<Map<String, dynamic>?>(
-      key: ValueKey(user.id),
-      future: TajMahalSupabase.loadMyProfile(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const _GateLoading();
+    return StreamBuilder<AuthState>(
+      stream: TajMahalSupabase.authChanges,
+      builder: (context, authSnapshot) {
+        final user = TajMahalSupabase.currentUser;
+        if (user == null) {
+          return _SignInPage(onOffline: () => setState(() => _offlineMode = true));
         }
-        if (snapshot.hasError || snapshot.data == null) {
-          return _AccessProblem(
-            message: snapshot.hasError
-                ? _friendlyError(snapshot.error)
-                : 'برای این حساب، پرونده کاربری فعالی پیدا نشد.',
-            onOffline: () => setState(() => _offlineMode = true),
-          );
-        }
-        final role = snapshot.data!['role']?.toString();
-        if (role != 'adviser') {
-          return _AccessProblem(
-            message: role == 'manager'
-                ? 'این حساب مدیر است؛ برای ورود مدیر باید از برنامه مدیریت استفاده کنید.'
-                : 'سطح دسترسی این حساب برای برنامه مشاوران معتبر نیست.',
-            onOffline: () => setState(() => _offlineMode = true),
-            onSignOut: TajMahalSupabase.signOut,
-          );
-        }
-        return widget.offlineAppBuilder(context);
+        return FutureBuilder<Map<String, dynamic>?>(
+          key: ValueKey(user.id),
+          future: TajMahalSupabase.loadMyProfile(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const _GateLoading();
+            }
+            if (snapshot.hasError || snapshot.data == null) {
+              return _AccessProblem(
+                message: snapshot.hasError
+                    ? _friendlyError(snapshot.error)
+                    : 'برای این حساب، پرونده کاربری فعالی پیدا نشد.',
+                onOffline: () => setState(() => _offlineMode = true),
+                onSignOut: TajMahalSupabase.signOut,
+              );
+            }
+            final role = snapshot.data!['role']?.toString();
+            if (role != 'adviser') {
+              return _AccessProblem(
+                message: role == 'manager'
+                    ? 'این حساب مدیر است؛ برای ورود مدیر باید از برنامه مدیریت استفاده کنید.'
+                    : 'سطح دسترسی این حساب برای برنامه مشاوران معتبر نیست.',
+                onOffline: () => setState(() => _offlineMode = true),
+                onSignOut: TajMahalSupabase.signOut,
+              );
+            }
+            return widget.offlineAppBuilder(context);
+          },
+        );
       },
     );
   }
