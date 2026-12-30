@@ -1,0 +1,58 @@
+name: Build Taj Mahal Manager APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'manager-app/**'
+      - '.github/workflows/build-manager-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project scaffold
+        run: |
+          flutter create --platforms=android --org com.tajmahal.poonak --project-name manager_app /tmp/manager_shell
+          cp -R /tmp/manager_shell/android manager-app/android
+          sed -i "s/applicationId = \".*\"/applicationId = \"com.tajmahal.poonak.manager\"/" manager-app/android/app/build.gradle.kts
+          sed -i "s/namespace = \".*\"/namespace = \"com.tajmahal.poonak.manager\"/" manager-app/android/app/build.gradle.kts
+          grep -q 'android.permission.INTERNET' manager-app/android/app/src/main/AndroidManifest.xml || sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' manager-app/android/app/src/main/AndroidManifest.xml
+
+      - name: Resolve packages
+        working-directory: manager-app
+        run: flutter pub get
+
+      - name: Analyze
+        working-directory: manager-app
+        run: flutter analyze --no-pub
+
+      - name: Build APK
+        working-directory: manager-app
+        run: flutter build apk --release --no-pub
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: taj-mahal-manager-apk
+          path: manager-app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
