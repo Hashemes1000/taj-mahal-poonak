@@ -539,7 +539,13 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await TajMahalSupabase.initialize();
+  try {
+    await TajMahalSupabase.initialize();
+  } catch (error, stackTrace) {
+    // Keep the existing local app usable if the CRM service is temporarily unavailable.
+    debugPrint('CRM initialization failed; continuing in local mode: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
