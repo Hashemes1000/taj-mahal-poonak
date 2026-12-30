@@ -120,7 +120,10 @@ class _ManagerPageState extends State<ManagerPage> {
   bool loading = true;
   String? error;
   List<Map<String,dynamic>> advisers = [], clients = [], properties = [], followups = [];
+  int adviserTotal = 0, clientTotal = 0, propertyTotal = 0, followupTotal = 0;
   int activityCount = 0;
+  bool loadingMore = false;
+  static const int pageSize = 50;
 
   @override
   void initState() { super.initState(); load(); }
@@ -129,19 +132,76 @@ class _ManagerPageState extends State<ManagerPage> {
     setState(() { loading = true; error = null; });
     try {
       final r = await Future.wait([
-        db.from('profiles').select('id,full_name,phone,role,is_active,created_at').eq('role','adviser').order('created_at',ascending:false),
-        db.from('clients').select('id,full_name,phone,client_type,status,owner_id,created_at').order('created_at',ascending:false).limit(100),
-        db.from('property_files').select('id,property_type,area_name,area_m2,total_price,visibility,status,owner_id,created_at').order('created_at',ascending:false).limit(100),
-        db.from('followups').select('id,title,due_at,priority,status,client_id,owner_id').order('due_at',ascending:true).limit(100),
+        db.from('profiles').select('id,full_name,phone,role,is_active,created_at')
+          .eq('role','adviser').order('created_at',ascending:false).range(0,pageSize-1),
+        db.from('clients').select('id,full_name,phone,client_type,status,owner_id,created_at')
+          .order('created_at',ascending:false).range(0,pageSize-1),
+        db.from('property_files').select('id,property_type,area_name,area_m2,total_price,visibility,status,owner_id,created_at')
+          .order('created_at',ascending:false).range(0,pageSize-1),
+        db.from('followups').select('id,title,due_at,priority,status,client_id,owner_id')
+          .order('due_at',ascending:true).range(0,pageSize-1),
+        db.from('profiles').count(CountOption.exact),
+        db.from('clients').count(CountOption.exact),
+        db.from('property_files').count(CountOption.exact),
+        db.from('followups').count(CountOption.exact),
         db.from('activities').count(CountOption.exact),
       ]);
       advisers = List<Map<String,dynamic>>.from(r[0] as List);
       clients = List<Map<String,dynamic>>.from(r[1] as List);
       properties = List<Map<String,dynamic>>.from(r[2] as List);
       followups = List<Map<String,dynamic>>.from(r[3] as List);
-      activityCount = r[4] as int;
+      adviserTotal = r[4] as int;
+      clientTotal = r[5] as int;
+      propertyTotal = r[6] as int;
+      followupTotal = r[7] as int;
+      activityCount = r[8] as int;
     } catch(e) { error = 'دریافت اطلاعات ناموفق بود: ' + e.toString(); }
     finally { if (mounted) setState(() => loading = false); }
+  }
+
+  Future<void> loadMore() async {
+    if (loadingMore) return;
+    final currentLength = switch (tab) {
+      1 => advisers.length,
+      2 => clients.length,
+      3 => properties.length,
+      4 => followups.length,
+      _ => 0,
+    };
+    final total = switch (tab) {
+      1 => adviserTotal,
+      2 => clientTotal,
+      3 => propertyTotal,
+      4 => followupTotal,
+      _ => 0,
+    };
+    if (currentLength >= total || tab == 0) return;
+    setState(() => loadingMore = true);
+    try {
+      final start = currentLength;
+      final end = start + pageSize - 1;
+      if (tab == 1) {
+        final rows = await db.from('profiles').select('id,full_name,phone,role,is_active,created_at')
+          .eq('role','adviser').order('created_at',ascending:false).range(start,end);
+        advisers.addAll(List<Map<String,dynamic>>.from(rows));
+      } else if (tab == 2) {
+        final rows = await db.from('clients').select('id,full_name,phone,client_type,status,owner_id,created_at')
+          .order('created_at',ascending:false).range(start,end);
+        clients.addAll(List<Map<String,dynamic>>.from(rows));
+      } else if (tab == 3) {
+        final rows = await db.from('property_files').select('id,property_type,area_name,area_m2,total_price,visibility,status,owner_id,created_at')
+          .order('created_at',ascending:false).range(start,end);
+        properties.addAll(List<Map<String,dynamic>>.from(rows));
+      } else if (tab == 4) {
+        final rows = await db.from('followups').select('id,title,due_at,priority,status,client_id,owner_id')
+          .order('due_at',ascending:true).range(start,end);
+        followups.addAll(List<Map<String,dynamic>>.from(rows));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بارگذاری ادامه فهرست ناموفق بود: $e')));
+    } finally {
+      if (mounted) setState(() => loadingMore = false);
+    }
   }
 
   Future<void> logout() async {
@@ -153,8 +213,8 @@ class _ManagerPageState extends State<ManagerPage> {
   @override
   Widget build(BuildContext context) {
     final titles = ['داشبورد مدیریت','مشاوران','مشتریان','فایل‌های ملک','پیگیری‌ها'];
-    final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people),
-      listPage(properties,'فایل ملک',Icons.home_work), listPage(followups,'پیگیری',Icons.event_note)];
+    final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people,clientTotal),
+      listPage(properties,'فایل ملک',Icons.home_work,propertyTotal), listPage(followups,'پیگیری',Icons.event_note,followupTotal)];
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       appBar: AppBar(title: Text(titles[tab]), backgroundColor: const Color(0xFF167C68),
         foregroundColor: Colors.white, actions: [
@@ -184,17 +244,17 @@ class _ManagerPageState extends State<ManagerPage> {
     GridView.count(shrinkWrap:true, physics:const NeverScrollableScrollPhysics(),
       crossAxisCount:2, mainAxisSpacing:10, crossAxisSpacing:10, childAspectRatio:1.55,
       children:[
-        metric('مشاوران',advisers.length,Icons.badge_outlined),
-        metric('مشتریان',clients.length,Icons.people_outline),
-        metric('فایل‌های ملک',properties.length,Icons.home_work_outlined),
-        metric('پیگیری‌ها',followups.length,Icons.event_note),
+        metric('مشاوران',adviserTotal,Icons.badge_outlined),
+        metric('مشتریان',clientTotal,Icons.people_outline),
+        metric('فایل‌های ملک',propertyTotal,Icons.home_work_outlined),
+        metric('پیگیری‌ها',followupTotal,Icons.event_note),
         metric('فعالیت‌ها',activityCount,Icons.timeline),
       ]),
     const SizedBox(height:16),
     const Text('وضعیت سامانه',style:TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
-    info('مشاوران فعال',advisers.where((x)=>x['is_active']==true).length),
-    info('پیگیری‌های باز',followups.where((x)=>x['status']=='pending').length),
-    info('فایل‌های عمومی',properties.where((x)=>x['visibility']=='public').length),
+    info('مشاوران فعال در صفحه نخست',advisers.where((x)=>x['is_active']==true).length),
+    info('پیگیری‌های ثبت‌شده',followupTotal),
+    info('فایل‌های ثبت‌شده',propertyTotal),
   ]);
 
   Widget metric(String label,int n,IconData icon) => Card(child: Padding(
@@ -247,9 +307,9 @@ class _ManagerPageState extends State<ManagerPage> {
     finally{name.dispose();phone.dispose();pass.dispose();}
   }
 
-  Widget listPage(List<Map<String,dynamic>> rows,String label,IconData icon) => ListView(
+  Widget listPage(List<Map<String,dynamic>> rows,String label,IconData icon,int total) => ListView(
     padding:const EdgeInsets.all(16),children:[
-      Text('تعداد نمایش‌داده‌شده: '+rows.length.toString(),style:const TextStyle(color:Colors.black54)),
+      Text('نمایش '+rows.length.toString()+' مورد از '+total.toString(),style:const TextStyle(color:Colors.black54)),
       const SizedBox(height:8),
       if(rows.isEmpty) Padding(padding:const EdgeInsets.all(24),child:Text('هنوز '+label+' ثبت نشده است.',textAlign:TextAlign.center)),
       ...rows.map((r){
@@ -260,5 +320,15 @@ class _ManagerPageState extends State<ManagerPage> {
         return Card(child:ListTile(leading:Icon(icon,color:const Color(0xFF167C68)),
           title:Text(title),subtitle:Text('وضعیت: '+(r['status']??'-').toString())));
       }),
+      if (rows.length < total) Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: OutlinedButton.icon(
+          onPressed: loadingMore ? null : loadMore,
+          icon: loadingMore
+            ? const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2))
+            : const Icon(Icons.expand_more),
+          label: Text(loadingMore ? 'در حال بارگذاری…' : 'نمایش موارد بیشتر'),
+        )),
+      ),
     ]);
 }
