@@ -20,6 +20,12 @@ class _TajMahalAccessGateState extends State<TajMahalAccessGate> {
   @override
   Widget build(BuildContext context) {
     if (_offlineMode) return widget.offlineAppBuilder(context);
+    if (!TajMahalSupabase.isInitialized) {
+      return _AccessProblem(
+        message: 'اتصال سامانه آماده نشد. می‌توانید فعلاً آفلاین ادامه دهید.',
+        onOffline: () => setState(() => _offlineMode = true),
+      );
+    }
 
     return StreamBuilder<AuthState>(
       stream: TajMahalSupabase.authChanges,
