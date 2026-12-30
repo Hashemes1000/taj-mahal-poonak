@@ -15,7 +15,7 @@ const name=(body.full_name??"").trim();if(name.length<2||name.length>120)return 
 let normalized:string;try{normalized=phone(body.phone??"");}catch(e){return json({error:e instanceof Error?e.message:"شماره نامعتبر است."},400);}
 const hours=Number(body.expires_in_hours??72);if(!Number.isInteger(hours)||hours<1||hours>168)return json({error:"اعتبار کد باید بین ۱ تا ۱۶۸ ساعت باشد."},400);
 const activation=code(),expires=new Date(Date.now()+hours*3600000).toISOString();
-const {error}=await admin.schema("private").from("adviser_activation_codes").insert({code_hash:await hash(activation),phone:normalized,full_name:name,created_by:u.user.id,expires_at:expires});
+const {error}=await admin.rpc("issue_adviser_activation_code",{p_code_hash:await hash(activation),p_phone:normalized,p_full_name:name,p_created_by:u.user.id,p_expires_at:expires});
 if(error)return json({error:"صدور کد انجام نشد؛ شماره یا درخواست را بررسی کنید."},400);
 return json({success:true,activation_code:activation,phone:normalized,full_name:name,expires_at:expires},201);
 });
