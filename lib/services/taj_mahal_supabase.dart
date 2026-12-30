@@ -12,6 +12,9 @@ class TajMahalSupabase {
   static const String publishableKey =
       'sb_publishable_VjJrulfquiBxBNw4q5Lauw_gLg1RO4w';
 
+  static bool _initialized = false;
+  static bool get isInitialized => _initialized;
+
   static SupabaseClient get client => Supabase.instance.client;
 
   static Future<void> initialize() async {
@@ -22,6 +25,7 @@ class TajMahalSupabase {
         authFlowType: AuthFlowType.pkce,
       ),
     );
+    _initialized = true;
   }
 
   static User? get currentUser => client.auth.currentUser;
