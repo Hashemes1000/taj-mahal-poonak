@@ -32,6 +32,31 @@ class TajMahalSupabase {
 
   static Stream<AuthState> get authChanges => client.auth.onAuthStateChange;
 
+
+  /// Normalize Iranian phone numbers to the E.164 format used by Supabase Auth.
+  /// Accepts Persian/Arabic numerals and common local 09xx / 98 / 0098 forms.
+  static String normalizeIranianPhone(String value) {
+    const persian = '۰۱۲۳۴۵۶۷۸۹';
+    const arabic = '٠١٢٣٤٥٦٧٨٩';
+    final ascii = value.replaceAllMapped(RegExp(r'[۰-۹٠-٩]'), (match) {
+      final digit = match.group(0)!;
+      final p = persian.indexOf(digit);
+      if (p >= 0) return p.toString();
+      final a = arabic.indexOf(digit);
+      return a >= 0 ? a.toString() : digit;
+    });
+    final cleaned = ascii.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (cleaned.startsWith('+')) return cleaned;
+    final digits = cleaned.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.startsWith('0098')) return '+' + digits.substring(2);
+    if (digits.startsWith('98')) return '+' + digits;
+    if (digits.startsWith('0') && digits.length == 11) {
+      return '+98' + digits.substring(1);
+    }
+    if (digits.length == 10 && digits.startsWith('9')) return '+98' + digits;
+    return digits;
+  }
+
   /// Adviser accounts are provisioned by the manager; public sign-up is not
   /// exposed in the mobile app.
   static Future<AuthResponse> signInWithPhone({
@@ -39,7 +64,7 @@ class TajMahalSupabase {
     required String password,
   }) {
     return client.auth.signInWithPassword(
-      phone: phone.trim(),
+      phone: normalizeIranianPhone(phone),
       password: password,
     );
   }
