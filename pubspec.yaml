@@ -23,7 +23,7 @@ dependencies:
   shamsi_date: ^1.1.1
   flutter_ringtone_player: ^4.0.0+4
   url_launcher: ^6.3.1
-  supabase_flutter: ^2.0.0
+  supabase_flutter: 2.18.6
 
 dev_dependencies:
   flutter_test:
