@@ -19,7 +19,10 @@ class TajMahalSupabase {
 
   static const String _cachedProfileKey = 'taj_mahal_last_verified_adviser_v1';
   static bool _initialized = false;
+  static bool _offlineMode = false;
   static bool get isInitialized => _initialized;
+  static bool get isOfflineMode => _offlineMode;
+  static void enterOfflineMode() => _offlineMode = true;
 
   static SupabaseClient get client => Supabase.instance.client;
 
@@ -91,6 +94,7 @@ class TajMahalSupabase {
         return null;
       }
       final profile = Map<String, dynamic>.from(row);
+      _offlineMode = false;
       if (profile['role'] != 'adviser' || profile['is_active'] != true) {
         await _clearCachedProfile();
         await client.auth.signOut();
@@ -106,12 +110,14 @@ class TajMahalSupabase {
       }));
       return profile;
     } on SocketException {
+      _offlineMode = true;
       final cached = await loadCachedAdviserProfile();
       if (cached != null && cached['id'] == user.id) {
         return {...cached, 'offline_mode': true};
       }
       rethrow;
     } on TimeoutException {
+      _offlineMode = true;
       final cached = await loadCachedAdviserProfile();
       if (cached != null && cached['id'] == user.id) {
         return {...cached, 'offline_mode': true};
