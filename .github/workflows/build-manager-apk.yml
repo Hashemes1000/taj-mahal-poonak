@@ -45,6 +45,16 @@ jobs:
           sed -i "s/namespace = \".*\"/namespace = \"com.tajmahal.poonak.manager\"/" manager-app/android/app/build.gradle.kts
           find manager-app/android/app/src/main/kotlin -name MainActivity.kt -exec sed -i "s/^package .*/package com.tajmahal.poonak.manager/" {} +
           grep -q 'android.permission.INTERNET' manager-app/android/app/src/main/AndroidManifest.xml || sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' manager-app/android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("manager-app/android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s, count = re.subn(r'android:label="[^"]+"', 'android:label="مدیریت تاج محل پونک"', s, count=1)
+          if count != 1:
+              raise SystemExit("Could not set manager launcher label")
+          p.write_text(s)
+          PY
 
       - name: Restore stable Taj Mahal release signing
         env:
@@ -121,6 +131,15 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           printf '%s\n' "$BADGING"
           echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.manager'"
+          VERSION_LINE="$(awk '$1 == "version:" {print $2; exit}' pubspec.yaml)"
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          VERSION_CODE="${VERSION_LINE##*+}"
+          test -n "$VERSION_NAME"
+          test -n "$VERSION_CODE"
+          echo "Expected version: $VERSION_NAME ($VERSION_CODE)"
+          echo "$BADGING" | grep -F "versionCode='$VERSION_CODE'"
+          echo "$BADGING" | grep -F "versionName='$VERSION_NAME'"
+          echo "$BADGING" | grep -F "application-label:'مدیریت تاج محل پونک'"
           "$APKSIGNER" verify --verbose "$APK"
           CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
           printf '%s\n' "$CERTS"
