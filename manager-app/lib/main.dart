@@ -105,7 +105,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 12),
               const Text('ورود فقط برای حساب فعال مدیر امکان‌پذیر است.',
                 textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
-            ])))))),
+            ]))))))),
     ));
 }
 
@@ -132,21 +132,21 @@ class _ManagerPageState extends State<ManagerPage> {
   Future<void> load() async {
     setState(() { loading = true; error = null; });
     try {
-      final r = await Future.wait([
+      final r = await Future.wait<dynamic>([
         db.from('profiles').select('id,full_name,phone,role,is_active,created_at')
-          .eq('role','adviser').order('created_at',ascending:false).range(0,pageSize-1),
+          .eq('role','adviser').order('created_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
         db.from('clients').select('id,full_name,phone,client_type,status,owner_id,created_at')
-          .order('created_at',ascending:false).range(0,pageSize-1),
+          .order('created_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
         db.from('property_files').select('id,property_type,area_name,area_m2,total_price,visibility,status,owner_id,created_at')
-          .order('created_at',ascending:false).range(0,pageSize-1),
+          .order('created_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
         db.from('followups').select('id,title,due_at,priority,status,client_id,owner_id')
-          .order('due_at',ascending:true).range(0,pageSize-1),
-        db.from('profiles').select('id').eq('role','adviser').count(CountOption.exact),
-        db.from('clients').count(CountOption.exact),
-        db.from('property_files').count(CountOption.exact),
-        db.from('followups').count(CountOption.exact),
-        db.from('activities').count(CountOption.exact),
-        db.from('profiles').select('id').eq('role','adviser').eq('is_active',true).count(CountOption.exact),
+          .order('due_at',ascending:true).range(0,pageSize-1).then<dynamic>((v) => v),
+        db.from('profiles').select('id').eq('role','adviser').count(CountOption.exact).then<dynamic>((v) => v),
+        db.from('clients').count(CountOption.exact).then<dynamic>((v) => v),
+        db.from('property_files').count(CountOption.exact).then<dynamic>((v) => v),
+        db.from('followups').count(CountOption.exact).then<dynamic>((v) => v),
+        db.from('activities').count(CountOption.exact).then<dynamic>((v) => v),
+        db.from('profiles').select('id').eq('role','adviser').eq('is_active',true).count(CountOption.exact).then<dynamic>((v) => v),
       ]);
       advisers = List<Map<String,dynamic>>.from(r[0] as List);
       clients = List<Map<String,dynamic>>.from(r[1] as List);
@@ -224,11 +224,23 @@ class _ManagerPageState extends State<ManagerPage> {
           IconButton(onPressed: load, icon: const Icon(Icons.refresh)),
           IconButton(onPressed: logout, icon: const Icon(Icons.logout)),
         ]),
-      body: loading ? const Center(child: CircularProgressIndicator())
-        : error != null ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(
-            mainAxisSize: MainAxisSize.min, children: [Text(error!, textAlign: TextAlign.center),
-              const SizedBox(height: 12), FilledButton(onPressed: load, child: const Text('تلاش دوباره'))]))
-          : RefreshIndicator(onRefresh: load, child: pages[tab]),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton(onPressed: load, child: const Text('تلاش دوباره')),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(onRefresh: load, child: pages[tab]),
       bottomNavigationBar: NavigationBar(selectedIndex: tab,
         onDestinationSelected: (v) => setState(() => tab = v),
         destinations: const [
