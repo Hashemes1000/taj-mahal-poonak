@@ -994,12 +994,33 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           (notebookDate.year != current.year || notebookDate.month != current.month || notebookDate.day != current.day)) {
         if (mounted) setState(() => notebookDate = current);
       }
-      unawaited(_archiveExpiredFiles());
+      unawaited(_refreshCloudOnResume().then((_) => _archiveExpiredFiles()));
       if (!_contactWatcherStarted) {
         _startContactWatcher();
       } else {
         _importPendingContactDrafts();
       }
+    }
+  }
+
+  Future<void> _refreshCloudOnResume() async {
+    if (TajMahalSupabase.currentUser == null) return;
+    try {
+      final profile = await TajMahalSupabase.loadMyProfile();
+      if (profile == null || profile['role'] != 'adviser' || profile['is_active'] != true) return;
+      final changed = await TajMahalCrmSync.pullAndMerge(
+        files: files, clients: clients, tasks: tasks, activities: activityLog,
+      );
+      if (changed) {
+        await persist();
+      } else {
+        await TajMahalCrmSync.schedule(
+          files: files, clients: clients, tasks: tasks, activities: activityLog,
+        );
+      }
+      if (mounted) setState(() {});
+    } catch (error, stack) {
+      debugPrint('CRM resume sync deferred; local data is preserved: $error\\n$stack');
     }
   }
 
