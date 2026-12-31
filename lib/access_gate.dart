@@ -208,6 +208,7 @@ class _SignInPageState extends State<_SignInPage> {
                               padding: const EdgeInsets.only(top: 8),
                               child: OutlinedButton.icon(
                                 onPressed: _busy ? null : () {
+                                  TajMahalSupabase.enterOfflineMode();
                                   Navigator.of(context).pushReplacement(MaterialPageRoute(
                                     builder: widget.offlineAppBuilder,
                                   ));
