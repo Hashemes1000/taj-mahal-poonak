@@ -179,7 +179,7 @@ class _ManagerPageState extends State<ManagerPage> {
   int tab = 0;
   bool loading = true;
   String? error;
-  List<Map<String,dynamic>> advisers = [], clients = [], properties = [], followups = [], activities = [], ownerHistory = [];
+  List<Map<String,dynamic>> advisers = [], clients = [], properties = [], followups = [], activities = [], ownerHistory = [], duplicatePhones = [];
   int adviserTotal = 0, activeAdviserTotal = 0, clientTotal = 0, propertyTotal = 0, followupTotal = 0;
   int activityCount = 0;
   bool loadingMore = false;
@@ -210,6 +210,8 @@ class _ManagerPageState extends State<ManagerPage> {
           .order('occurred_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
         db.from('client_owner_history').select('id,client_id,previous_owner_id,new_owner_id,changed_by,changed_at')
           .order('changed_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
+        db.from('manager_duplicate_client_phones').select('phone_normalized,duplicate_count,client_names,owner_ids')
+          .order('duplicate_count',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
       ]);
       advisers = List<Map<String,dynamic>>.from(r[0] as List);
       clients = List<Map<String,dynamic>>.from(r[1] as List);
@@ -223,6 +225,7 @@ class _ManagerPageState extends State<ManagerPage> {
       activeAdviserTotal = r[9].count as int;
       activities = List<Map<String,dynamic>>.from(r[10] as List);
       ownerHistory = List<Map<String,dynamic>>.from(r[11] as List);
+      duplicatePhones = List<Map<String,dynamic>>.from(r[12] as List);
     } catch(e) { error = 'دریافت اطلاعات ناموفق بود: ' + e.toString(); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -611,6 +614,18 @@ class _ManagerPageState extends State<ManagerPage> {
   }
 
   Widget historyPage() => ListView(padding:const EdgeInsets.all(16),children:[
+    const Text('شماره‌های تکراری مشتریان',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+    if(duplicatePhones.isEmpty) const Padding(padding:EdgeInsets.all(12),child:Text('شماره تکراری شناسایی نشده است.')),
+    ...duplicatePhones.map((d){
+      final names=List<dynamic>.from(d['client_names']??[]).map((v)=>v.toString()).join('، ');
+      final owners=List<dynamic>.from(d['owner_ids']??[]).map(_adviserName).toSet().join('، ');
+      return Card(child:ListTile(
+        leading:const Icon(Icons.warning_amber_rounded,color:Colors.deepOrange),
+        title:Text((d['phone_normalized']??'').toString()),
+        subtitle:Text((d['duplicate_count']??0).toString()+' پرونده: '+names+'\\nمشاوران: '+owners),
+      ));
+    }),
+    const Divider(height:28),
     const Text('آخرین فعالیت‌های ثبت‌شده',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
     if(activities.isEmpty) const Padding(padding:EdgeInsets.all(16),child:Text('هنوز فعالیتی ثبت نشده است.')),
     ...activities.map((a)=>Card(child:ListTile(
