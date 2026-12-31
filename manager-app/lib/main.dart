@@ -120,7 +120,7 @@ class _ManagerPageState extends State<ManagerPage> {
   int tab = 0;
   bool loading = true;
   String? error;
-  List<Map<String,dynamic>> advisers = [], clients = [], properties = [], followups = [];
+  List<Map<String,dynamic>> advisers = [], clients = [], properties = [], followups = [], activities = [], ownerHistory = [];
   int adviserTotal = 0, activeAdviserTotal = 0, clientTotal = 0, propertyTotal = 0, followupTotal = 0;
   int activityCount = 0;
   bool loadingMore = false;
@@ -147,6 +147,10 @@ class _ManagerPageState extends State<ManagerPage> {
         db.from('followups').count(CountOption.exact).then<dynamic>((v) => v),
         db.from('activities').count(CountOption.exact).then<dynamic>((v) => v),
         db.from('profiles').select('id').eq('role','adviser').eq('is_active',true).count(CountOption.exact).then<dynamic>((v) => v),
+        db.from('activities').select('id,activity_type,description,occurred_at,actor_id,client_id')
+          .order('occurred_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
+        db.from('client_owner_history').select('id,client_id,previous_owner_id,new_owner_id,changed_by,changed_at')
+          .order('changed_at',ascending:false).range(0,pageSize-1).then<dynamic>((v) => v),
       ]);
       advisers = List<Map<String,dynamic>>.from(r[0] as List);
       clients = List<Map<String,dynamic>>.from(r[1] as List);
@@ -158,6 +162,8 @@ class _ManagerPageState extends State<ManagerPage> {
       followupTotal = r[7].count as int;
       activityCount = r[8].count as int;
       activeAdviserTotal = r[9].count as int;
+      activities = List<Map<String,dynamic>>.from(r[10] as List);
+      ownerHistory = List<Map<String,dynamic>>.from(r[11] as List);
     } catch(e) { error = 'دریافت اطلاعات ناموفق بود: ' + e.toString(); }
     finally { if (mounted) setState(() => loading = false); }
   }
@@ -215,9 +221,11 @@ class _ManagerPageState extends State<ManagerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = ['داشبورد مدیریت','مشاوران','مشتریان','فایل‌های ملک','پیگیری‌ها'];
+    final titles = ['داشبورد مدیریت','مشاوران','مشتریان','فایل‌های ملک','پیگیری‌ها','سوابق'];
     final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people,clientTotal,trailingBuilder:(r)=>IconButton(tooltip:'واگذاری به مشاور',onPressed:()=>reassignClient(r),icon:const Icon(Icons.assignment_ind_outlined))),
-      listPage(properties,'فایل ملک',Icons.home_work,propertyTotal), listPage(followups,'پیگیری',Icons.event_note,followupTotal)];
+      listPage(properties,'فایل ملک',Icons.home_work,propertyTotal,trailingBuilder:(r)=>IconButton(tooltip:(r['visibility']??'private')=='public'?'خصوصی‌کردن فایل':'عمومی‌کردن فایل',onPressed:()=>togglePropertyVisibility(r),icon:Icon((r['visibility']??'private')=='public'?Icons.visibility:Icons.visibility_off))),
+      listPage(followups,'پیگیری',Icons.event_note,followupTotal,trailingBuilder:(r)=>(r['status']??'')=='completed'?const Icon(Icons.check_circle,color:Colors.green):IconButton(tooltip:'ثبت نتیجه و تکمیل',onPressed:()=>completeFollowup(r),icon:const Icon(Icons.task_alt))),
+      historyPage()];
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       appBar: AppBar(title: Text(titles[tab]), backgroundColor: const Color(0xFF167C68),
         foregroundColor: Colors.white, actions: [
@@ -249,6 +257,7 @@ class _ManagerPageState extends State<ManagerPage> {
           NavigationDestination(icon: Icon(Icons.people_outline),label:'مشتریان'),
           NavigationDestination(icon: Icon(Icons.home_work_outlined),label:'فایل‌ها'),
           NavigationDestination(icon: Icon(Icons.event_note),label:'پیگیری'),
+          NavigationDestination(icon: Icon(Icons.history),label:'سوابق'),
         ]),
     ));
   }
@@ -429,6 +438,73 @@ class _ManagerPageState extends State<ManagerPage> {
     } catch(e){if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('خطا: '+e.toString())));}
     finally{name.dispose();phone.dispose();}
   }
+
+  Future<void> togglePropertyVisibility(Map<String,dynamic> property) async {
+    final next=(property['visibility']??'private')=='public'?'private':'public';
+    try{
+      await db.from('property_files').update({'visibility':next})
+        .eq('id',property['id']).select('id').single();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(next=='public'?'فایل برای مشاوران فعال قابل مشاهده شد.':'فایل خصوصی شد.')));
+      await load();
+    }catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تغییر دسترسی فایل ناموفق بود: $e')));
+    }
+  }
+
+  Future<void> completeFollowup(Map<String,dynamic> followup) async {
+    final result=TextEditingController(text:(followup['result']??'').toString());
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>Directionality(
+      textDirection:TextDirection.rtl,
+      child:AlertDialog(
+        title:const Text('ثبت نتیجه پیگیری'),
+        content:TextField(controller:result,minLines:2,maxLines:4,
+          decoration:const InputDecoration(labelText:'نتیجه یا توضیح مذاکره',border:OutlineInputBorder())),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('ثبت انجام‌شدن')),
+        ],
+      )));
+    if(confirmed!=true){result.dispose();return;}
+    try{
+      await db.from('followups').update({
+        'status':'completed','result':result.text.trim(),'completed_at':DateTime.now().toUtc().toIso8601String(),
+      }).eq('id',followup['id']).select('id').single();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نتیجه پیگیری ثبت شد.')));
+      await load();
+    }catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('ثبت نتیجه ناموفق بود: $e')));
+    }finally{result.dispose();}
+  }
+
+  String _adviserName(dynamic id) {
+    final key=(id??'').toString();
+    final found=advisers.where((a)=>(a['id']??'').toString()==key);
+    if(found.isEmpty)return key.isEmpty?'نامشخص':'مشاور دیگر';
+    return (found.first['full_name']??'بدون نام').toString();
+  }
+
+  Widget historyPage() => ListView(padding:const EdgeInsets.all(16),children:[
+    const Text('آخرین فعالیت‌های ثبت‌شده',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+    if(activities.isEmpty) const Padding(padding:EdgeInsets.all(16),child:Text('هنوز فعالیتی ثبت نشده است.')),
+    ...activities.map((a)=>Card(child:ListTile(
+      leading:const Icon(Icons.timeline,color:Color(0xFF167C68)),
+      title:Text((a['activity_type']??'فعالیت').toString()),
+      subtitle:Text(_adviserName(a['actor_id'])+' • '+(a['description']??'').toString()+'\n'+(a['occurred_at']??'').toString()),
+    ))),
+    const Divider(height:28),
+    const Text('تاریخچه واگذاری مشتریان',style:TextStyle(fontSize:17,fontWeight:FontWeight.bold)),
+    if(ownerHistory.isEmpty) const Padding(padding:EdgeInsets.all(16),child:Text('هنوز واگذاری ثبت نشده است.')),
+    ...ownerHistory.map((h){
+      final client=clients.where((x)=>(x['id']??'').toString()==(h['client_id']??'').toString());
+      final clientName=client.isEmpty?'مشتری ثبت‌شده':(client.first['full_name']??'مشتری').toString();
+      return Card(child:ListTile(
+        leading:const Icon(Icons.swap_horiz,color:Color(0xFF167C68)),
+        title:Text(clientName),
+        subtitle:Text(_adviserName(h['previous_owner_id'])+' ← '+_adviserName(h['new_owner_id'])+'\nتغییر توسط: '+_adviserName(h['changed_by'])+' • '+(h['changed_at']??'').toString()),
+      ));
+    }),
+  ]);
 
   Widget listPage(List<Map<String,dynamic>> rows,String label,IconData icon,int total,{Widget? Function(Map<String,dynamic>)? trailingBuilder}) => ListView(
     padding:const EdgeInsets.all(16),children:[
