@@ -3317,14 +3317,14 @@ class _RecordFormState extends State<RecordForm> {
   final Map<String, String> voiceFieldValues = <String, String>{};
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone','visibility']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
     'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
-    'address':'محدوده / آدرس کامل','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
+    'address':'محدوده / آدرس کامل','visibility':'دسترسی فایل','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'توضیحات تکمیلی',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
@@ -3335,7 +3335,7 @@ class _RecordFormState extends State<RecordForm> {
   void initState() {
     super.initState();
     for (final k in keys) {
-      final initial = widget.old?[k]?.toString() ?? '';
+      final initial = widget.old?[k]?.toString() ?? (widget.kind == 'فایل' && k == 'visibility' ? 'private' : '');
       c[k] = widget.kind == 'فایل' && k == 'address'
           ? NeighborhoodHighlightController(text: initial)
           : TextEditingController(text: initial);
@@ -4370,7 +4370,17 @@ int _filePriceFromSpeech(String source) {
       const SizedBox(height: 8),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: widget.kind == 'فایل' && k == 'source'
+        child: widget.kind == 'فایل' && k == 'visibility'
+          ? DropdownButtonFormField<String>(
+              value: ['private','public'].contains(c[k]?.text) ? c[k]!.text : 'private',
+              decoration: InputDecoration(labelText: labels[k]),
+              items: const [
+                DropdownMenuItem(value: 'private', child: Text('خصوصی؛ فقط من و مدیر')),
+                DropdownMenuItem(value: 'public', child: Text('عمومی؛ قابل مشاهده برای مشاوران فعال')),
+              ],
+              onChanged: (v) { c[k]!.text = v ?? 'private'; scheduleDraftSave(); setState(() {}); },
+            )
+          : widget.kind == 'فایل' && k == 'source'
           ? DropdownButtonFormField<String>(
               value: ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
               decoration: InputDecoration(labelText: labels[k]),
