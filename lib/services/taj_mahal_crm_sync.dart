@@ -4,8 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Pushes the adviser's existing local records to the central CRM.
-/// Local storage remains the source of truth if the network is unavailable.
+/// Bidirectional bridge between the adviser's local database and the central CRM.
+/// Local records remain durable offline; Supabase RLS controls every cloud read/write.
 class TajMahalCrmSync {
   TajMahalCrmSync._();
 
