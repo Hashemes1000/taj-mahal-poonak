@@ -2268,14 +2268,30 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'دفترچه', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
-      body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
-        dashboard(),
-        records('فایل', files),
-        records('مشتری', clients),
-        ownersPage(),
-        records('پیگیری', tasks),
-        notebookPage(),
-        settingsPage(),
+      body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        if (TajMahalSupabase.isOfflineMode)
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFFFF1CC),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: const Row(children: [
+              Icon(Icons.cloud_off, color: Color(0xFF8A5A00), size: 19),
+              SizedBox(width: 8),
+              Expanded(child: Text(
+                'حالت آفلاین: اطلاعات فقط روی همین گوشی ذخیره می‌شود؛ همگام‌سازی با سرور پس از ورود مجدد و اتصال اینترنت انجام می‌شود.',
+                style: TextStyle(color: Color(0xFF6F4A00), fontSize: 12),
+              )),
+            ]),
+          ),
+        Expanded(child: IndexedStack(index: tab, children: [
+          dashboard(),
+          records('فایل', files),
+          records('مشتری', clients),
+          ownersPage(),
+          records('پیگیری', tasks),
+          notebookPage(),
+          settingsPage(),
+        ])),
       ]),
       floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
