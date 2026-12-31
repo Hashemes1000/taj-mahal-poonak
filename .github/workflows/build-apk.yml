@@ -11,7 +11,7 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/build-apk.yml'
   pull_request:
-    branches: [main, feature/crm-supabase-integration]
+    branches: [main]
     paths:
       - 'lib/**'
       - 'assets/**'
