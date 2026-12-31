@@ -152,12 +152,12 @@ class _ManagerPageState extends State<ManagerPage> {
       clients = List<Map<String,dynamic>>.from(r[1] as List);
       properties = List<Map<String,dynamic>>.from(r[2] as List);
       followups = List<Map<String,dynamic>>.from(r[3] as List);
-      adviserTotal = r[4] as int;
-      clientTotal = r[5] as int;
-      propertyTotal = r[6] as int;
-      followupTotal = r[7] as int;
-      activityCount = r[8] as int;
-      activeAdviserTotal = r[9] as int;
+      adviserTotal = r[4].count as int;
+      clientTotal = r[5].count as int;
+      propertyTotal = r[6].count as int;
+      followupTotal = r[7].count as int;
+      activityCount = r[8].count as int;
+      activeAdviserTotal = r[9].count as int;
     } catch(e) { error = 'دریافت اطلاعات ناموفق بود: ' + e.toString(); }
     finally { if (mounted) setState(() => loading = false); }
   }
