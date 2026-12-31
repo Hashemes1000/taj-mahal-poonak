@@ -18,8 +18,64 @@ class ManagerApp extends StatelessWidget {
     title: 'مدیریت تاج محل پونک',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF167C68))),
-    home: const LoginPage(),
+    home: const ManagerGate(),
   );
+}
+
+class ManagerGate extends StatefulWidget {
+  const ManagerGate({super.key});
+  @override
+  State<ManagerGate> createState() => _ManagerGateState();
+}
+
+class _ManagerGateState extends State<ManagerGate> {
+  late Future<Map<String,dynamic>?> profileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    profileFuture = _loadManager();
+  }
+
+  Future<Map<String,dynamic>?> _loadManager() async {
+    final auth = Supabase.instance.client.auth;
+    final user = auth.currentUser;
+    if (user == null) return null;
+    final profile = await Supabase.instance.client.from('profiles')
+      .select('full_name,role,is_active').eq('id',user.id).maybeSingle();
+    if (profile == null || profile['role'] != 'manager' || profile['is_active'] != true) {
+      await auth.signOut();
+      return null;
+    }
+    return Map<String,dynamic>.from(profile);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (Supabase.instance.client.auth.currentUser == null) return const LoginPage();
+    return FutureBuilder<Map<String,dynamic>?>(
+      future: profileFuture,
+      builder: (context,snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(body:Center(child:CircularProgressIndicator()));
+        }
+        if (snapshot.hasError) {
+          return Scaffold(body:Center(child:Padding(
+            padding:const EdgeInsets.all(24),
+            child:Column(mainAxisSize:MainAxisSize.min,children:[
+              const Text('بررسی نشست مدیر به سرور انجام نشد. اتصال اینترنت را بررسی کنید.'),
+              const SizedBox(height:12),
+              FilledButton(onPressed:()=>setState(()=>profileFuture=_loadManager()),child:const Text('تلاش دوباره')),
+              TextButton(onPressed:()=>Supabase.instance.client.auth.signOut(),child:const Text('خروج از حساب')),
+            ]),
+          )));
+        }
+        final profile=snapshot.data;
+        if(profile==null)return const LoginPage();
+        return ManagerPage(managerName:(profile['full_name']??'مدیر').toString());
+      },
+    );
+  }
 }
 
 class LoginPage extends StatefulWidget {
