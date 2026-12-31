@@ -484,6 +484,23 @@ begin
 end
 $;
 
+-- Preserve automatic RLS for tables added by future migrations.
+do $
+begin
+  if not exists (select 1 from pg_event_trigger where evtname = 'ensure_rls') then
+    begin
+      execute $cmd$
+        create event trigger ensure_rls on ddl_command_end
+        when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+        execute function public.rls_auto_enable()
+      $cmd$;
+    exception when insufficient_privilege then
+      raise notice 'ensure_rls event trigger not created; enable RLS manually for future tables';
+    end;
+  end if;
+end
+$;
+
 -- 7. Least-privilege grants
 revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
