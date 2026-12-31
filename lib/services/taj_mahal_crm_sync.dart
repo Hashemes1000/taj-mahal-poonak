@@ -10,6 +10,8 @@ class TajMahalCrmSync {
   TajMahalCrmSync._();
 
   static const _mapKey = 'taj_mahal_cloud_record_ids_v1';
+  static const _lastSyncKey = 'taj_mahal_cloud_last_sync_v1';
+  static const _lastFullSyncKey = 'taj_mahal_cloud_last_full_sync_v1';
   static bool _running = false;
   static bool _pending = false;
 
@@ -53,12 +55,29 @@ class TajMahalCrmSync {
     final user = db.auth.currentUser;
     if (user == null) return false;
 
-    Future<List<Map<String, dynamic>>> fetchAll(String table) async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawMap = prefs.getString(_mapKey);
+    final ids = rawMap == null
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(jsonDecode(rawMap) as Map);
+    final lastSync = DateTime.tryParse(prefs.getString(_lastSyncKey) ?? '');
+    final lastFullSync = DateTime.tryParse(prefs.getString(_lastFullSyncKey) ?? '');
+    final now = DateTime.now().toUtc();
+    // Incremental pulls keep resume-time sync light. A complete paginated
+    // reconciliation runs daily to detect reassignment or revoked visibility.
+    final fullScan = lastSync == null || lastFullSync == null ||
+        now.difference(lastFullSync.toUtc()) >= const Duration(hours: 24);
+    final syncStartedAt = now.toIso8601String();
+
+    Future<List<Map<String, dynamic>>> fetchAll(
+      String table, String timestampColumn,
+    ) async {
       const pageSize = 100;
       final all = <Map<String, dynamic>>[];
       for (var offset = 0;; offset += pageSize) {
-        final page = await db.from(table).select()
-            .order('id', ascending: true)
+        final base = db.from(table).select();
+        final filtered = fullScan ? base : base.gte(timestampColumn, lastSync!.toUtc().toIso8601String());
+        final page = await filtered.order('id', ascending: true)
             .range(offset, offset + pageSize - 1);
         final rows = List<Map<String, dynamic>>.from(page);
         all.addAll(rows);
@@ -69,16 +88,11 @@ class TajMahalCrmSync {
 
     // Do not mutate local data until every cloud query has succeeded.
     final pulled = await Future.wait<List<Map<String, dynamic>>>([
-      fetchAll('clients'),
-      fetchAll('property_files'),
-      fetchAll('followups'),
-      fetchAll('activities'),
+      fetchAll('clients', 'updated_at'),
+      fetchAll('property_files', 'updated_at'),
+      fetchAll('followups', 'updated_at'),
+      fetchAll('activities', 'occurred_at'),
     ]);
-    final prefs = await SharedPreferences.getInstance();
-    final rawMap = prefs.getString(_mapKey);
-    final ids = rawMap == null
-        ? <String, dynamic>{}
-        : Map<String, dynamic>.from(jsonDecode(rawMap) as Map);
 
     String? mappedLocalId(String table, String cloudId) {
       final prefix = '$table:';
@@ -230,6 +244,16 @@ class TajMahalCrmSync {
       'activities': <String>{},
     };
     final cloudClientLocalIds = <String, String>{};
+    for (final entry in ids.entries) {
+      if (entry.key.startsWith('clients:')) {
+        cloudClientLocalIds[_text(entry.value)] = entry.key.substring('clients:'.length);
+      }
+    }
+    for (final record in clients) {
+      final cloudId = _text(record['_cloudSourceId']);
+      final localId = _text(record['recordId']);
+      if (cloudId.isNotEmpty && localId.isNotEmpty) cloudClientLocalIds[cloudId] = localId;
+    }
 
     for (final row in pulled[0]) {
       final cloudId = _text(row['id']);
@@ -321,11 +345,15 @@ class TajMahalCrmSync {
       }
     }
 
-    markAccessLost('clients', clients);
-    markAccessLost('property_files', files);
-    markAccessLost('followups', tasks);
-    markAccessLost('activities', activities);
+    if (fullScan) {
+      markAccessLost('clients', clients);
+      markAccessLost('property_files', files);
+      markAccessLost('followups', tasks);
+      markAccessLost('activities', activities);
+    }
     await prefs.setString(_mapKey, jsonEncode(ids));
+    await prefs.setString(_lastSyncKey, syncStartedAt);
+    if (fullScan) await prefs.setString(_lastFullSyncKey, syncStartedAt);
     return changed;
   }
 
