@@ -1398,6 +1398,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
+    // Pull cloud records only after the local snapshot has been restored. A failed
+    // network read never mutates or replaces the existing offline database.
+    try {
+      final cloudChanged = await TajMahalCrmSync.pullAndMerge(
+        files: files, clients: clients, tasks: tasks, activities: activityLog,
+      );
+      if (cloudChanged) await persist();
+    } catch (error, stack) {
+      debugPrint('CRM cloud pull deferred; local records remain available: $error\\n$stack');
+    }
     await _archiveExpiredFiles();
     if (contactClassificationMigrated) await persist();
     // Start phone-contact capture immediately after loading the saved records;
@@ -1832,6 +1842,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> edit(String kind, {Map<String, dynamic>? old, int? index}) async {
+    if (old?['_cloudReadOnly'] == true) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('این پرونده از مشاور دیگری به‌صورت مشترک دریافت شده و فقط قابل مشاهده است.'),
+        ));
+      }
+      return;
+    }
     try {
       await _editRecord(kind, old: old, index: index);
     } catch (error, stack) {
