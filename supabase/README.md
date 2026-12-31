@@ -45,5 +45,6 @@ Configure Supabase server secrets through the Supabase dashboard or CLI. Do not 
 
 - Property/client media is still device-local; private Storage bucket, upload/download and access policies are not yet implemented.
 - Two-device sync is implemented for structured CRM records; live multi-device verification is still required.
+- The adviser app's local cache is app-private SharedPreferences but is not separately encrypted at rest yet.
 - Deal commission/participant workflows and full daily/weekly/monthly manager reports remain to be completed.
 - Supabase currently reports Leaked Password Protection disabled. Enable it from Auth security settings when supported by the project's plan.
