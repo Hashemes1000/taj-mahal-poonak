@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Central CRM connection for the adviser application.
@@ -12,6 +17,7 @@ class TajMahalSupabase {
   static const String publishableKey =
       'sb_publishable_VjJrulfquiBxBNw4q5Lauw_gLg1RO4w';
 
+  static const String _cachedProfileKey = 'taj_mahal_last_verified_adviser_v1';
   static bool _initialized = false;
   static bool get isInitialized => _initialized;
 
@@ -73,19 +79,76 @@ class TajMahalSupabase {
     final user = currentUser;
     if (user == null) return null;
 
-    final row = await client
-        .from('profiles')
-        .select('id, full_name, phone, role, is_active')
-        .eq('id', user.id)
-        .maybeSingle();
+    try {
+      final row = await client
+          .from('profiles')
+          .select('id, full_name, phone, role, is_active')
+          .eq('id', user.id)
+          .maybeSingle();
 
-    if (row == null) return null;
-    if (row['is_active'] != true) {
-      await client.auth.signOut();
-      throw const AuthException('حساب کاربری شما غیرفعال است.');
+      if (row == null) {
+        await _clearCachedProfile();
+        return null;
+      }
+      final profile = Map<String, dynamic>.from(row);
+      if (profile['role'] != 'adviser' || profile['is_active'] != true) {
+        await _clearCachedProfile();
+        await client.auth.signOut();
+        if (profile['is_active'] != true) {
+          throw const AuthException('حساب کاربری شما غیرفعال است.');
+        }
+        return profile;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_cachedProfileKey, jsonEncode({
+        ...profile,
+        'validated_at': DateTime.now().toUtc().toIso8601String(),
+      }));
+      return profile;
+    } on SocketException {
+      final cached = await loadCachedAdviserProfile();
+      if (cached != null && cached['id'] == user.id) {
+        return {...cached, 'offline_mode': true};
+      }
+      rethrow;
+    } on TimeoutException {
+      final cached = await loadCachedAdviserProfile();
+      if (cached != null && cached['id'] == user.id) {
+        return {...cached, 'offline_mode': true};
+      }
+      rethrow;
     }
-    return Map<String, dynamic>.from(row);
   }
 
-  static Future<void> signOut() => client.auth.signOut();
+  /// Returns a recently server-verified adviser profile for local-only access.
+  /// This cache never grants backend permissions; without a live Auth session,
+  /// all CRM writes and reads remain disabled by Supabase RLS.
+  static Future<Map<String, dynamic>?> loadCachedAdviserProfile() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_cachedProfileKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final profile = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (profile['role'] != 'adviser' || profile['is_active'] != true) return null;
+      final validatedAt = DateTime.tryParse((profile['validated_at'] ?? '').toString());
+      if (validatedAt == null ||
+          DateTime.now().toUtc().difference(validatedAt.toUtc()) > const Duration(days: 30)) {
+        return null;
+      }
+      return profile;
+    } catch (_) {
+      await _clearCachedProfile();
+      return null;
+    }
+  }
+
+  static Future<void> _clearCachedProfile() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_cachedProfileKey);
+  }
+
+  static Future<void> signOut() async {
+    await client.auth.signOut();
+    await _clearCachedProfile();
+  }
 }
