@@ -13,6 +13,7 @@ Both mobile apps use this same project:
 - Public Auth account creation cannot create a CRM profile. The Auth trigger requires a consumed, unexpired, phone-bound manager activation invite.
 - `issue-adviser-code` requires a valid manager JWT. `redeem-adviser-code` validates a one-time code and phone itself, so its gateway JWT verification is disabled intentionally. `create-adviser` is retired and returns HTTP 410.
 - Activities and ownership history are append-only for authenticated users. Only the manager can read ownership history.
+- Duplicate phone numbers are allowed; a manager-only security-invoker view surfaces duplicates across the office without blocking data entry.
 - Never expose service-role credentials in source code, app settings, logs, or chat.
 
 ## Database migrations
@@ -40,5 +41,5 @@ Configure Supabase server secrets through the Supabase dashboard or CLI. Do not 
 
 - Property/client media is still device-local; private Storage bucket, upload/download and access policies are not yet implemented.
 - Two-device sync is implemented for structured CRM records; live multi-device verification is still required.
-- Duplicate-phone warnings, deal commission/participant workflows, and full daily/weekly/monthly manager reports remain to be completed.
+- Deal commission/participant workflows and full daily/weekly/monthly manager reports remain to be completed.
 - Supabase currently reports Leaked Password Protection disabled. Enable it from Auth security settings when supported by the project's plan.
