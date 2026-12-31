@@ -3,16 +3,22 @@ name: Build Taj Mahal Poonak APK
 on:
   push:
     branches: [main]
+    paths:
+      - 'lib/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/build-apk.yml'
   pull_request:
     branches: [main]
     paths:
       - 'lib/**'
       - 'assets/**'
-      - 'android/**'
+      - 'test/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - '.github/workflows/build-apk.yml'
-      - 'supabase/**'
   workflow_dispatch:
 
 concurrency:
