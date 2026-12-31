@@ -468,6 +468,23 @@ drop trigger if exists on_auth_user_created on auth.users; CREATE TRIGGER on_aut
 drop trigger if exists clients_log_owner_change on public.clients; CREATE TRIGGER clients_log_owner_change AFTER UPDATE OF owner_id ON public.clients FOR EACH ROW EXECUTE FUNCTION log_client_owner_change();
 drop trigger if exists profiles_protect_privileges on public.profiles; CREATE TRIGGER profiles_protect_privileges BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION protect_profile_privileges();
 
+-- Preserve automatic RLS for tables added by future migrations.
+do $
+begin
+  if not exists (select 1 from pg_event_trigger where evtname = 'ensure_rls') then
+    begin
+      execute $cmd$
+        create event trigger ensure_rls on ddl_command_end
+        when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+        execute function public.rls_auto_enable()
+      $cmd$;
+    exception when insufficient_privilege then
+      raise notice 'ensure_rls event trigger not created; enable RLS manually for future tables';
+    end;
+  end if;
+end
+$;
+
 -- 7. Least-privilege grants
 revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
