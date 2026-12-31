@@ -1,0 +1,3 @@
+-- Historical migration version retained for parity with the live Supabase migration ledger.
+-- Its final schema effects are already included in 20261230212620_initial_crm_schema.sql.
+-- Intentionally no-op after the squashed baseline.
