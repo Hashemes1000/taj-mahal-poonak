@@ -216,7 +216,7 @@ class _ManagerPageState extends State<ManagerPage> {
   @override
   Widget build(BuildContext context) {
     final titles = ['داشبورد مدیریت','مشاوران','مشتریان','فایل‌های ملک','پیگیری‌ها'];
-    final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people,clientTotal),
+    final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people,clientTotal,trailingBuilder:(r)=>IconButton(tooltip:'واگذاری به مشاور',onPressed:()=>reassignClient(r),icon:const Icon(Icons.assignment_ind_outlined))),
       listPage(properties,'فایل ملک',Icons.home_work,propertyTotal), listPage(followups,'پیگیری',Icons.event_note,followupTotal)];
     return Directionality(textDirection: TextDirection.rtl, child: Scaffold(
       appBar: AppBar(title: Text(titles[tab]), backgroundColor: const Color(0xFF167C68),
@@ -290,7 +290,14 @@ class _ManagerPageState extends State<ManagerPage> {
       leading:const CircleAvatar(child:Icon(Icons.person)),
       title:Text((a['full_name']??'بدون نام').toString()),
       subtitle:Text((a['phone']??'شماره ثبت نشده').toString()),
-      trailing:Chip(label:Text(a['is_active']==true?'فعال':'غیرفعال')),
+      trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+        Chip(label:Text(a['is_active']==true?'فعال':'غیرفعال')),
+        IconButton(
+          tooltip:a['is_active']==true?'غیرفعال‌سازی مشاور':'فعال‌سازی مشاور',
+          onPressed:()=>toggleAdviser(a),
+          icon:Icon(a['is_active']==true?Icons.person_off_outlined:Icons.person_add_alt_1),
+        ),
+      ]),
     ))),
     if (advisers.length < adviserTotal) Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
@@ -303,6 +310,72 @@ class _ManagerPageState extends State<ManagerPage> {
       )),
     ),
   ]);
+
+  Future<void> toggleAdviser(Map<String,dynamic> adviser) async {
+    final currentlyActive = adviser['is_active'] == true;
+    final confirmed = await showDialog<bool>(context:context,builder:(ctx)=>Directionality(
+      textDirection:TextDirection.rtl,
+      child:AlertDialog(
+        title:Text(currentlyActive?'غیرفعال‌سازی مشاور':'فعال‌سازی مشاور'),
+        content:Text(currentlyActive
+          ? 'با غیرفعال‌سازی، این حساب دیگر نمی‌تواند وارد سامانه شود.'
+          : 'دسترسی این مشاور دوباره فعال می‌شود.'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('تأیید')),
+        ],
+      )));
+    if(confirmed!=true)return;
+    try{
+      await db.from('profiles').update({'is_active':!currentlyActive})
+        .eq('id',adviser['id']).select('id').single();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content:Text(currentlyActive?'حساب مشاور غیرفعال شد.':'حساب مشاور فعال شد.')));
+      await load();
+    }catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تغییر وضعیت انجام نشد: $e')));
+    }
+  }
+
+  Future<void> reassignClient(Map<String,dynamic> client) async {
+    final options=advisers.where((a)=>a['is_active']==true).toList();
+    if(options.isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('مشاور فعال برای واگذاری وجود ندارد.')));
+      return;
+    }
+    final currentOwner=(client['owner_id']??'').toString();
+    var selected=options.any((a)=>(a['id']??'').toString()==currentOwner)
+      ? currentOwner : (options.first['id']??'').toString();
+    final next=await showDialog<String>(context:context,builder:(ctx)=>Directionality(
+      textDirection:TextDirection.rtl,
+      child:AlertDialog(
+        title:const Text('واگذاری مشتری به مشاور'),
+        content:DropdownButtonFormField<String>(
+          value:selected,
+          isExpanded:true,
+          decoration:const InputDecoration(labelText:'مشاور جدید'),
+          items:options.map((a)=>DropdownMenuItem<String>(
+            value:(a['id']??'').toString(),
+            child:Text((a['full_name']??'بدون نام').toString()),
+          )).toList(),
+          onChanged:(value){if(value!=null)selected=value;},
+        ),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),
+          FilledButton(onPressed:()=>Navigator.pop(ctx,selected),child:const Text('ثبت واگذاری')),
+        ],
+      )));
+    if(next==null||next==currentOwner)return;
+    try{
+      await db.from('clients').update({'owner_id':next})
+        .eq('id',client['id']).select('id').single();
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content:Text('مشتری واگذار شد و سابقه تغییر مالکیت در سرور ثبت شد.')));
+      await load();
+    }catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('واگذاری مشتری ناموفق بود: $e')));
+    }
+  }
 
   Future<void> createAdviser() async {
     final name=TextEditingController(), phone=TextEditingController();
@@ -357,7 +430,7 @@ class _ManagerPageState extends State<ManagerPage> {
     finally{name.dispose();phone.dispose();}
   }
 
-  Widget listPage(List<Map<String,dynamic>> rows,String label,IconData icon,int total) => ListView(
+  Widget listPage(List<Map<String,dynamic>> rows,String label,IconData icon,int total,{Widget? Function(Map<String,dynamic>)? trailingBuilder}) => ListView(
     padding:const EdgeInsets.all(16),children:[
       Text('نمایش '+rows.length.toString()+' مورد از '+total.toString(),style:const TextStyle(color:Colors.black54)),
       const SizedBox(height:8),
@@ -368,7 +441,7 @@ class _ManagerPageState extends State<ManagerPage> {
         else if(r.containsKey('area_name')) title=(r['area_name']??'بدون منطقه').toString()+' • '+(r['area_m2']??'-').toString()+' متر';
         else title=(r['title']??'پیگیری').toString()+' • '+(r['status']??'-').toString();
         return Card(child:ListTile(leading:Icon(icon,color:const Color(0xFF167C68)),
-          title:Text(title),subtitle:Text('وضعیت: '+(r['status']??'-').toString())));
+          title:Text(title),subtitle:Text('وضعیت: '+(r['status']??'-').toString()),trailing:trailingBuilder?.call(r)));
       }),
       if (rows.length < total) Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
