@@ -42,6 +42,57 @@ jobs:
           find manager-app/android/app/src/main/kotlin -name MainActivity.kt -exec sed -i "s/^package .*/package com.tajmahal.poonak.manager/" {} +
           grep -q 'android.permission.INTERNET' manager-app/android/app/src/main/AndroidManifest.xml || sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET"/>' manager-app/android/app/src/main/AndroidManifest.xml
 
+      - name: Restore stable Taj Mahal release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAJ_MAHAL_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.TAJ_MAHAL_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TAJ_MAHAL_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TAJ_MAHAL_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || (echo "Missing release keystore secret" && exit 1)
+          test -n "$STORE_PASSWORD" || (echo "Missing keystore password secret" && exit 1)
+          test -n "$KEY_PASSWORD" || (echo "Missing key password secret" && exit 1)
+          test -n "$KEY_ALIAS" || (echo "Missing key alias secret" && exit 1)
+          echo "$KEYSTORE_BASE64" | base64 --decode > manager-app/android/upload-keystore.jks
+          cat > manager-app/android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=../upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("manager-app/android/app/build.gradle.kts")
+          s = p.read_text()
+          if "import java.util.Properties" not in s:
+              s = "import java.util.Properties\n\n" + s
+          if "val signingProperties" not in s:
+              setup = """val signingProperties = Properties()
+          val signingPropertiesFile = rootProject.file("key.properties")
+          if (!signingPropertiesFile.exists()) error("Release signing properties are missing")
+          signingProperties.load(signingPropertiesFile.inputStream())
+
+          """
+              s = s.replace("android {", setup + "android {", 1)
+          if 'create("release")' not in s:
+              signing = """    signingConfigs {
+                  create("release") {
+                      keyAlias = signingProperties["keyAlias"] as String
+                      keyPassword = signingProperties["keyPassword"] as String
+                      storeFile = file(signingProperties["storeFile"] as String)
+                      storePassword = signingProperties["storePassword"] as String
+                  }
+              }
+
+          """
+              s = s.replace("    buildTypes {", signing + "    buildTypes {", 1)
+          s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                        'signingConfig = signingConfigs.getByName("release")')
+          if 'signingConfig = signingConfigs.getByName("release")' not in s:
+              raise SystemExit("Could not attach stable release signing")
+          p.write_text(s)
+          PY
+
       - name: Resolve packages
         working-directory: manager-app
         run: flutter pub get
@@ -54,19 +105,32 @@ jobs:
         working-directory: manager-app
         run: flutter build apk --release --no-pub
 
-      - name: Verify manager APK package identity
+      - name: Verify manager APK package and stable signature
         working-directory: manager-app
         run: |
           APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$APK"
           AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$AAPT"
-          "$AAPT" dump badging "$APK" | grep -F "package: name='com.tajmahal.poonak.manager'"
+          test -x "$APKSIGNER"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\n' "$BADGING"
+          echo "$BADGING" | grep -F "package: name='com.tajmahal.poonak.manager'"
+          "$APKSIGNER" verify --verbose "$APK"
+          CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+          printf '%s\n' "$CERTS"
+          echo "$CERTS" | grep -F "certificate SHA-256 digest: 30208dd4b5d776194a37447f228ce6a0ec4bf47e3a52e51c2ae37f7fdaa67aff"
+          cd build/app/outputs/flutter-apk
+          sha256sum app-release.apk > app-release.apk.sha256
+          cat app-release.apk.sha256
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: taj-mahal-manager-apk
-          path: manager-app/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            manager-app/build/app/outputs/flutter-apk/app-release.apk
+            manager-app/build/app/outputs/flutter-apk/app-release.apk.sha256
           if-no-files-found: error
           retention-days: 14
