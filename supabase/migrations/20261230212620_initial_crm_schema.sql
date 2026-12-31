@@ -8,7 +8,8 @@ grant usage on schema public to anon, authenticated, service_role;
 grant usage on schema private to authenticated, service_role;
 
 -- 1. Tables
-create table if not exists private.adviser_activation_codes (\n  id uuid not null default gen_random_uuid(),
+create table if not exists private.adviser_activation_codes (
+  id uuid not null default gen_random_uuid(),
   code_hash text not null,
   phone text not null,
   full_name text not null,
@@ -16,9 +17,11 @@ create table if not exists private.adviser_activation_codes (\n  id uuid not nul
   created_at timestamp with time zone not null default now(),
   expires_at timestamp with time zone not null,
   used_at timestamp with time zone,
-  revoked_at timestamp with time zone\n);
+  revoked_at timestamp with time zone
+);
 
-create table if not exists public.activities (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.activities (
+  id uuid not null default gen_random_uuid(),
   actor_id uuid not null,
   client_id uuid,
   property_file_id uuid,
@@ -29,23 +32,29 @@ create table if not exists public.activities (\n  id uuid not null default gen_r
   occurred_at timestamp with time zone not null default now(),
   created_at timestamp with time zone not null default now(),
   local_record_id text,
-  legacy_data jsonb not null default '{}'::jsonb\n);
+  legacy_data jsonb not null default '{}'::jsonb
+);
 
-create table if not exists public.client_collaborators (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.client_collaborators (
+  id uuid not null default gen_random_uuid(),
   client_id uuid not null,
   user_id uuid not null,
   granted_by uuid not null,
   collaboration_role text not null default 'collaborator'::text,
-  created_at timestamp with time zone not null default now()\n);
+  created_at timestamp with time zone not null default now()
+);
 
-create table if not exists public.client_owner_history (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.client_owner_history (
+  id uuid not null default gen_random_uuid(),
   client_id uuid not null,
   previous_owner_id uuid not null,
   new_owner_id uuid not null,
   changed_by uuid,
-  changed_at timestamp with time zone not null default now()\n);
+  changed_at timestamp with time zone not null default now()
+);
 
-create table if not exists public.clients (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.clients (
+  id uuid not null default gen_random_uuid(),
   owner_id uuid not null,
   full_name text not null,
   phone text,
@@ -61,9 +70,11 @@ create table if not exists public.clients (\n  id uuid not null default gen_rand
   created_at timestamp with time zone not null default now(),
   updated_at timestamp with time zone not null default now(),
   local_record_id text,
-  legacy_data jsonb not null default '{}'::jsonb\n);
+  legacy_data jsonb not null default '{}'::jsonb
+);
 
-create table if not exists public.deal_participants (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.deal_participants (
+  id uuid not null default gen_random_uuid(),
   client_id uuid,
   property_file_id uuid,
   user_id uuid not null,
@@ -71,9 +82,11 @@ create table if not exists public.deal_participants (\n  id uuid not null defaul
   status text not null default 'pending'::text,
   confirmed_by uuid,
   created_at timestamp with time zone not null default now(),
-  updated_at timestamp with time zone not null default now()\n);
+  updated_at timestamp with time zone not null default now()
+);
 
-create table if not exists public.followups (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.followups (
+  id uuid not null default gen_random_uuid(),
   owner_id uuid not null,
   client_id uuid,
   title text not null,
@@ -86,17 +99,21 @@ create table if not exists public.followups (\n  id uuid not null default gen_ra
   created_at timestamp with time zone not null default now(),
   updated_at timestamp with time zone not null default now(),
   local_record_id text,
-  legacy_data jsonb not null default '{}'::jsonb\n);
+  legacy_data jsonb not null default '{}'::jsonb
+);
 
-create table if not exists public.profiles (\n  id uuid not null,
+create table if not exists public.profiles (
+  id uuid not null,
   full_name text not null default ''::text,
   phone text,
   role text not null default 'adviser'::text,
   is_active boolean not null default true,
   created_at timestamp with time zone not null default now(),
-  updated_at timestamp with time zone not null default now()\n);
+  updated_at timestamp with time zone not null default now()
+);
 
-create table if not exists public.property_files (\n  id uuid not null default gen_random_uuid(),
+create table if not exists public.property_files (
+  id uuid not null default gen_random_uuid(),
   owner_id uuid not null,
   visibility text not null default 'private'::text,
   property_type text,
@@ -116,7 +133,8 @@ create table if not exists public.property_files (\n  id uuid not null default g
   created_at timestamp with time zone not null default now(),
   updated_at timestamp with time zone not null default now(),
   local_record_id text,
-  legacy_data jsonb not null default '{}'::jsonb\n);
+  legacy_data jsonb not null default '{}'::jsonb
+);
 
 -- 2. Constraints
 alter table private.adviser_activation_codes add constraint adviser_activation_codes_code_hash_key UNIQUE (code_hash);
