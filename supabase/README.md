@@ -24,6 +24,10 @@ Later changes are normal incremental migrations. Keep each new SQL change in `su
 
 `schema_snapshot.sql` is a readable copy of the current schema for inspection and manual recovery; it is not an incremental migration.
 
+## Auth dashboard prerequisite
+
+Before activating the first adviser, confirm that the Phone provider and password-based phone sign-in are enabled under Supabase Auth providers. The redemption function creates the phone user as confirmed after validating the manager-issued activation code, so an SMS delivery provider is not required for this code-based onboarding flow. This provider toggle is a project Auth setting and is not exposed by the connected database tools.
+
 ## Edge Functions
 
 Source is versioned under `supabase/functions`. JWT settings are in `supabase/config.toml`.
