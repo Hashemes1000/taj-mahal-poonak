@@ -1021,6 +1021,7 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       if (mounted) setState(() {});
     } catch (error, stack) {
       debugPrint('CRM resume sync deferred; local data is preserved: $error\\n$stack');
+      if (mounted) setState(() {});
     }
   }
 
