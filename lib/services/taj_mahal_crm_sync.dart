@@ -296,35 +296,35 @@ class TajMahalCrmSync {
       if (merge(activities, record, localId, cloudId, readOnly)) changed = true;
     }
 
-    // Remove cloud-linked records that the server no longer exposes to this
-    // adviser (deleted, reassigned, or a revoked collaboration/public flag).
-    void prune(String table, List<Map<String, dynamic>> target) {
+    // Never silently delete a local record when access is revoked or a cloud
+    // row disappears. Keep the local backup, mark it read-only and prevent
+    // further uploads until the server makes it visible again.
+    void markAccessLost(String table, List<Map<String, dynamic>> target) {
       final visibleIds = visible[table]!;
-      final prefix = '$table:';
-      final staleKeys = ids.keys.where((key) {
-        return key.startsWith(prefix) && !visibleIds.contains(_text(ids[key]));
-      }).toList();
-      for (final key in staleKeys) {
-        final localId = key.substring(prefix.length);
-        target.removeWhere((item) => _text(item['recordId']) == localId);
-        ids.remove(key);
-        changed = true;
-      }
-      final staleShared = target.where((item) =>
-          item['_cloudReadOnly'] == true &&
-          !visibleIds.contains(_text(item['_cloudSourceId']))).toList();
-      if (staleShared.isNotEmpty) {
-        target.removeWhere((item) =>
-            item['_cloudReadOnly'] == true &&
-            !visibleIds.contains(_text(item['_cloudSourceId'])));
-        changed = true;
+      for (final item in target) {
+        final localId = _text(item['recordId']);
+        final mapKey = '$table:$localId';
+        final cloudId = _text(item['_cloudSourceId']).isNotEmpty
+            ? _text(item['_cloudSourceId'])
+            : _text(ids[mapKey]);
+        if (cloudId.isEmpty) continue;
+        if (!visibleIds.contains(cloudId)) {
+          if (item['_cloudAccessLost'] != true || item['_cloudReadOnly'] != true) {
+            changed = true;
+          }
+          item['_cloudAccessLost'] = true;
+          item['_cloudReadOnly'] = true;
+          item['_cloudSourceId'] = cloudId;
+        } else if (item.remove('_cloudAccessLost') != null) {
+          changed = true;
+        }
       }
     }
 
-    prune('clients', clients);
-    prune('property_files', files);
-    prune('followups', tasks);
-    prune('activities', activities);
+    markAccessLost('clients', clients);
+    markAccessLost('property_files', files);
+    markAccessLost('followups', tasks);
+    markAccessLost('activities', activities);
     await prefs.setString(_mapKey, jsonEncode(ids));
     return changed;
   }
@@ -347,7 +347,7 @@ class TajMahalCrmSync {
     // Customers first, so follow-ups can resolve their linked customer IDs.
     final clientIds = <String, String>{};
     for (final record in clients) {
-      if (record['isDraft'] == true) continue;
+      if (record['isDraft'] == true || record['_cloudAccessLost'] == true) continue;
       final localId = _localId(record);
       if (record['_cloudReadOnly'] == true) {
         final cloudId = _text(record['_cloudSourceId']);
@@ -360,7 +360,7 @@ class TajMahalCrmSync {
     }
 
     for (final record in files) {
-      if (record['_cloudReadOnly'] == true) continue;
+      if (record['_cloudReadOnly'] == true || record['_cloudAccessLost'] == true) continue;
       final localId = _localId(record);
       if (localId == null) continue;
       await _saveProperty(db, user.id, record, ids, localId);
@@ -396,6 +396,7 @@ class TajMahalCrmSync {
     copy.remove('_recordKind');
     copy.remove('_cloudReadOnly');
     copy.remove('_cloudSourceId');
+    copy.remove('_cloudAccessLost');
     return copy;
   }
 
