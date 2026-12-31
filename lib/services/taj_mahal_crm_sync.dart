@@ -494,13 +494,18 @@ class TajMahalCrmSync {
     if (rememberedId.isNotEmpty) {
       // If the manager has reassigned this record, RLS intentionally makes it
       // invisible to the former owner; do not recreate it under the old owner.
-      await db.from(table).update(payload).eq('id', rememberedId);
-      return rememberedId;
+      // Request the changed row back so a zero-row RLS update is never reported
+      // as a successful cloud save.
+      final updated = await db.from(table).update(payload)
+          .eq('id', rememberedId).select('id').maybeSingle();
+      return updated == null ? null : updated['id'].toString();
     }
 
     final existingId = await _existingId(db, table, ownerId, localId);
     if (existingId != null) {
-      await db.from(table).update(payload).eq('id', existingId);
+      final updated = await db.from(table).update(payload)
+          .eq('id', existingId).select('id').maybeSingle();
+      if (updated == null) return null;
       ids[mapKey] = existingId;
       return existingId;
     }
