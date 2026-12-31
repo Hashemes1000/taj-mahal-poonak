@@ -18,7 +18,7 @@ class TajMahalAccessGate extends StatelessWidget {
       stream: TajMahalSupabase.authChanges,
       builder: (context, authSnapshot) {
         final user = TajMahalSupabase.currentUser;
-        if (user == null) return const _SignInPage();
+        if (user == null) return _SignInPage(offlineAppBuilder: offlineAppBuilder);
         return FutureBuilder<Map<String, dynamic>?>(
           key: ValueKey(user.id),
           future: TajMahalSupabase.loadMyProfile(),
@@ -55,17 +55,25 @@ String _friendlyError(Object? error) {
 }
 
 class _SignInPage extends StatefulWidget {
-  const _SignInPage();
+  const _SignInPage({required this.offlineAppBuilder});
+  final WidgetBuilder offlineAppBuilder;
   @override
   State<_SignInPage> createState() => _SignInPageState();
 }
 
 class _SignInPageState extends State<_SignInPage> {
+  late final Future<Map<String, dynamic>?> _cachedProfile;
   final _phone = TextEditingController();
   final _password = TextEditingController();
   final _code = TextEditingController();
   bool _busy = false, _hidePassword = true, _activationMode = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedProfile = TajMahalSupabase.loadCachedAdviserProfile();
+  }
 
   @override
   void dispose() {
@@ -191,6 +199,24 @@ class _SignInPageState extends State<_SignInPage> {
                         TextButton(
                           onPressed: _busy ? null : () => setState(() { _activationMode = !_activationMode; _error = null; }),
                           child: Text(_activationMode ? 'قبلاً حساب دارم؛ ورود' : 'کد فعال‌سازی دارم؛ ثبت و فعال‌سازی حساب'),
+                        ),
+                        FutureBuilder<Map<String, dynamic>?>(
+                          future: _cachedProfile,
+                          builder: (context, cached) {
+                            if (cached.data == null) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: OutlinedButton.icon(
+                                onPressed: _busy ? null : () {
+                                  Navigator.of(context).pushReplacement(MaterialPageRoute(
+                                    builder: widget.offlineAppBuilder,
+                                  ));
+                                },
+                                icon: const Icon(Icons.offline_bolt_outlined),
+                                label: const Text('ادامه آفلاین با اطلاعات همین گوشی'),
+                              ),
+                            );
+                          },
                         ),
                         const SizedBox(height: 4),
                         const Text('صدور کد فقط از پنل مدیر دفتر انجام می‌شود.',
