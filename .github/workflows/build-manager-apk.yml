@@ -11,6 +11,10 @@ on:
       - 'manager-app/**'
       - '.github/workflows/build-manager-apk.yml'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
