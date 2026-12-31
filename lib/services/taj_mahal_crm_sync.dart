@@ -40,6 +40,295 @@ class TajMahalCrmSync {
     }
   }
 
+  /// Pulls the records visible to this signed-in adviser and merges them into
+  /// the existing local database. RLS remains the authority for visibility.
+  /// Shared records are tagged read-only and are never pushed back as owned data.
+  static Future<bool> pullAndMerge({
+    required List<Map<String, dynamic>> files,
+    required List<Map<String, dynamic>> clients,
+    required List<Map<String, dynamic>> tasks,
+    required List<Map<String, dynamic>> activities,
+  }) async {
+    final db = Supabase.instance.client;
+    final user = db.auth.currentUser;
+    if (user == null) return false;
+
+    Future<List<Map<String, dynamic>>> fetchAll(String table) async {
+      const pageSize = 100;
+      final all = <Map<String, dynamic>>[];
+      for (var offset = 0;; offset += pageSize) {
+        final page = await db.from(table).select()
+            .order('id', ascending: true)
+            .range(offset, offset + pageSize - 1);
+        final rows = List<Map<String, dynamic>>.from(page);
+        all.addAll(rows);
+        if (rows.length < pageSize) break;
+      }
+      return all;
+    }
+
+    // Do not mutate local data until every cloud query has succeeded.
+    final pulled = await Future.wait<List<Map<String, dynamic>>>([
+      fetchAll('clients'),
+      fetchAll('property_files'),
+      fetchAll('followups'),
+      fetchAll('activities'),
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    final rawMap = prefs.getString(_mapKey);
+    final ids = rawMap == null
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(jsonDecode(rawMap) as Map);
+
+    String? mappedLocalId(String table, String cloudId) {
+      final prefix = '$table:';
+      for (final entry in ids.entries) {
+        if (entry.key.startsWith(prefix) && _text(entry.value) == cloudId) {
+          return entry.key.substring(prefix.length);
+        }
+      }
+      return null;
+    }
+
+    DateTime stamp(dynamic value) =>
+        DateTime.tryParse(_text(value)) ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+    Map<String, dynamic> restore(
+      String table,
+      Map<String, dynamic> row,
+      String localId,
+      Map<String, String> cloudClientLocalIds,
+    ) {
+      final raw = table == 'activities' ? row['metadata'] : row['legacy_data'];
+      final record = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+
+      if (record.isEmpty) {
+        if (table == 'clients') {
+          final areas = row['target_areas'];
+          record.addAll({
+            'name': row['full_name'] ?? '',
+            'phone': row['phone'] ?? '',
+            'contactCategory': row['client_type'] == 'owner'
+                ? 'owner'
+                : row['client_type'] == 'both' ? 'both' : 'client',
+            'budget': row['budget_max']?.toString() ?? '',
+            'preferredArea': areas is List ? areas.join('، ') : '',
+            'request': row['requirements'] ?? '',
+            'notes': row['notes'] ?? '',
+            'source': row['source'] ?? '',
+          });
+        } else if (table == 'property_files') {
+          final features = row['features'];
+          record.addAll({
+            'propertyType': row['property_type'] ?? 'آپارتمان',
+            'address': row['address_text'] ?? row['area_name'] ?? '',
+            'area': row['area_m2']?.toString() ?? '',
+            'bedrooms': row['bedrooms']?.toString() ?? '',
+            'floor': row['floor']?.toString() ?? '',
+            'buildingFloors': row['floors_total']?.toString() ?? '',
+            'buildingAge': row['building_age']?.toString() ?? '',
+            'price': row['total_price']?.toString() ?? '',
+            'pricePerMeter': row['price_per_meter']?.toString() ?? '',
+            'features': features is List ? features.join('، ') : '',
+            'visibility': row['visibility'] ?? 'private',
+            'archived': row['status'] == 'archived',
+          });
+        } else if (table == 'followups') {
+          final due = DateTime.tryParse(_text(row['due_at']));
+          var date = '';
+          var time = '';
+          if (due != null) {
+            final localDue = due.toLocal();
+            final j = Jalali.fromDateTime(localDue);
+            date = j.year.toString().padLeft(4, '0') + '-' +
+                j.month.toString().padLeft(2, '0') + '-' +
+                j.day.toString().padLeft(2, '0');
+            time = localDue.hour.toString().padLeft(2, '0') + ':' +
+                localDue.minute.toString().padLeft(2, '0');
+          }
+          record.addAll({
+            'subject': row['title'] ?? 'پیگیری',
+            'description': row['description'] ?? '',
+            'date': date,
+            'time': time,
+            'completed': row['status'] == 'completed',
+            'result': row['result'] ?? '',
+            'priority': row['priority'] ?? 'normal',
+            'customerRecordId': cloudClientLocalIds[_text(row['client_id'])] ?? '',
+          });
+        } else {
+          record.addAll({
+            'action': row['activity_type'] ?? '',
+            'description': row['description'] ?? '',
+            'createdAt': row['occurred_at'] ?? '',
+          });
+        }
+      }
+
+      record['recordId'] = localId;
+      record.putIfAbsent(
+        'updatedAt',
+        () => _text(row['updated_at']).isNotEmpty
+            ? row['updated_at']
+            : (row['occurred_at'] ?? row['created_at'] ?? ''),
+      );
+      if (table == 'followups') {
+        record['completed'] = row['status'] == 'completed';
+        record['result'] ??= row['result'] ?? '';
+        final clientId = _text(row['client_id']);
+        if (clientId.isNotEmpty && cloudClientLocalIds.containsKey(clientId)) {
+          record['customerRecordId'] = cloudClientLocalIds[clientId];
+        }
+      }
+      return record;
+    }
+
+    bool merge(
+      List<Map<String, dynamic>> target,
+      Map<String, dynamic> remote,
+      String localId,
+      String cloudId,
+      bool readOnly,
+    ) {
+      final incoming = Map<String, dynamic>.from(remote)
+        ..['recordId'] = localId
+        ..['_cloudSourceId'] = cloudId;
+      if (readOnly) {
+        incoming['_cloudReadOnly'] = true;
+      } else {
+        incoming.remove('_cloudReadOnly');
+        incoming.remove('_cloudSourceId');
+      }
+      final index = target.indexWhere((item) => _text(item['recordId']) == localId);
+      if (index < 0) {
+        target.add(incoming);
+        return true;
+      }
+      final local = target[index];
+      final localIsNewer = stamp(local['updatedAt'] ?? local['createdAt'])
+          .isAfter(stamp(incoming['updatedAt'] ?? incoming['createdAt']));
+      if (readOnly || !localIsNewer) {
+        // Preserve device-local media and reminder IDs; neither is stored in
+        // the central database and neither should be erased by a cloud refresh.
+        if (local['media'] is List && (incoming['media'] is! List || (incoming['media'] as List).isEmpty)) {
+          incoming['media'] = local['media'];
+        }
+        if (local['alarmId'] is int) incoming['alarmId'] = local['alarmId'];
+        target[index] = incoming;
+        return true;
+      }
+      return false;
+    }
+
+    var changed = false;
+    final visible = <String, Set<String>>{
+      'clients': <String>{},
+      'property_files': <String>{},
+      'followups': <String>{},
+      'activities': <String>{},
+    };
+    final cloudClientLocalIds = <String, String>{};
+
+    for (final row in pulled[0]) {
+      final cloudId = _text(row['id']);
+      if (cloudId.isEmpty) continue;
+      final ownerId = _text(row['owner_id']);
+      final readOnly = ownerId != user.id;
+      final localId = readOnly
+          ? (mappedLocalId('clients', cloudId) ?? 'cloud:$cloudId')
+          : (_text(row['local_record_id']).isNotEmpty
+              ? _text(row['local_record_id'])
+              : (mappedLocalId('clients', cloudId) ?? cloudId));
+      visible['clients']!.add(cloudId);
+      cloudClientLocalIds[cloudId] = localId;
+      if (!readOnly) ids['clients:$localId'] = cloudId;
+      final record = restore('clients', row, localId, cloudClientLocalIds);
+      if (merge(clients, record, localId, cloudId, readOnly)) changed = true;
+    }
+
+    for (final row in pulled[1]) {
+      final cloudId = _text(row['id']);
+      if (cloudId.isEmpty) continue;
+      final ownerId = _text(row['owner_id']);
+      final readOnly = ownerId != user.id;
+      final localId = readOnly
+          ? (mappedLocalId('property_files', cloudId) ?? 'cloud:$cloudId')
+          : (_text(row['local_record_id']).isNotEmpty
+              ? _text(row['local_record_id'])
+              : (mappedLocalId('property_files', cloudId) ?? cloudId));
+      visible['property_files']!.add(cloudId);
+      if (!readOnly) ids['property_files:$localId'] = cloudId;
+      final record = restore('property_files', row, localId, cloudClientLocalIds);
+      if (merge(files, record, localId, cloudId, readOnly)) changed = true;
+    }
+
+    for (final row in pulled[2]) {
+      final cloudId = _text(row['id']);
+      if (cloudId.isEmpty) continue;
+      final ownerId = _text(row['owner_id']);
+      final readOnly = ownerId != user.id;
+      final localId = readOnly
+          ? (mappedLocalId('followups', cloudId) ?? 'cloud:$cloudId')
+          : (_text(row['local_record_id']).isNotEmpty
+              ? _text(row['local_record_id'])
+              : (mappedLocalId('followups', cloudId) ?? cloudId));
+      visible['followups']!.add(cloudId);
+      if (!readOnly) ids['followups:$localId'] = cloudId;
+      final record = restore('followups', row, localId, cloudClientLocalIds);
+      if (merge(tasks, record, localId, cloudId, readOnly)) changed = true;
+    }
+
+    for (final row in pulled[3]) {
+      final cloudId = _text(row['id']);
+      if (cloudId.isEmpty) continue;
+      final actorId = _text(row['actor_id']);
+      final readOnly = actorId != user.id;
+      final localId = readOnly
+          ? (mappedLocalId('activities', cloudId) ?? 'cloud:$cloudId')
+          : (_text(row['local_record_id']).isNotEmpty
+              ? _text(row['local_record_id'])
+              : (mappedLocalId('activities', cloudId) ?? cloudId));
+      visible['activities']!.add(cloudId);
+      if (!readOnly) ids['activities:$localId'] = cloudId;
+      final record = restore('activities', row, localId, cloudClientLocalIds);
+      if (merge(activities, record, localId, cloudId, readOnly)) changed = true;
+    }
+
+    // Remove cloud-linked records that the server no longer exposes to this
+    // adviser (deleted, reassigned, or a revoked collaboration/public flag).
+    void prune(String table, List<Map<String, dynamic>> target) {
+      final visibleIds = visible[table]!;
+      final prefix = '$table:';
+      final staleKeys = ids.keys.where((key) {
+        return key.startsWith(prefix) && !visibleIds.contains(_text(ids[key]));
+      }).toList();
+      for (final key in staleKeys) {
+        final localId = key.substring(prefix.length);
+        target.removeWhere((item) => _text(item['recordId']) == localId);
+        ids.remove(key);
+        changed = true;
+      }
+      final staleShared = target.where((item) =>
+          item['_cloudReadOnly'] == true &&
+          !visibleIds.contains(_text(item['_cloudSourceId']))).toList();
+      if (staleShared.isNotEmpty) {
+        target.removeWhere((item) =>
+            item['_cloudReadOnly'] == true &&
+            !visibleIds.contains(_text(item['_cloudSourceId'])));
+        changed = true;
+      }
+    }
+
+    prune('clients', clients);
+    prune('property_files', files);
+    prune('followups', tasks);
+    prune('activities', activities);
+    await prefs.setString(_mapKey, jsonEncode(ids));
+    return changed;
+  }
+
   static Future<void> _push(
     List<Map<String, dynamic>> files,
     List<Map<String, dynamic>> clients,
@@ -60,24 +349,32 @@ class TajMahalCrmSync {
     for (final record in clients) {
       if (record['isDraft'] == true) continue;
       final localId = _localId(record);
+      if (record['_cloudReadOnly'] == true) {
+        final cloudId = _text(record['_cloudSourceId']);
+        if (localId != null && cloudId.isNotEmpty) clientIds[localId] = cloudId;
+        continue;
+      }
       if (localId == null) continue;
       final cloudId = await _saveClient(db, user.id, record, ids, localId);
       if (cloudId != null) clientIds[localId] = cloudId;
     }
 
     for (final record in files) {
+      if (record['_cloudReadOnly'] == true) continue;
       final localId = _localId(record);
       if (localId == null) continue;
       await _saveProperty(db, user.id, record, ids, localId);
     }
 
     for (final record in tasks) {
+      if (record['_cloudReadOnly'] == true) continue;
       final localId = _localId(record);
       if (localId == null) continue;
       await _saveFollowup(db, user.id, record, ids, localId, clientIds);
     }
 
     for (final record in activities) {
+      if (record['_cloudReadOnly'] == true) continue;
       final localId = _localId(record);
       if (localId == null) continue;
       await _saveActivity(db, user.id, record, ids, localId);
@@ -97,6 +394,8 @@ class TajMahalCrmSync {
     // flow is implemented; never upload device-local file paths as attachments.
     copy.remove('media');
     copy.remove('_recordKind');
+    copy.remove('_cloudReadOnly');
+    copy.remove('_cloudSourceId');
     return copy;
   }
 
@@ -291,6 +590,10 @@ class TajMahalCrmSync {
   ) async {
     final due = _jalaliDateTime(r['date'], r['time']);
     final completed = r['completed'] == true;
+    final rawPriority = _text(r['priority']).toLowerCase();
+    final priority = const ['low', 'normal', 'high', 'urgent'].contains(rawPriority)
+        ? rawPriority
+        : 'normal';
     final customerLocalId = _text(r['customerRecordId']);
     final now = DateTime.tryParse(_text(r['updatedAt'])) ?? DateTime.now();
     final payload = <String, dynamic>{
@@ -299,7 +602,7 @@ class TajMahalCrmSync {
       'title': _text(r['subject']).isEmpty ? 'پیگیری' : _text(r['subject']),
       'description': _text(r['description']),
       'due_at': due?.toUtc().toIso8601String(),
-      'priority': 'normal',
+      'priority': priority,
       'status': completed ? 'completed' : 'pending',
       'result': _text(r['result']),
       'completed_at': DateTime.tryParse(_text(r['completedAt']))?.toUtc().toIso8601String(),
