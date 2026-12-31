@@ -222,7 +222,7 @@ class _ManagerPageState extends State<ManagerPage> {
   @override
   Widget build(BuildContext context) {
     final titles = ['داشبورد مدیریت','مشاوران','مشتریان','فایل‌های ملک','پیگیری‌ها','سوابق'];
-    final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people,clientTotal,trailingBuilder:(r)=>IconButton(tooltip:'واگذاری به مشاور',onPressed:()=>reassignClient(r),icon:const Icon(Icons.assignment_ind_outlined))),
+    final pages = [dashboard(), adviserList(), listPage(clients,'مشتری',Icons.people,clientTotal,trailingBuilder:(r)=>PopupMenuButton<String>(onSelected:(v){if(v=='reassign')reassignClient(r);if(v=='collaborators')manageCollaborators(r);},itemBuilder:(ctx)=>const [PopupMenuItem(value:'reassign',child:Text('واگذاری به مشاور')),PopupMenuItem(value:'collaborators',child:Text('مدیریت همکاران'))],icon:const Icon(Icons.more_vert))),
       listPage(properties,'فایل ملک',Icons.home_work,propertyTotal,trailingBuilder:(r)=>IconButton(tooltip:(r['visibility']??'private')=='public'?'خصوصی‌کردن فایل':'عمومی‌کردن فایل',onPressed:()=>togglePropertyVisibility(r),icon:Icon((r['visibility']??'private')=='public'?Icons.visibility:Icons.visibility_off))),
       listPage(followups,'پیگیری',Icons.event_note,followupTotal,trailingBuilder:(r)=>(r['status']??'')=='completed'?const Icon(Icons.check_circle,color:Colors.green):IconButton(tooltip:'ثبت نتیجه و تکمیل',onPressed:()=>completeFollowup(r),icon:const Icon(Icons.task_alt))),
       historyPage()];
@@ -343,6 +343,73 @@ class _ManagerPageState extends State<ManagerPage> {
       await load();
     }catch(e){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('تغییر وضعیت انجام نشد: $e')));
+    }
+  }
+
+  Future<void> manageCollaborators(Map<String,dynamic> client) async {
+    final ownerId=(client['owner_id']??'').toString();
+    final options=advisers.where((a)=>a['is_active']==true && (a['id']??'').toString()!=ownerId).toList();
+    if(options.isEmpty){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('مشاور فعال دیگری برای همکاری وجود ندارد.')));
+      return;
+    }
+    try{
+      final existing=await db.from('client_collaborators').select('user_id')
+        .eq('client_id',client['id']);
+      final currentIds=List<Map<String,dynamic>>.from(existing)
+        .map((r)=>(r['user_id']??'').toString()).where((v)=>v.isNotEmpty).toSet();
+      final selected=Set<String>.from(currentIds);
+      final result=await showDialog<Set<String>>(context:context,builder:(ctx)=>StatefulBuilder(
+        builder:(ctx,setDialogState)=>Directionality(
+          textDirection:TextDirection.rtl,
+          child:AlertDialog(
+            title:const Text('مدیریت همکاران مشتری'),
+            content:SizedBox(
+              width:340,
+              child:SingleChildScrollView(child:Column(
+                mainAxisSize:MainAxisSize.min,
+                children:options.map((a){
+                  final id=(a['id']??'').toString();
+                  return CheckboxListTile(
+                    dense:true,
+                    value:selected.contains(id),
+                    title:Text((a['full_name']??'بدون نام').toString()),
+                    subtitle:Text((a['phone']??'').toString()),
+                    onChanged:(checked)=>setDialogState((){
+                      if(checked==true){selected.add(id);}else{selected.remove(id);}
+                    }),
+                  );
+                }).toList(),
+              )),
+            ),
+            actions:[
+              TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('انصراف')),
+              FilledButton(onPressed:()=>Navigator.pop(ctx,Set<String>.from(selected)),child:const Text('ذخیره همکاران')),
+            ],
+          ),
+        ),
+      ));
+      if(result==null)return;
+      final add=result.difference(currentIds);
+      final remove=currentIds.difference(result);
+      final actor=db.auth.currentUser?.id;
+      if(actor==null)throw Exception('نشست مدیر معتبر نیست.');
+      for(final adviserId in add){
+        await db.from('client_collaborators').insert({
+          'client_id':client['id'],
+          'user_id':adviserId,
+          'granted_by':actor,
+          'collaboration_role':'collaborator',
+        });
+      }
+      for(final adviserId in remove){
+        await db.from('client_collaborators').delete()
+          .eq('client_id',client['id']).eq('user_id',adviserId);
+      }
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('همکاران مشتری به‌روزرسانی شدند.')));
+      await load();
+    }catch(e){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('مدیریت همکاران ناموفق بود: $e')));
     }
   }
 
