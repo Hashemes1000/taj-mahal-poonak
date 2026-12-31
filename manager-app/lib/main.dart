@@ -66,7 +66,10 @@ class _ManagerGateState extends State<ManagerGate> {
               const Text('بررسی نشست مدیر به سرور انجام نشد. اتصال اینترنت را بررسی کنید.'),
               const SizedBox(height:12),
               FilledButton(onPressed:()=>setState(()=>profileFuture=_loadManager()),child:const Text('تلاش دوباره')),
-              TextButton(onPressed:()=>Supabase.instance.client.auth.signOut(),child:const Text('خروج از حساب')),
+              TextButton(onPressed:() async {
+                await Supabase.instance.client.auth.signOut();
+                if(mounted)setState(()=>profileFuture=Future.value(null));
+              },child:const Text('خروج از حساب')),
             ]),
           )));
         }
