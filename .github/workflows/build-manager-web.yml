@@ -1,0 +1,66 @@
+name: Build Manager Web
+
+on:
+  push:
+    branches:
+      - web/prepare-manager
+    paths:
+      - 'manager-app/**'
+      - '.github/workflows/build-manager-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manager-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and analyze manager web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: manager-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+          cache-key: flutter-manager-web
+
+      - name: Generate Flutter web platform files if missing
+        run: |
+          if [ ! -f web/index.html ]; then
+            flutter create --platforms=web .
+          fi
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        continue-on-error: true
+        run: flutter analyze --no-pub
+
+      - name: Build release web app
+        run: flutter build web --release
+
+      - name: Verify build output
+        run: |
+          test -s build/web/index.html
+          test -d build/web
+          echo "Web build output verified."
+
+      - name: Upload web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: taj-mahal-manager-web
+          path: manager-app/build/web
+          if-no-files-found: error
+          retention-days: 14
