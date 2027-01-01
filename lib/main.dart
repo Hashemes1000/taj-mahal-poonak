@@ -3470,14 +3470,14 @@ class _RecordFormState extends State<RecordForm> {
         .toLowerCase()
         .replaceAll('ي', 'ی')
         .replaceAll('ك', 'ک')
-        .replaceAll(RegExp(r'[\\u200c\\s،؛,.!؟:]+'), ' ')
+        .replaceAll(RegExp(r'[\u200c\u200d\s،؛,.!؟:]+'), ' ')
         .trim();
     final na = norm(a);
     final nb = norm(b);
     if (na == nb || na.contains(nb)) return a;
     if (nb.startsWith(na)) return b;
-    final aw = a.split(RegExp(r'\\s+'));
-    final bw = b.split(RegExp(r'\\s+'));
+    final aw = a.split(RegExp(r'\s+'));
+    final bw = b.split(RegExp(r'\s+'));
     String wordNorm(String value) => norm(value);
     var overlap = 0;
     final maxOverlap = aw.length < bw.length ? aw.length : bw.length;
