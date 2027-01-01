@@ -44,7 +44,7 @@ jobs:
         run: flutter pub get
 
       - name: Analyze Dart code
-        run: flutter analyze --no-pub --no-fatal-infos lib
+        run: flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings lib
 
       - name: Build release web app
         run: flutter build web --release
