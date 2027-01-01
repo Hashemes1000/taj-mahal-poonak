@@ -3460,6 +3460,37 @@ class _RecordFormState extends State<RecordForm> {
     super.dispose();
   }
 
+  // Merge cumulative/overlapping speech-engine callbacks without duplicating words.
+  // Some engines resend the whole utterance in finalResult after partial callbacks.
+  String _mergeVoiceSegments(String existing, String incoming, {String separator = ' '}) {
+    final a = existing.trim();
+    final b = incoming.trim();
+    if (a.isEmpty) return b;
+    if (b.isEmpty) return a;
+    String norm(String value) => value
+        .toLowerCase()
+        .replaceAll('ي', 'ی')
+        .replaceAll('ك', 'ک')
+        .replaceAll(RegExp(r'[\\u200c\\s،؛,.!؟:]+'), ' ')
+        .trim();
+    final na = norm(a);
+    final nb = norm(b);
+    if (na == nb || na.contains(nb)) return a;
+    if (nb.startsWith(na)) return b;
+    final aw = a.split(RegExp(r'\\s+'));
+    final bw = b.split(RegExp(r'\\s+'));
+    String wordNorm(String value) => norm(value);
+    var overlap = 0;
+    final maxOverlap = aw.length < bw.length ? aw.length : bw.length;
+    for (var count = 1; count <= maxOverlap; count++) {
+      final left = aw.skip(aw.length - count).map(wordNorm).join(' ');
+      final right = bw.take(count).map(wordNorm).join(' ');
+      if (left == right) overlap = count;
+    }
+    final suffix = bw.skip(overlap).join(' ').trim();
+    return suffix.isEmpty ? a : '$a$separator$suffix';
+  }
+
   // Persist the complete accumulated speech before parsing structured fields.
   // Android may omit a final onResult callback on manual stop or auto shutdown.
   void _persistCompleteVoiceText(String value) {
@@ -3506,10 +3537,7 @@ class _RecordFormState extends State<RecordForm> {
       // Some Android speech services do not emit a finalResult when the user
       // manually stops the microphone. Parse the accumulated transcript here
       // as a final pass so location fields are populated reliably.
-      final finalTranscript = [voiceBase, recognized]
-          .where((part) => part.trim().isNotEmpty)
-          .join(' ')
-          .trim();
+      final finalTranscript = _mergeVoiceSegments(voiceBase, recognized);
       if (finalTranscript.isNotEmpty) {
         _persistCompleteVoiceText(finalTranscript);
         parseVoice(finalTranscript, finalChunk: true);
@@ -3543,10 +3571,7 @@ class _RecordFormState extends State<RecordForm> {
               final statusSession = voiceSession;
               Future.delayed(const Duration(milliseconds: 350), () {
                 if (!mounted || !listening || statusSession != voiceSession) return;
-                final finalTranscript = [voiceBase, recognized]
-                    .where((part) => part.trim().isNotEmpty)
-                    .join(' ')
-                    .trim();
+                final finalTranscript = _mergeVoiceSegments(voiceBase, recognized);
                 if (finalTranscript.isNotEmpty) {
                   _persistCompleteVoiceText(finalTranscript);
                   parseVoice(finalTranscript, finalChunk: true);
@@ -3586,7 +3611,7 @@ class _RecordFormState extends State<RecordForm> {
           final chunk = result.recognizedWords.trim();
           if (result.finalResult) {
             if (chunk.isNotEmpty) {
-              voiceBase = [voiceBase, chunk].where((x) => x.trim().isNotEmpty).join(' ');
+              voiceBase = _mergeVoiceSegments(voiceBase, chunk);
               // Parse the entire accumulated session, not only the latest
               // speech-engine final segment. This preserves every area spoken
               // across pauses and separate recognition results.
@@ -3602,7 +3627,7 @@ class _RecordFormState extends State<RecordForm> {
             // let unstable fragments fill structured customer fields.
             if (chunk.isNotEmpty && widget.kind != 'مشتری') parseVoice(chunk);
           }
-          final combined = [voiceBase, recognized].where((x) => x.trim().isNotEmpty).join(' ');
+          final combined = _mergeVoiceSegments(voiceBase, recognized);
           _persistCompleteVoiceText(combined);
           // Voice-filled fields stay protected from subsequent speech but remain
           // editable manually in their respective text fields.
@@ -3631,11 +3656,7 @@ class _RecordFormState extends State<RecordForm> {
       final currentNormalized = _normalizeAreaName(current);
       final incomingNormalized = _normalizeAreaName(clean);
       if (currentNormalized.contains(incomingNormalized)) return;
-      if (current.isNotEmpty && incomingNormalized.contains(currentNormalized)) {
-        next = clean;
-      } else {
-        next = current.isEmpty ? clean : '$current، $clean';
-      }
+      next = _mergeVoiceSegments(current, clean, separator: '، ');
     } else {
       if (current.isNotEmpty) return;
       next = clean;
