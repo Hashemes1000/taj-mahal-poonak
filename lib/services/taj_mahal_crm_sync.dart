@@ -233,6 +233,14 @@ class TajMahalCrmSync {
         target[index] = incoming;
         return true;
       }
+      // A manager may reassign a previously shared record to this adviser.
+      // Keep newer local edits, but clear the old read-only marker so the
+      // now-authorized owner can upload those edits on the next push.
+      if (!readOnly) {
+        local.remove('_cloudReadOnly');
+        local.remove('_cloudAccessLost');
+        local['_cloudSourceId'] = cloudId;
+      }
       return false;
     }
 
@@ -395,14 +403,14 @@ class TajMahalCrmSync {
     }
 
     for (final record in tasks) {
-      if (record['_cloudReadOnly'] == true) continue;
+      if (record['_cloudReadOnly'] == true || record['_cloudAccessLost'] == true) continue;
       final localId = _localId(record);
       if (localId == null) continue;
       await _saveFollowup(db, user.id, record, ids, localId, clientIds);
     }
 
     for (final record in activities) {
-      if (record['_cloudReadOnly'] == true) continue;
+      if (record['_cloudReadOnly'] == true || record['_cloudAccessLost'] == true) continue;
       final localId = _localId(record);
       if (localId == null) continue;
       await _saveActivity(db, user.id, record, ids, localId);
@@ -623,6 +631,9 @@ class TajMahalCrmSync {
     Map<String, String> clientIds,
   ) async {
     final due = _jalaliDateTime(r['date'], r['time']);
+    // The cloud schema requires a due_at value. Keep undated local drafts on
+    // this device instead of aborting the rest of the batch with a DB error.
+    if (due == null) return;
     final completed = r['completed'] == true;
     final rawPriority = _text(r['priority']).toLowerCase();
     final priority = const ['low', 'normal', 'high', 'urgent'].contains(rawPriority)
