@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'business_tools.dart';
+import 'services/taj_mahal_supabase.dart';
+import 'services/taj_mahal_crm_sync.dart';
+import 'access_gate.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -538,6 +541,13 @@ class _AlarmLandingPageState extends State<AlarmLandingPage> {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await TajMahalSupabase.initialize();
+  } catch (error, stackTrace) {
+    // Keep the existing local app usable if the CRM service is temporarily unavailable.
+    debugPrint('CRM initialization failed; continuing in local mode: $error');
+    debugPrintStack(stackTrace: stackTrace);
+  }
   tzdata.initializeTimeZones();
   tz.setLocalLocation(tz.getLocation('Asia/Tehran'));
   const settings = InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher'));
@@ -607,7 +617,7 @@ class TajMahalApp extends StatelessWidget {
         dividerColor: const Color(0xFF60776C),
       ),
       navigatorKey: appNavigatorKey,
-      home: const MainPage(),
+      home: TajMahalAccessGate(offlineAppBuilder: (_) => const MainPage()),
     ),
   );
 }
@@ -984,12 +994,34 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           (notebookDate.year != current.year || notebookDate.month != current.month || notebookDate.day != current.day)) {
         if (mounted) setState(() => notebookDate = current);
       }
-      unawaited(_archiveExpiredFiles());
+      unawaited(_refreshCloudOnResume().then((_) => _archiveExpiredFiles()));
       if (!_contactWatcherStarted) {
         _startContactWatcher();
       } else {
         _importPendingContactDrafts();
       }
+    }
+  }
+
+  Future<void> _refreshCloudOnResume() async {
+    if (TajMahalSupabase.currentUser == null) return;
+    try {
+      final profile = await TajMahalSupabase.loadMyProfile();
+      if (profile == null || profile['role'] != 'adviser' || profile['is_active'] != true) return;
+      final changed = await TajMahalCrmSync.pullAndMerge(
+        files: files, clients: clients, tasks: tasks, activities: activityLog,
+      );
+      if (changed) {
+        await persist();
+      } else {
+        await TajMahalCrmSync.schedule(
+          files: files, clients: clients, tasks: tasks, activities: activityLog,
+        );
+      }
+      if (mounted) setState(() {});
+    } catch (error, stack) {
+      debugPrint('CRM resume sync deferred; local data is preserved: $error\\n$stack');
+      if (mounted) setState(() {});
     }
   }
 
@@ -1089,7 +1121,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       }
       if (changed) { await persist(); if (mounted) setState(() {}); }
       for (final customer in newlyImportedCustomers) {
-        await _scheduleInitialCustomerFollowUp(customer);
         _recordActivity('ورود مخاطب خرید', 'مشتری', 'ثبت خودکار مخاطب خرید از دفترچه تلفن: ' + (customer['name'] ?? '').toString(), person: (customer['name'] ?? '').toString(), phone: (customer['phone'] ?? '').toString(), persistNow: false);
       }
       if (newlyImportedCustomers.isNotEmpty) await persist();
@@ -1287,8 +1318,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
           }
         }
       }
-      _recordActivity('بازکردن شماره‌گیر', category,
-          person.isEmpty ? 'بازکردن شماره‌گیر برای $cleaned' : 'بازکردن شماره‌گیر برای $person',
+      _recordActivity('تماس خروجی آغاز شد', category,
+          person.isEmpty ? 'تماس خروجی با شماره $cleaned آغاز شد؛ نتیجه تماس هنوز تأیید نشده است.' : 'تماس خروجی با $person آغاز شد؛ نتیجه تماس هنوز تأیید نشده است.',
           person: person, phone: cleaned, persistNow: false);
       await persist();
     } catch (error) {
@@ -1389,6 +1420,16 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         debugPrint('Taj Mahal data loading failed: $error');
       }
     }
+    // Pull cloud records only after the local snapshot has been restored. A failed
+    // network read never mutates or replaces the existing offline database.
+    try {
+      final cloudChanged = await TajMahalCrmSync.pullAndMerge(
+        files: files, clients: clients, tasks: tasks, activities: activityLog,
+      );
+      if (cloudChanged) await persist();
+    } catch (error, stack) {
+      debugPrint('CRM cloud pull deferred; local records remain available: $error\\n$stack');
+    }
     await _archiveExpiredFiles();
     if (contactClassificationMigrated) await persist();
     // Start phone-contact capture immediately after loading the saved records;
@@ -1410,6 +1451,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     unawaited(_ensureDailyLocalBackup().catchError((Object error, StackTrace stack) {
       _reportDailyBackupFailure(error, stack);
     }));
+    // First authenticated launch migrates existing local records to the central CRM.
+    unawaited(TajMahalCrmSync.schedule(files: files, clients: clients, tasks: tasks, activities: activityLog));
   }
 
   void _reportDailyBackupFailure(Object error, StackTrace stack) {
@@ -1455,6 +1498,8 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         _reportDailyBackupFailure(error, stack);
       }));
     }
+    // Keep cloud sync best-effort: local persistence remains authoritative offline.
+    unawaited(TajMahalCrmSync.schedule(files: files, clients: clients, tasks: tasks, activities: activityLog));
   }
 
   // Write the existing v1 JSON backup format incrementally. Media bytes are
@@ -1819,6 +1864,14 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
   }
 
   Future<void> edit(String kind, {Map<String, dynamic>? old, int? index}) async {
+    if (old?['_cloudReadOnly'] == true) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('این پرونده از مشاور دیگری به‌صورت مشترک دریافت شده و فقط قابل مشاهده است.'),
+        ));
+      }
+      return;
+    }
     try {
       await _editRecord(kind, old: old, index: index);
     } catch (error, stack) {
@@ -1976,7 +2029,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
       return;
     }
     if (kind == 'مشتری' && old == null) {
-      await _scheduleInitialCustomerFollowUp(result);
     }
     final draftPrefs = await SharedPreferences.getInstance();
     await draftPrefs.remove('taj_draft_${kind}_${old?['createdAt'] ?? 'new'}');
@@ -1997,46 +2049,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         content: Text(taskSaveMessage),
         duration: const Duration(seconds: 5),
       ));
-    }
-  }
-
-  Future<void> _scheduleInitialCustomerFollowUp(Map<String, dynamic> customer) async {
-    if (customer['autoFollowupScheduled'] == true) return;
-    final now = tz.TZDateTime.now(tz.local);
-    final due = now.add(const Duration(hours: 2));
-    final jalali = Jalali.fromDateTime(due);
-    final name = (customer['name'] ?? 'مشتری').toString().trim();
-    final task = <String, dynamic>{
-      'recordId': DateTime.now().microsecondsSinceEpoch.toString(),
-      'createdAt': DateTime.now().toIso8601String(),
-      'subject': 'پیگیری اولیه مشتری: ' + name,
-      'type': 'تماس',
-      'person': 'مشتری',
-      'personName': name,
-      'phone': (customer['phone'] ?? '').toString(),
-      'date': jalali.year.toString().padLeft(4, '0') + '-' + jalali.month.toString().padLeft(2, '0') + '-' + jalali.day.toString().padLeft(2, '0'),
-      'time': due.hour.toString().padLeft(2, '0') + ':' + due.minute.toString().padLeft(2, '0'),
-      'description': 'یادآوری خودکار دو ساعت پس از ثبت مشتری.',
-      'completed': false,
-      'autoFollowup': true,
-      'repeatUntilDeleted': true,
-      'followupSequence': 0,
-      'customerRecordId': (customer['recordId'] ?? '').toString(),
-    };
-    tasks.insert(0, task);
-    customer['autoFollowupScheduled'] = true;
-    customer['autoFollowupTaskId'] = task['recordId'];
-    final scheduled = await scheduleTaskAlarm(task);
-    _recordActivity('ایجاد پیگیری خودکار', 'پیگیری', 'ایجاد یادآور دو ساعت بعد برای ' + name, person: name, phone: (customer['phone'] ?? '').toString(), persistNow: false);
-    await persist();
-    if (mounted) {
-      setState(() {});
-      if (!scheduled) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('مشتری ذخیره شد؛ یادآور دو ساعته در فهرست پیگیری‌ها ثبت شد، اما آلارم گوشی فعال نشد: ' + (lastAlarmError ?? 'علت نامشخص')),
-          duration: const Duration(seconds: 6),
-        ));
-      }
     }
   }
 
@@ -2278,14 +2290,30 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
     final labels = ['خانه', 'فایل‌ها', 'مشتری‌ها', 'مالکین', 'پیگیری‌ها', 'دفترچه', 'تنظیمات'];
     return Scaffold(
       appBar: AppBar(title: Text('تاج محل پونک | ' + labels[tab], style: const TextStyle(fontWeight: FontWeight.bold)), actions: [ValueListenableBuilder<bool>(valueListenable: darkMode, builder: (_, isDark, __) => IconButton(tooltip: isDark ? 'حالت روشن' : 'حالت تاریک', icon: Icon(isDark ? Icons.light_mode : Icons.dark_mode), onPressed: toggleTheme)), IconButton(tooltip: 'یادآور جدید', icon: const Icon(Icons.alarm_add), onPressed: () => edit('پیگیری')), IconButton(tooltip: 'جست‌وجوی مرکزی', icon: const Icon(Icons.search), onPressed: openGlobalSearch)]),
-      body: busy ? const Center(child: CircularProgressIndicator()) : IndexedStack(index: tab, children: [
-        dashboard(),
-        records('فایل', files),
-        records('مشتری', clients),
-        ownersPage(),
-        records('پیگیری', tasks),
-        notebookPage(),
-        settingsPage(),
+      body: busy ? const Center(child: CircularProgressIndicator()) : Column(children: [
+        if (TajMahalSupabase.isOfflineMode)
+          Container(
+            width: double.infinity,
+            color: const Color(0xFFFFF1CC),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: const Row(children: [
+              Icon(Icons.cloud_off, color: Color(0xFF8A5A00), size: 19),
+              SizedBox(width: 8),
+              Expanded(child: Text(
+                'حالت آفلاین: اطلاعات فقط روی همین گوشی ذخیره می‌شود؛ همگام‌سازی با سرور پس از ورود مجدد و اتصال اینترنت انجام می‌شود.',
+                style: TextStyle(color: Color(0xFF6F4A00), fontSize: 12),
+              )),
+            ]),
+          ),
+        Expanded(child: IndexedStack(index: tab, children: [
+          dashboard(),
+          records('فایل', files),
+          records('مشتری', clients),
+          ownersPage(),
+          records('پیگیری', tasks),
+          notebookPage(),
+          settingsPage(),
+        ])),
       ]),
       floatingActionButton: tab == 0 || tab == 3 || tab == 5 || tab == 6 ? null : FloatingActionButton.extended(
         backgroundColor: brand, foregroundColor: Colors.white,
@@ -2636,29 +2664,6 @@ class _MainPageState extends State<MainPage> with WidgetsBindingObserver {
         SizedBox(height: 12), Text('طراح و پیاده‌ساز: هاشم اسماعیلی'),
         Text('املاک تاج محل | شعبه پونک، میرزابابایی'),
       ])),
-      const SizedBox(height: 12),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('ابزارهای هوشمند خرید و فروش', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: OutlinedButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 0))),
-                icon: const Icon(Icons.campaign_outlined), label: const Text('آگهی‌ساز'))),
-              const SizedBox(width: 8),
-              Expanded(child: OutlinedButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => TajMahalBusinessToolsPage(files: files, initialTab: 1))),
-                icon: const Icon(Icons.analytics_outlined), label: const Text('قیمت‌یار'))),
-            ]),
-            const Text('ساخت متن آماده دیوار و مقایسه قیمت فایل‌های مشابه ثبت‌شده',
-              style: TextStyle(fontSize: 11)),
-          ]),
-        ),
-      ),
       const SizedBox(height: 12),
       phoneSearchPanel(),
       const SizedBox(height: 14),
@@ -3327,14 +3332,14 @@ class _RecordFormState extends State<RecordForm> {
   final Map<String, String> voiceFieldValues = <String, String>{};
 
   List<String> get keys => widget.kind == 'فایل'
-    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone']
+    ? ['area','bedrooms','floor','buildingFloors','unitCount','buildingAge','facade','price','pricePerMeter','source','address','parking','elevator','storage','balcony','renovation','features','owner','ownerPhone','visibility']
     : widget.kind == 'مشتری'
       ? ['name','gender','phone','budget','preferredArea','request','grade','notes']
       : ['subject','type','person','personName','phone','date','time','description'];
 
   Map<String, String> get labels => {
-    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'محل فایل‌یابی / منبع استخراج فایل','deposit':'توضیحات قیمت',
-    'address':'محدوده / آدرس کامل','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
+    'area':'متراژ (متر)','bedrooms':'تعداد خواب','floor':'طبقه واحد','buildingFloors':'تعداد کل طبقات ساختمان','unitCount':'تعداد واحد در هر طبقه','buildingAge':'سن بنا','facade':'نوع نمای ساختمان','price':'قیمت کل (تومان)','pricePerMeter':'قیمت هر متر (تومان)','source':'منبع فایل (از چه کسی یا کجا گرفتی؟)','deposit':'توضیحات قیمت',
+    'address':'محدوده / آدرس کامل','visibility':'دسترسی فایل','propertyType':'نوع ملک','document':'نوع سند','direction':'جهت و نورگیری','parking':'پارکینگ','elevator':'آسانسور',
     'storage':'انباری','balcony':'بالکن','renovation':'وضعیت بازسازی','features':'توضیحات تکمیلی',
     'owner':'نام مالک','ownerSurname':'نام خانوادگی مالک','ownerPhone':'شماره مالک','notes':'یادداشت و توضیحات','name':'نام و نام خانوادگی مشتری','gender':'جنسیت مشتری','phone':'شماره تماس','budget':'بودجه مشتری',
     'preferredArea':'محدوده درخواستی','request':'درخواست مشتری','grade':'درجه مشتری','subject':'عنوان پیگیری','person':'مربوط به مشتری یا مالک',
@@ -3345,7 +3350,7 @@ class _RecordFormState extends State<RecordForm> {
   void initState() {
     super.initState();
     for (final k in keys) {
-      final initial = widget.old?[k]?.toString() ?? '';
+      final initial = widget.old?[k]?.toString() ?? (widget.kind == 'فایل' && k == 'visibility' ? 'private' : '');
       c[k] = widget.kind == 'فایل' && k == 'address'
           ? NeighborhoodHighlightController(text: initial)
           : TextEditingController(text: initial);
@@ -3940,28 +3945,30 @@ int _filePriceFromSpeech(String source) {
           addAddress(cleanAddressTail(match.group(1) ?? ''));
         }
 
-        // Also recognize known neighborhoods even when the speaker does not
-        // introduce them with the word "address" or "location".
-        final placeHits = <MapEntry<int, String>>[];
-        for (final place in places) {
-          var from = 0;
-          while (from < addressSpeech.length) {
-            final at = addressSpeech.indexOf(place, from);
-            if (at < 0) break;
-            if (!placeHits.any((hit) => hit.key == at)) {
-              placeHits.add(MapEntry(at, place));
+        // Use the known-neighbourhood fallback only when no explicit address
+        // phrase was found; otherwise the same spoken address was appended twice.
+        if (explicitAddresses.isEmpty) {
+          final placeHits = <MapEntry<int, String>>[];
+          for (final place in places) {
+            var from = 0;
+            while (from < addressSpeech.length) {
+              final at = addressSpeech.indexOf(place, from);
+              if (at < 0) break;
+              if (!placeHits.any((hit) => hit.key == at)) {
+                placeHits.add(MapEntry(at, place));
+              }
+              from = at + place.length;
             }
-            from = at + place.length;
           }
-        }
-        placeHits.sort((a, b) => a.key.compareTo(b.key));
-        for (var i = 0; i < placeHits.length; i++) {
-          final hit = placeHits[i];
-          final end = i + 1 < placeHits.length ? placeHits[i + 1].key : addressSpeech.length;
-          final tail = cleanAddressTail(
-            addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
-          );
-          addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
+          placeHits.sort((a, b) => a.key.compareTo(b.key));
+          for (var i = 0; i < placeHits.length; i++) {
+            final hit = placeHits[i];
+            final end = i + 1 < placeHits.length ? placeHits[i + 1].key : addressSpeech.length;
+            final tail = cleanAddressTail(
+              addressSpeech.substring((hit.key + hit.value.length).clamp(0, end).toInt(), end)
+            );
+            addAddress(tail.isEmpty ? hit.value : '${hit.value}، $tail');
+          }
         }
       }
     } else if (widget.kind == 'مشتری') {
@@ -4401,13 +4408,15 @@ int _filePriceFromSpeech(String source) {
       const SizedBox(height: 8),
       ...keys.map((k) => Padding(
         padding: const EdgeInsets.only(bottom: 11),
-        child: widget.kind == 'فایل' && k == 'source'
+        child: widget.kind == 'فایل' && k == 'visibility'
           ? DropdownButtonFormField<String>(
-              value: ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].contains(c[k]?.text) ? c[k]!.text : null,
+              value: ['private','public'].contains(c[k]?.text) ? c[k]!.text : 'private',
               decoration: InputDecoration(labelText: labels[k]),
-              hint: const Text('منبع پیدا کردن این فایل را انتخاب کن'),
-              items: const ['دیوار','کانال تلگرام','بله','سایت یا نرم‌افزار بله','سایت کاشانو','املاک پلاس','سایر'].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-              onChanged: (v) { c[k]!.text = v ?? ''; scheduleDraftSave(); setState(() {}); },
+              items: const [
+                DropdownMenuItem(value: 'private', child: Text('خصوصی؛ فقط من و مدیر')),
+                DropdownMenuItem(value: 'public', child: Text('عمومی؛ قابل مشاهده برای مشاوران فعال')),
+              ],
+              onChanged: (v) { c[k]!.text = v ?? 'private'; scheduleDraftSave(); setState(() {}); },
             )
           : widget.kind == 'پیگیری' && k == 'type'
           ? DropdownButtonFormField<String>(

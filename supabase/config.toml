@@ -1,0 +1,10 @@
+project_id = "ltgkeuqernswusnxlujl"
+
+[functions.issue-adviser-code]
+verify_jwt = true
+
+[functions.redeem-adviser-code]
+verify_jwt = false
+
+[functions.create-adviser]
+verify_jwt = true
