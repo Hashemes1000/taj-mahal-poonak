@@ -31,6 +31,7 @@ jobs:
         with:
           ref: web/prepare-manager
 
+      # Always build the latest adviser branch so speech fixes reach the live /adviser/ site.
       - name: Checkout adviser app
         uses: actions/checkout@v4
         with:
